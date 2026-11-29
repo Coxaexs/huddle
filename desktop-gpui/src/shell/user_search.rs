@@ -1,6 +1,7 @@
 //! "Find people" (app/components/global-user-search-dialog.tsx): your servers, and anyone on this
 //! Hoffle by name, to message, befriend, accept or block.
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, Entity, Focusable, FontWeight, Hsla, SharedString, Subscription, Task, Window, div, prelude::*, px, rgb};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -147,7 +148,7 @@ impl Shell {
         let soft = rgb(0x9d95bc);
         let faint = rgb(0x7c7599);
         let line: Hsla = gpui::white().opacity(0.08).into();
-        let label = |text: String| div().px(px(8.)).pt(px(4.)).pb(px(4.)).text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::BOLD).text_color(faint).child(text.to_uppercase());
+        let label = |text: String| div().px(px(8.)).pt(px(4.)).pb(px(4.)).text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::BOLD).text_color(faint).child(text.upper());
         let row = |id: SharedString| div().id(id).flex().items_center().justify_between().p(px(10.)).rounded(px(12.));
         let pill = |icon: &'static str, text: String, bg: Hsla, color: Hsla| {
             div().flex().items_center().gap(px(4.)).px(px(10.)).py(px(6.)).rounded(px(8.)).bg(bg).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(color).child(ui::icon(icon, 12., color)).child(text)
@@ -237,7 +238,7 @@ impl Shell {
                         .gap(px(8.))
                         .child(div().truncate().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::BOLD).text_color(ink).child(u.display_name.clone()))
                         .child(div().truncate().text_size(px(12.)).line_height(px(16.)).text_color(soft).child(format!("@{}", u.username)))
-                        .when(u.is_self, |d| d.child(div().px(px(6.)).rounded(px(4.)).bg(gpui::white().opacity(0.08)).text_size(px(10.)).font_weight(FontWeight::BOLD).text_color(Theme::lavender()).child(t("searchDialog.you").to_uppercase())));
+                        .when(u.is_self, |d| d.child(div().px(px(6.)).rounded(px(4.)).bg(gpui::white().opacity(0.08)).text_size(px(10.)).font_weight(FontWeight::BOLD).text_color(Theme::lavender()).child(t("searchDialog.you").upper())));
                     let status_line = match u.custom_status.clone().filter(|s| !s.is_empty()) {
                         Some(status) => div().mt(px(2.)).truncate().text_size(px(12.)).line_height(px(16.)).text_color(soft).child(status),
                         None => div().mt(px(2.)).truncate().text_size(px(11.)).line_height(px(16.5)).text_color(faint).child(t(if online { "searchDialog.activeNow" } else { "searchDialog.offline" })),

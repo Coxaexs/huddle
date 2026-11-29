@@ -2,6 +2,7 @@
 //! invite, rename and create channel for those allowed; Mark as Read; the notification level;
 //! Leave Server (or Delete Server for its managers).
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, Window, div, prelude::*, px, rgba};
 
 use super::Shell;
@@ -224,7 +225,7 @@ impl Shell {
                     .line_height(px(15.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgba(0xffffff66))
-                    .child(t("sidebar.menu.notifications").to_uppercase()),
+                    .child(t("sidebar.menu.notifications").upper()),
             );
         let key = format!("server:{}", server.id);
         let current = self.channel_prefs.get(&key).cloned().unwrap_or_else(|| "all".into());

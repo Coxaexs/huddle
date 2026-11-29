@@ -75,6 +75,8 @@ mod sidebar;
 mod user_search;
 mod simple;
 mod simple_settings;
+mod switcher;
+mod tutorial;
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -337,6 +339,11 @@ pub struct Shell {
     /// The room's activity and the web view that shows the panel.
     activities: activities::Activities,
     living_room: living_room::LivingRoom,
+    /// The welcome tutorial, while it is open (or folded into its pill).
+    tutorial: Option<tutorial::Tutorial>,
+    /// The quick switcher (Ctrl+K) and the keyboard shortcuts cheat sheet (Ctrl+/).
+    switcher: Option<switcher::Switcher>,
+    shortcuts_open: bool,
     pdf: pdf_view::PdfView,
     /// Server folders on the rail (the account's), which are open (this computer's), the folder
     /// menu, and where a dragged server would land.
@@ -710,6 +717,9 @@ impl Shell {
             captions: Default::default(),
             activities: Default::default(),
             living_room: living_room::LivingRoom::new(),
+            tutorial: None,
+            switcher: None,
+            shortcuts_open: false,
             pdf: Default::default(),
             server_folders: Vec::new(),
             open_folders: folders::load_open(),
@@ -830,6 +840,16 @@ impl Shell {
         };
         shell.load_servers(cx);
         shell.load_side_data(cx);
+        // Just signed up on the sign-in page: the welcome tutorial opens by itself.
+        if let Some(note) = crate::login::take_first_run() {
+            shell.start_first_run(&note, cx);
+        }
+        // HOFFLE_DEV_TUTORIAL=<page>[,folded] (tests): the tutorial open at that page.
+        if let Ok(dev) = std::env::var("HOFFLE_DEV_TUTORIAL") {
+            let mut parts = dev.split(',');
+            let page = parts.next().and_then(|p| p.parse().ok()).unwrap_or(0);
+            shell.tutorial = Some(tutorial::Tutorial { page, folded: parts.next() == Some("folded"), ..Default::default() });
+        }
         shell.load_saved(cx);
         shell.load_voice_prefs(cx);
         shell.load_channel_prefs(cx);

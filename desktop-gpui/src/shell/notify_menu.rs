@@ -2,6 +2,7 @@
 //! notification level with timed mutes, Mark as read for a server, and the channel tools for
 //! those who manage channels.
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, Pixels, Point, SharedString, Window, div, prelude::*, px, rgb, rgba};
 
 use super::Shell;
@@ -134,7 +135,7 @@ impl Shell {
                     .px(px(12.))
                     .py(px(4.))
                     .bg(rgba(0x00000040))
-                    .child(div().text_size(px(10.)).line_height(px(15.)).text_color(rgba(0xffffff66)).child(t("railMenu.mute").to_uppercase()));
+                    .child(div().text_size(px(10.)).line_height(px(15.)).text_color(rgba(0xffffff66)).child(t("railMenu.mute").upper()));
                 for (label, ms) in [("15m", Some(15 * 60_000)), ("1h", Some(3_600_000)), ("8h", Some(8 * 3_600_000)), ("24h", Some(24 * 3_600_000)), ("∞", None)] {
                     let k = key.clone();
                     strip = strip.child(

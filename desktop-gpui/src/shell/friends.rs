@@ -1,6 +1,7 @@
 //! The DMs home: its sidebar (panels.tsx, the `inDmHome` branch) and the friends view
 //! (app/components/friends-view.tsx, set in Nunito like the web).
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, IntoElement, SharedString, div, img, prelude::*, px, rgb, rgba};
 
 use super::Shell;
@@ -720,7 +721,7 @@ impl Shell {
         if compact && entries.is_empty() {
             return None;
         }
-        let mut section = div().when(compact, |d| d.mb(px(24.))).child(div().mb(px(12.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::BLACK).text_color(Theme::muted()).child(t("friends.activeNow").to_uppercase()));
+        let mut section = div().when(compact, |d| d.mb(px(24.))).child(div().mb(px(12.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::BLACK).text_color(Theme::muted()).child(t("friends.activeNow").upper()));
         if entries.is_empty() {
             return Some(
                 section
@@ -995,7 +996,7 @@ impl Shell {
 
     /// Pending, blocked and add: the lists and forms in friends-view.tsx.
     fn render_friends_other(&self, tab: Tab, cx: &mut Context<Self>) -> impl IntoElement {
-        let section = |title: String| div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::BLACK).text_color(Theme::muted()).mb(px(12.)).child(title.to_uppercase());
+        let section = |title: String| div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::BLACK).text_color(Theme::muted()).mb(px(12.)).child(title.upper());
         let empty = |text: String| div().text_size(px(12.)).line_height(px(16.)).italic().text_color(Theme::muted()).child(text);
         let person = |f: &Friend, sub: AnyElement, faded: bool| {
             div()
@@ -1103,7 +1104,7 @@ impl Shell {
                         .bg(Theme::panel())
                         .border_1()
                         .border_color(Theme::line())
-                        .child(div().mb(px(4.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::BLACK).text_color(Theme::ink()).child(t("friends.blockUserTitle").to_uppercase()))
+                        .child(div().mb(px(4.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::BLACK).text_color(Theme::ink()).child(t("friends.blockUserTitle").upper()))
                         .child(div().mb(px(12.)).text_size(px(12.)).line_height(px(16.)).text_color(Theme::muted()).child(t("friends.blockUserSubtitle")))
                         .child(
                             div()
@@ -1185,7 +1186,7 @@ impl Shell {
                 col = col
                     .w(px(672.))
                     .max_w(gpui::relative(1.))
-                    .child(div().mb(px(4.)).text_size(px(18.)).line_height(px(28.)).font_weight(FontWeight::BLACK).text_color(Theme::ink()).child(t("friends.addFriendTitle").to_uppercase()))
+                    .child(div().mb(px(4.)).text_size(px(18.)).line_height(px(28.)).font_weight(FontWeight::BLACK).text_color(Theme::ink()).child(t("friends.addFriendTitle").upper()))
                     .child(div().mb(px(16.)).text_size(px(12.)).line_height(px(16.)).text_color(Theme::muted()).child(t("friends.addFriendSubtitle")))
                     // The form's 16px below and the card's 48px above collapse into one 48px gap on
                     // the web unless a status line sits between them.

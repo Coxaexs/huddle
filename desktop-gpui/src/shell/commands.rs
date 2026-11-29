@@ -1,6 +1,7 @@
 //! Slash commands (app/lib/commands.ts, use-shell-commands.ts): the list "/" offers, matched the way
 //! matchCommands does, and runCommand, which sends each command where the web sends it.
 
+use crate::i18n::Upper;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -110,7 +111,7 @@ fn description(c: &SlashCommand) -> String {
 }
 
 /// Math.random's stand-in: a number in 0..n, from the clock and a counter (good enough for a coin).
-fn random_below(n: usize) -> usize {
+pub(super) fn random_below(n: usize) -> usize {
     use std::hash::{BuildHasher, Hasher};
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -920,7 +921,7 @@ impl Shell {
                         .line_height(px(16.5))
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_color(Theme::muted())
-                        .child(groups(&command.group).to_uppercase()),
+                        .child(groups(&command.group).upper()),
                 );
             }
             let active = index == self.slash_index;

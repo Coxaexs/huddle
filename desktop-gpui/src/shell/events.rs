@@ -2,6 +2,7 @@
 //! upcoming events with RSVPs, who is coming, Join voice when it is on, add to calendar (.ics), the
 //! calendar subscription links, and the form that plans or edits one.
 
+use crate::i18n::Upper;
 use chrono::{DateTime, Local, TimeZone as _, Utc};
 use gpui::{AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight, Hsla, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::{Value, json};
@@ -280,7 +281,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn voice_channels(&self) -> Vec<(String, String)> {
+    pub(super) fn voice_channels(&self) -> Vec<(String, String)> {
         self.server().map(|s| {
             let mut list: Vec<&crate::model::Channel> = s.channels.iter().filter(|c| c.is_voice()).collect();
             list.sort_by_key(|c| (c.category_id.is_some(), c.position));
@@ -623,8 +624,8 @@ impl Shell {
 
         if let Some(d) = p.draft.as_ref() {
             // In the two-column row the labels stay inline: no margins, one 24px line above the box.
-            let inline_label = |text: &str| div().h(px(24.)).pt(px(5.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.to_uppercase());
-            let label = |text: &str| div().mt(px(14.)).mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.to_uppercase());
+            let inline_label = |text: &str| div().h(px(24.)).pt(px(5.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
+            let label = |text: &str| div().mt(px(14.)).mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
             let field = |input: &Entity<TextInput>, focused: bool| {
                 div()
                     .h(px(44.))
@@ -786,7 +787,7 @@ impl Shell {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(div().flex().items_center().gap(px(5.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(when_color).child(ui::icon("clock", 12., when_color)).child(div().child(event_when(&event).to_uppercase())))
+                            .child(div().flex().items_center().gap(px(5.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(when_color).child(ui::icon("clock", 12., when_color)).child(div().child(event_when(&event).upper())))
                             .child(tools),
                     )
                     .child(div().mt(px(4.)).mb(px(2.)).text_size(px(16.)).line_height(px(24.)).child(title.clone()))

@@ -1,5 +1,8 @@
-//! Sign in: username and password, then a code when two-factor is on. Passkeys and sign-up stay in
-//! the web app for now; the link at the bottom opens it.
+//! Sign in. The web app's own sign-in page (auth-gate.tsx) runs over the window in a web view, so
+//! creating an account (with its challenge), forgotten passwords, two-step codes and passkeys (in the
+//! system browser, as the desktop app does) all work as on the web; once the page holds a session,
+//! the app takes it and goes on natively. Where no web view can be made, a plain form: username and
+//! password, then a code when two-factor is on.
 
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, MouseButton, Render,
@@ -26,9 +29,20 @@ pub struct LoginView {
     error: Option<SharedString>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
+    /// The web sign-in page, and whether a session it made is being checked.
+    gate: Option<crate::webview::WebOverlay>,
+    checking: bool,
 }
 
 impl EventEmitter<LoginEvent> for LoginView {}
+
+/// The sign-up's note for the chat (welcome-tutorial.tsx FIRST_RUN_KEY: `{ invite, joined }`), taken
+/// once by the chat, which opens the welcome tutorial.
+static FIRST_RUN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn take_first_run() -> Option<String> {
+    FIRST_RUN.lock().unwrap().take()
+}
 
 impl LoginView {
     pub fn new(base: String, username: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -60,6 +74,29 @@ impl LoginView {
         ];
         let focus_target = if username.is_some() { &password } else { &user_input };
         window.focus(&focus_target.focus_handle(cx));
+        // The web page starts signed out (a session left in the web views would sign straight back in).
+        crate::webview::delete_session_cookie(&base, api::SESSION_COOKIE);
+        let gate = if std::env::var_os("HOFFLE_NATIVE_SIGN_IN").is_some() { None } else { crate::webview::sign_in_view(window, &base) };
+        if gate.is_some() {
+            // Watch for the session the page makes.
+            let session = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+            cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
+                    let Ok(base) = this.update(cx, |this, _| this.base.clone()) else { return };
+                    let found = session.clone();
+                    crate::webview::session_cookie(&base, api::SESSION_COOKIE, move |token| *found.borrow_mut() = token);
+                    cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+                    let token = session.borrow_mut().take();
+                    if let Some(token) = token
+                        && this.update(cx, |this, cx| this.take_web_session(token, cx)).is_err()
+                    {
+                        return;
+                    }
+                }
+            })
+            .detach();
+        }
         Self {
             base,
             username: user_input,
@@ -71,7 +108,32 @@ impl LoginView {
             error: None,
             focus: cx.focus_handle(),
             _subs: subs,
+            gate,
+            checking: false,
         }
+    }
+
+    /// The page signed in: check the session, keep it like a native sign-in, and go on.
+    fn take_web_session(&mut self, token: String, cx: &mut Context<Self>) {
+        if self.checking {
+            return;
+        }
+        self.checking = true;
+        let client = Client::new(&self.base, Some(token));
+        cx.spawn(async move |this, cx| {
+            let worker = client.clone();
+            let user = cx.background_executor().spawn(async move { worker.session() }).await;
+            this.update(cx, |this, cx| {
+                this.checking = false;
+                if let Ok(Some(user)) = user {
+                    api::store::save(&api::store::Saved { base: client.base().to_string(), token: client.token(), username: Some(user.username.clone()) });
+                    this.gate = None;
+                    cx.emit(LoginEvent::SignedIn(client, user));
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -137,6 +199,46 @@ impl Focusable for LoginView {
 
 impl Render for LoginView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(gate) = self.gate.as_mut() {
+            // Over the whole window; links it hands over open in the browser.
+            for raw in gate.messages() {
+                let Ok(m) = serde_json::from_str::<serde_json::Value>(&raw) else { continue };
+                match m["t"].as_str().unwrap_or("") {
+                    "open" => {
+                        if let Some(url) = m["url"].as_str() {
+                            cx.open_url(url);
+                        }
+                    }
+                    // Just signed up: the chat opens the welcome tutorial.
+                    "first-run" => *FIRST_RUN.lock().unwrap() = m["note"].as_str().map(str::to_string),
+                    _ => {}
+                }
+            }
+            // HOFFLE_DEBUG: what the gate shows, once it has had time to load (the web view is not in
+            // the app's own frame snapshots).
+            static TRACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if std::env::var_os("HOFFLE_DEBUG").is_some() && !TRACED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(std::time::Duration::from_secs(6)).await;
+                    this.update(cx, |this, _| {
+                        if let Some(gate) = this.gate.as_ref() {
+                            gate.eval_with(
+                                "JSON.stringify({ url: location.href, title: document.title, text: (document.body && document.body.innerText || '').replace(/\\s+/g, ' ').slice(0, 300) })",
+                                |out| crate::trace(format!("sign-in gate: {out}")),
+                            );
+                        }
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            let (w, h) = gate.parent_size();
+            gate.set_frame(0., 0., w, h);
+            gate.set_region(0., 0., w, h);
+            gate.set_hidden(false);
+            window.request_animation_frame();
+            return div().size_full().bg(Theme::paper()).into_any_element();
+        }
         // The code step needs its field focused once it appears.
         if self.ticket.is_some() && !self.code.focus_handle(cx).contains_focused(window, cx) && !self.busy {
             window.focus(&self.code.focus_handle(cx));
@@ -215,5 +317,6 @@ impl Render for LoginView {
             .items_center()
             .justify_center()
             .child(card)
+            .into_any_element()
     }
 }

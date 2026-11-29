@@ -3,6 +3,7 @@
 //! member tag, the panel (bio, roles, mutual servers and friends, your private note, member since)
 //! and the actions. Opens beside the name, avatar or row that was clicked.
 
+use crate::i18n::Upper;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -430,7 +431,7 @@ impl Shell {
                 .font_weight(FontWeight::EXTRA_BOLD)
                 .text_color(fg)
                 .when(!icon.is_empty(), |d| d.child(ui::icon(icon, 11., fg)))
-                .child(label.to_uppercase())
+                .child(label.upper())
         });
         let mut sub = div().mt(px(1.)).flex().flex_wrap().gap_x(px(6.)).gap_y(px(4.)).text_size(px(12.)).line_height(px(18.));
         if let (Some(nick), Some(global)) = (m.nickname.as_deref().filter(|n| !n.is_empty()), m.global_name.as_deref()) {

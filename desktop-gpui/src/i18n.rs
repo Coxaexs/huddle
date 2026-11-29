@@ -85,6 +85,23 @@ pub fn locale() -> &'static str {
     catalog().locale
 }
 
+/// CSS `text-transform: uppercase` under `<html lang>`: in Turkish (and Azerbaijani) a dotted i
+/// becomes İ, as the browser does it; Rust's own to_uppercase always gives I.
+pub trait Upper {
+    fn upper(&self) -> String;
+}
+
+impl<T: AsRef<str> + ?Sized> Upper for T {
+    fn upper(&self) -> String {
+        let s = self.as_ref();
+        if matches!(locale(), "tr" | "az") {
+            s.chars().map(|c| if c == 'i' { 'İ' } else { c }).collect::<String>().to_uppercase()
+        } else {
+            s.to_uppercase()
+        }
+    }
+}
+
 fn lookup(key: &str) -> Option<&'static str> {
     let c = catalog();
     c.strings.get(key).or_else(|| c.english.get(key)).filter(|s| !s.is_empty()).map(String::as_str)

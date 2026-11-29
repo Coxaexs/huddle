@@ -3,6 +3,7 @@
 //! music-player.css): where it plays, the views (Lyrics, Up next, Search, Playlists, DJ), the song
 //! with its cover, progress, controls and your own volume, and the chosen view beside it.
 
+use crate::i18n::Upper;
 use std::cell::Cell;
 
 use gpui::{AnimationExt as _, AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb};
@@ -1881,7 +1882,7 @@ impl Shell {
                 .child(div().font_family(DISPLAY_FONT).text_size(px(17.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(ink).child(title))
                 .child(div().mt(px(2.)).text_size(px(13.)).line_height(px(18.85)).text_color(muted).child(text))
         };
-        let label = |text: &'static str, first: bool| div().mr(px(2.)).when(!first, |d| d.ml(px(10.))).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(text.to_uppercase());
+        let label = |text: &'static str, first: bool| div().mr(px(2.)).when(!first, |d| d.ml(px(10.))).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(text.upper());
         let chip = |id: SharedString, text: String, on: bool, enabled: bool| {
             div()
                 .id(id)

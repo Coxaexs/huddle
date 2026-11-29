@@ -3,6 +3,7 @@
 //! "+N more"; each shows for a while and leaves on its own. Every theme gets the medal that pops
 //! and unrolls into a pill, except Vampire, where bats carry the card down. Each has its jingle.
 
+use crate::i18n::Upper;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -437,7 +438,7 @@ impl Shell {
                     .flex_col()
                     .min_w_0()
                     .opacity(fade_text)
-                    .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(lavender).child(format!("Achievement unlocked · {}", tier_label(&def.tier)).to_uppercase()))
+                    .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(lavender).child(format!("Achievement unlocked · {}", tier_label(&def.tier)).upper()))
                     .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(DISPLAY_FONT).text_size(px(15.)).line_height(px(22.5)).font_weight(FontWeight::EXTRA_BOLD).child(def.label.clone()))
                     .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().text_size(px(11.5)).line_height(px(17.25)).text_color(Theme::muted()).child(def.description.clone())),
             )
@@ -577,7 +578,7 @@ impl Shell {
                             .min_w_0()
                             .child(div().font_family(DISPLAY_FONT).text_size(px(22.)).line_height(px(23.1)).text_color(rgb(0xff4057)).child(def.label.clone()))
                             .child(div().mt(px(2.)).text_size(px(12.)).line_height(px(18.)).text_color(rgb(0xc9b3b5)).child(def.description.clone()))
-                            .child(div().mt(px(4.)).text_size(px(10.)).line_height(px(15.)).text_color(rgb(0x8d5b61)).child(tier_label(&def.tier).to_uppercase())),
+                            .child(div().mt(px(4.)).text_size(px(10.)).line_height(px(15.)).text_color(rgb(0x8d5b61)).child(tier_label(&def.tier).upper())),
                     ),
             )
             .when(more > 0, |d| {
@@ -758,7 +759,7 @@ impl Shell {
                                     .min_w_0()
                                     .child(div().font_family(DISPLAY_FONT).text_size(px(21.)).line_height(px(23.1)).font_weight(FontWeight::BOLD).text_color(rgb(0x2d1f12)).child(def.label.clone()))
                                     .child(div().italic().text_size(px(13.5)).line_height(px(20.)).text_color(rgb(0x5b4630)).child(def.description.clone()))
-                                    .child(div().mt(px(4.)).text_size(px(10.5)).line_height(px(15.)).text_color(rgb(0x8a6d3b)).child(format!("— {} distinction —", tier).to_uppercase())),
+                                    .child(div().mt(px(4.)).text_size(px(10.5)).line_height(px(15.)).text_color(rgb(0x8a6d3b)).child(format!("— {} distinction —", tier).upper())),
                             ),
                     )
                     .when(more > 0, |d| d.child(div().absolute().right(px(10.)).bottom(px(8.)).child(chip(rgb(0x7a2e22).into(), gpui::white(), true))))
@@ -945,7 +946,7 @@ impl Shell {
                             .child(
                                 div()
                                     .min_w_0()
-                                    .child(div().text_size(px(22.)).line_height(px(22.)).font_weight(FontWeight::EXTRA_BOLD).child(def.label.to_uppercase()))
+                                    .child(div().text_size(px(22.)).line_height(px(22.)).font_weight(FontWeight::EXTRA_BOLD).child(def.label.upper()))
                                     .child(div().mt(px(3.)).text_size(px(12.5)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).child(def.description.clone())),
                             ),
                     )
@@ -1053,7 +1054,7 @@ impl Shell {
                             .items_center()
                             .child(div().opacity(phase(t, 1.1, 0.5)).text_size(px(10.5)).line_height(px(15.)).font_weight(FontWeight::BOLD).child(format!("EPISODE {}", match def.tier.as_str() { "silver" => "II", "gold" => "III", "platinum" => "IV", _ => "I" })))
                             // The title arrives and settles back into the stars.
-                            .child(div().opacity(phase(t, 0.5, 0.22)).top(px(-8. * (1. - bezier(0.2, 0.6, 0.3, 1., phase(t, 0.5, 1.1))))).relative().text_size(px(22.)).line_height(px(24.2)).font_weight(FontWeight::BOLD).child(def.label.to_uppercase()))
+                            .child(div().opacity(phase(t, 0.5, 0.22)).top(px(-8. * (1. - bezier(0.2, 0.6, 0.3, 1., phase(t, 0.5, 1.1))))).relative().text_size(px(22.)).line_height(px(24.2)).font_weight(FontWeight::BOLD).child(def.label.upper()))
                             .child(div().mt(px(4.)).opacity(phase(t, 1.3, 0.6)).text_size(px(12.5)).line_height(px(18.)).text_color(rgb(0xf4e27a)).child(def.description.clone())),
                     )
                     .when(more > 0, |d| d.child(div().absolute().right(px(10.)).bottom(px(8.)).child(chip(gpui::hsla(54. / 360., 1., 0.56, 0.15), rgb(0xffe81f).into(), true))))

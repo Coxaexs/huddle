@@ -1,6 +1,7 @@
 //! The channel sidebar (app/components/chat/shell/panels.tsx, full mode) and the user card
 //! (`.discord-user-footer`) that sits over the bottom of the rail and the sidebar.
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, AppContext as _, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
 
 use super::Shell;
@@ -230,7 +231,7 @@ impl Shell {
                     )
                     // `.category-toggle span`: wraps inside what the actions leave (177px less 4px
                     // padding each side, the caret and its 6px gap).
-                    .child(div().ml(px(6.)).flex_none().child(ui::tracked(window, &category.name.to_uppercase(), 11., FontWeight::BOLD, 0.66, 16.5, if manage { 149. } else { 185. })))
+                    .child(div().ml(px(6.)).flex_none().child(ui::tracked(window, &category.name.upper(), 11., FontWeight::BOLD, 0.66, 16.5, if manage { 149. } else { 185. })))
                     .children(actions)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if !this.collapsed.remove(&id) {

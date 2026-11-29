@@ -1,6 +1,7 @@
 //! Bot cards that take the place of a message's text: LyricsNow (components/lyrics-now.tsx) and
 //! the /ask answer (components/ai-answer-card.tsx).
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, Pixels, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::Value;
 
@@ -328,7 +329,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(3.))
-            .child(div().text_size(px(11.)).line_height(px(17.05)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::ink()).child(format!("{label}{roller}").to_uppercase()))
+            .child(div().text_size(px(11.)).line_height(px(17.05)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::ink()).child(format!("{label}{roller}").upper()))
             .child(div().text_size(px(13.5)).line_height(px(20.9)).text_color(muted).child(format!("{expression}{mode}")));
         if nat20 || nat1 {
             body = body.child(

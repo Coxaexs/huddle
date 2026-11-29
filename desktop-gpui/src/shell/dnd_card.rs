@@ -3,6 +3,7 @@
 //! dice and to-hit bonuses roll when clicked, folding past 1100 characters, the source) and
 //! SuggestCard's "did you mean" buttons. Rolls go through the slash commands, as the web's do.
 
+use crate::i18n::Upper;
 use std::ops::Range;
 
 use gpui::{AnyElement, Context, FontStyle, FontWeight, Hsla, InteractiveText, SharedString, StyledText, TextRun, div, font, prelude::*, px, rgb};
@@ -184,7 +185,7 @@ impl Shell {
                             .min_w_0()
                             .px(px(8.))
                             .py(px(5.))
-                            .when(r == 0, |d| d.text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(muted).child(cell.to_uppercase()))
+                            .when(r == 0, |d| d.text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(muted).child(cell.upper()))
                             .when(r > 0, |d| d.text_size(px(13.)).text_color(ink).child(cell)),
                     );
                 }
@@ -270,7 +271,7 @@ impl Shell {
                             .line_height(px(17.))
                             .font_weight(FontWeight::EXTRA_BOLD)
                             .text_color(ink)
-                            .child(if suggest { "COMPENDIUM".to_string() } else { if kind.is_empty() { "Compendium".to_string() } else { kind.clone() }.to_uppercase() }),
+                            .child(if suggest { "COMPENDIUM".to_string() } else { if kind.is_empty() { "Compendium".to_string() } else { kind.clone() }.upper() }),
                     )
                     .child(div().font_family(DISPLAY_FONT).text_size(px(21.)).line_height(px(25.2)).font_weight(FontWeight::BOLD).text_color(ink).child(name.clone()))
                     .when_some(str_of("subtitle"), |d, s| d.child(div().text_size(px(13.5)).line_height(px(21.)).italic().text_color(muted).child(s))),
@@ -375,7 +376,7 @@ impl Shell {
                             .bg(accent.opacity(0.07))
                             .border_1()
                             .border_color(accent.opacity(0.22))
-                            .child(div().text_size(px(11.)).line_height(px(17.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(label.to_uppercase()))
+                            .child(div().text_size(px(11.)).line_height(px(17.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(label.upper()))
                             .child(div().mt(px(3.)).text_size(px(14.)).line_height(px(21.7)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(value)),
                     );
                 }
@@ -406,7 +407,7 @@ impl Shell {
                         .border_t_1()
                         .border_color(Theme::line())
                         .when(!title.is_empty(), |d| {
-                            d.child(div().mb(px(6.)).text_size(px(12.)).line_height(px(18.6)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(title.to_uppercase()))
+                            d.child(div().mb(px(6.)).text_size(px(12.)).line_height(px(18.6)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(title.upper()))
                         })
                         .child(self.dnd_rich(&format!("{key}-{i}"), body, &name, inner, accent, cx)),
                 );

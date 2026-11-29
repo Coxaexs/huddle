@@ -1,6 +1,7 @@
 //! The composer's "More tools" popover (composer.tsx `.mobile-composer-menu-popover`) and the
 //! Create a Poll dialog (components/poll-dialog.tsx).
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight, Hsla, SharedString, Subscription, Window, div, prelude::*, px, relative, rgb, rgba};
 use serde_json::json;
 
@@ -157,7 +158,7 @@ impl Shell {
     pub(super) fn render_poll_dialog(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let d = self.poll_dialog.as_ref()?;
         let label_color: Hsla = rgb(0xb5bac1).into();
-        let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(label_color).child(text.to_uppercase());
+        let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(label_color).child(text.upper());
         let field = |input: &Entity<TextInput>| {
             let focused = input.focus_handle(cx).is_focused(window);
             div()
@@ -386,7 +387,7 @@ impl Shell {
         let ink: Hsla = Theme::ink().into();
         let muted: Hsla = Theme::muted().into();
         let heading = |text: &str, first: bool| {
-            div().mx(px(2.)).mt(px(if first { 0. } else { 8. })).mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(muted).child(text.to_uppercase())
+            div().mx(px(2.)).mt(px(if first { 0. } else { 8. })).mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(muted).child(text.upper())
         };
         let row = || div().flex().flex_wrap().items_center().gap(px(4.));
         let key = std::cell::Cell::new(0usize);
@@ -500,7 +501,7 @@ impl Shell {
                 }
                 word.into_any_element()
             } else if *id == "caps" {
-                text(&name.to_uppercase())
+                text(&name.upper())
             } else {
                 text(name)
             };

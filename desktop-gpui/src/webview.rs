@@ -126,7 +126,17 @@ mod mac {
             Self::make(parent, html, base, region_class(), messages)
         }
 
+        /// Covering the window like `with_region`, loading the page at `url` itself (not bundled
+        /// HTML), with `start_js` run before the page's own scripts.
+        pub fn load_url(parent: id, url: &str, start_js: &str) -> Self {
+            Self::make_with(parent, None, url, region_class(), true, Some(start_js))
+        }
+
         fn make(parent: id, html: &str, base: &str, class: &Class, messages: bool) -> Self {
+            Self::make_with(parent, Some(html), base, class, messages, None)
+        }
+
+        fn make_with(parent: id, html: Option<&str>, base: &str, class: &Class, messages: bool, start_js: Option<&str>) -> Self {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
             unsafe {
                 let config: id = msg_send![class!(WKWebViewConfiguration), new];
@@ -137,6 +147,14 @@ mod mac {
                     let content: id = msg_send![config, userContentController];
                     let _: () = msg_send![content, addScriptMessageHandler: handler name: NSString::alloc(nil).init_str("hoffle")];
                     let _: () = msg_send![handler, release];
+                }
+                if let Some(js) = start_js {
+                    // WKUserScriptInjectionTimeAtDocumentStart (0), every frame.
+                    let script: id = msg_send![class!(WKUserScript), alloc];
+                    let script: id = msg_send![script, initWithSource: NSString::alloc(nil).init_str(js) injectionTime: 0i64 forMainFrameOnly: NO];
+                    let content: id = msg_send![config, userContentController];
+                    let _: () = msg_send![content, addUserScript: script];
+                    let _: () = msg_send![script, release];
                 }
                 // Media may start without a click (WKAudiovisualMediaTypeNone).
                 let _: () = msg_send![config, setMediaTypesRequiringUserActionForPlayback: 0u64];
@@ -164,7 +182,15 @@ mod mac {
                 }
                 let _: () = msg_send![parent, addSubview: view];
                 let url: id = msg_send![class!(NSURL), URLWithString: NSString::alloc(nil).init_str(base)];
-                let _: id = msg_send![view, loadHTMLString: NSString::alloc(nil).init_str(html) baseURL: url];
+                match html {
+                    Some(html) => {
+                        let _: id = msg_send![view, loadHTMLString: NSString::alloc(nil).init_str(html) baseURL: url];
+                    }
+                    None => {
+                        let request: id = msg_send![class!(NSURLRequest), requestWithURL: url];
+                        let _: id = msg_send![view, loadRequest: request];
+                    }
+                }
                 Self { view, parent, frame: (0., 0., 0., 0.), tag }
             }
         }
@@ -363,6 +389,71 @@ mod mac {
         }
     }
 
+    /// The session cookie the web views hold for `base`'s host, handed to `done` (None if none).
+    pub fn session_cookie(base: &str, name: &str, done: impl Fn(Option<String>) + 'static) {
+        let Some(host) = url::Url::parse(base).ok().and_then(|u| u.host_str().map(str::to_string)) else {
+            done(None);
+            return;
+        };
+        let name = name.to_string();
+        unsafe {
+            let store: id = msg_send![class!(WKWebsiteDataStore), defaultDataStore];
+            let cookies: id = msg_send![store, httpCookieStore];
+            let handler = block::ConcreteBlock::new(move |list: id| {
+                let text = |s: id| -> String {
+                    if s == nil {
+                        return String::new();
+                    }
+                    let bytes: *const std::os::raw::c_char = msg_send![s, UTF8String];
+                    if bytes.is_null() { String::new() } else { std::ffi::CStr::from_ptr(bytes).to_string_lossy().into_owned() }
+                };
+                let count: usize = msg_send![list, count];
+                let mut found = None;
+                for i in 0..count {
+                    let cookie: id = msg_send![list, objectAtIndex: i];
+                    let (n, d, v): (id, id, id) = (msg_send![cookie, name], msg_send![cookie, domain], msg_send![cookie, value]);
+                    if text(n) == name && text(d).trim_start_matches('.') == host {
+                        found = Some(text(v)).filter(|v| !v.is_empty());
+                    }
+                }
+                done(found);
+            })
+            .copy();
+            let _: () = msg_send![cookies, getAllCookies: &*handler];
+        }
+    }
+
+    /// Forgets the web views' session for `base`'s host (signing out, or before the sign-in page).
+    pub fn delete_session_cookie(base: &str, name: &str) {
+        let Some(host) = url::Url::parse(base).ok().and_then(|u| u.host_str().map(str::to_string)) else { return };
+        let name = name.to_string();
+        unsafe {
+            let store: id = msg_send![class!(WKWebsiteDataStore), defaultDataStore];
+            let cookies: id = msg_send![store, httpCookieStore];
+            let keep: id = cookies;
+            let _: id = msg_send![keep, retain];
+            let handler = block::ConcreteBlock::new(move |list: id| {
+                let text = |s: id| -> String {
+                    if s == nil {
+                        return String::new();
+                    }
+                    let bytes: *const std::os::raw::c_char = msg_send![s, UTF8String];
+                    if bytes.is_null() { String::new() } else { std::ffi::CStr::from_ptr(bytes).to_string_lossy().into_owned() }
+                };
+                let count: usize = msg_send![list, count];
+                for i in 0..count {
+                    let cookie: id = msg_send![list, objectAtIndex: i];
+                    let (n, d): (id, id) = (msg_send![cookie, name], msg_send![cookie, domain]);
+                    if text(n) == name && text(d).trim_start_matches('.') == host {
+                        let _: () = msg_send![keep, deleteCookie: cookie completionHandler: nil];
+                    }
+                }
+            })
+            .copy();
+            let _: () = msg_send![cookies, getAllCookies: &*handler];
+        }
+    }
+
     /// The content view of the window GPUI draws into.
     pub fn content_view(window: &gpui::Window) -> Option<id> {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -374,7 +465,7 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{ClipHost, WebOverlay, content_view, set_session_cookie};
+pub use mac::{ClipHost, WebOverlay, content_view, delete_session_cookie, session_cookie, set_session_cookie};
 
 #[cfg(not(target_os = "macos"))]
 pub struct WebOverlay;
@@ -566,6 +657,53 @@ pub fn dice_view(window: &gpui::Window, base: &str, session: Option<(String, Str
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (window, base, session);
+        None
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn session_cookie(_: &str, _: &str, done: impl Fn(Option<String>) + 'static) {
+    done(None);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn delete_session_cookie(_: &str, _: &str) {}
+
+/// The web app's own sign-in page (auth-gate.tsx: sign in, create account with its challenge,
+/// forgot / reset password, two-step codes, passkeys through the system browser as the desktop
+/// app does), loaded from the server over the window.
+pub fn sign_in_view(window: &gpui::Window, base: &str) -> Option<WebOverlay> {
+    #[cfg(target_os = "macos")]
+    {
+        // A desktop shell (lib/passkeys.ts passkeysNeedBrowser): window.open and links to other
+        // pages go to the app, which opens them in the browser.
+        const START: &str = r#"
+window.huddle = Object.assign(window.huddle || {}, { desktop: true });
+(function () {
+  const send = (url) => { try { webkit.messageHandlers.hoffle.postMessage(JSON.stringify({ t: "open", url: new URL(url, location.href).href })); } catch (e) {} };
+  window.open = function (url) { if (url) send(String(url)); return null; };
+  document.addEventListener("click", function (event) {
+    const link = event.target && event.target.closest && event.target.closest("a[href]");
+    if (!link) return;
+    if (link.target === "_blank" || new URL(link.href, location.href).origin !== location.origin) { event.preventDefault(); send(link.href); }
+  }, true);
+  // The note the sign-up leaves for the chat (FIRST_RUN_KEY in welcome-tutorial.tsx): the app's
+  // chat opens the welcome tutorial from it.
+  try {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "hoffle-first-run") { try { webkit.messageHandlers.hoffle.postMessage(JSON.stringify({ t: "first-run", note: String(value) })); } catch (e) {} }
+      return set.call(this, key, value);
+    };
+  } catch (e) {}
+})();
+"#;
+        let url = format!("{}/", base.trim_end_matches('/'));
+        Some(WebOverlay::load_url(content_view(window)?, &url, START))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, base);
         None
     }
 }

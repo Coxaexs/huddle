@@ -2,6 +2,7 @@
 //! seat). Their name, @username and time in voice; nickname and server picture; Message, Block,
 //! Mute for me and their volume; for moderators server mute, disconnect, move, timeout, kick / ban.
 
+use crate::i18n::Upper;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -213,7 +214,7 @@ impl Shell {
         let menu_room = target_room.clone().or_else(|| if me { self.rooms.keys().find(|r| sits_in(r)).cloned() } else { None });
         let divider = || div().h(px(1.)).my(px(6.)).bg(rgb(0x41434f));
         let note = |text: String| div().mt(px(4.)).mb(px(2.)).px(px(8.)).text_size(px(11.)).line_height(px(15.4)).text_color(muted).child(text);
-        let section_label = |text: String| div().pt(px(2.)).px(px(8.)).pb(px(4.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(muted).child(text.to_uppercase());
+        let section_label = |text: String| div().pt(px(2.)).px(px(8.)).pb(px(4.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(muted).child(text.upper());
         if here.is_some() && (me || can_nick) {
             let id2 = id.clone();
             card = card.child(item("um-nick".into(), (if me { "Change nickname" } else { "Edit nickname" }).into(), false).on_click(cx.listener(move |this, _, window, cx| {

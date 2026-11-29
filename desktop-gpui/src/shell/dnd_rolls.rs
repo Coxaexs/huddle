@@ -3,6 +3,7 @@
 //! roll (V5RollCard: successes, verdict, Hunger dice in red, Willpower rerolls for the roller) and
 //! the Rouse check (RouseCheckCard).
 
+use crate::i18n::Upper;
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, rgb};
@@ -183,7 +184,7 @@ fn roll_frame(accent: Hsla, glyph: &'static str, total: String, total_label: Opt
                     .gap(px(2.))
                     .child(ui::icon(glyph, 18., Theme::ink()))
                     .child(div().font_family(crate::theme::DISPLAY_FONT).text_size(px(34.)).line_height(px(34.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(total))
-                    .when_some(total_label, |d, l| d.child(div().text_size(px(11.)).line_height(px(17.)).font_weight(FontWeight::BOLD).text_color(Theme::muted()).child(l.to_uppercase()))),
+                    .when_some(total_label, |d, l| d.child(div().text_size(px(11.)).line_height(px(17.)).font_weight(FontWeight::BOLD).text_color(Theme::muted()).child(l.upper()))),
             ),
         )
         .child(div().flex_1().min_w_0().flex().flex_col().justify_center().child(body))
@@ -192,7 +193,7 @@ fn roll_frame(accent: Hsla, glyph: &'static str, total: String, total_label: Opt
 }
 
 fn kicker(text: String) -> gpui::Div {
-    div().text_size(px(11.)).line_height(px(17.05)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::ink()).child(text.to_uppercase())
+    div().text_size(px(11.)).line_height(px(17.05)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::ink()).child(text.upper())
 }
 
 fn expression(text: String) -> gpui::Div {
@@ -213,7 +214,7 @@ fn badge(text: String, accent: Hsla, kind: &str) -> gpui::Div {
             .line_height(px(18.6))
             .font_weight(FontWeight::EXTRA_BOLD)
             .text_color(if plain { Theme::ink().into() } else { Hsla::from(gpui::white()) })
-            .child(text.to_uppercase()),
+            .child(text.upper()),
     )
 }
 

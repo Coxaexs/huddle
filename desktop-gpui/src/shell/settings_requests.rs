@@ -1,6 +1,7 @@
 //! Settings → Ideas & Bug Reports (app/components/requests-tab.tsx): send kiwi and flo a feature
 //! request, bug report, improvement or anything else; see your own; the staff inbox for them.
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -544,7 +545,7 @@ impl Shell {
             div()
                 .relative()
                 .h(px(34.7))
-                .child(div().absolute().left_0().top(px(14.)).text_size(px(11.)).line_height(px(14.7)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(label.to_uppercase()))
+                .child(div().absolute().left_0().top(px(14.)).text_size(px(11.)).line_height(px(14.7)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(label.upper()))
                 .child(div().absolute().right_0().top(px(9.8)).text_size(px(10.)).line_height(px(15.)).text_color(rgb(GRAY5)).child(count))
         };
         let boxed = |child: AnyElement| div().mt(px(4.)).px(px(14.)).py(px(10.)).rounded(px(8.)).bg(gpui::black().opacity(0.3)).border_1().border_color(white.opacity(0.15)).child(child);

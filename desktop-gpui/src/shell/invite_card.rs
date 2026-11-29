@@ -1,6 +1,7 @@
 //! ServerInviteCard (components/server-invite-card.tsx): a Hoffle invite link in a message shows the
 //! server it leads to, with Join Server (or Joined, which opens it).
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, rgb};
 use serde_json::{Value, json};
 
@@ -13,7 +14,7 @@ const INVITE_HOSTS: [&str; 4] = ["hoffle.online", "www.hoffle.online", "chat.hof
 
 /// .invite-eyebrow: 11px bold uppercase, letter-spacing 0.06em (gpui has none), one line.
 fn eyebrow_line(text: String, color: Hsla) -> gpui::Div {
-    div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(color).child(text.to_uppercase())
+    div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(color).child(text.upper())
 }
 
 fn code_char(c: char) -> bool {

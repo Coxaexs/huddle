@@ -1,6 +1,7 @@
 //! Settings → Dice & Tabletop (app/components/settings/dice-tab.tsx): your dice style, colour,
 //! material and texture, kept on this computer and sent with every /roll.
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 
 use super::Shell;
@@ -115,7 +116,7 @@ impl Shell {
         let line: Hsla = Theme::line().into();
         let lavender: Hsla = Theme::lavender().into();
         let scale = window.scale_factor();
-        let label = |text: &str| div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.to_uppercase());
+        let label = |text: &str| div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
         let small = |text: &str| div().mt(px(6.)).mb(px(8.)).text_size(px(12.)).line_height(px(18.)).text_color(muted).child(text.to_string());
         // `.dice-theme-row` and friends: a fixed grid of chips, the picked one lavender-edged.
         let chip = |id: SharedString, active: bool, w: f32| {

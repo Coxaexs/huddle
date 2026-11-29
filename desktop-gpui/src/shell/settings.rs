@@ -3,6 +3,7 @@
 //! its title and the ESC button. Password & Security is settings/password-tab.tsx plus
 //! settings/security-section.tsx.
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, Entity, FontWeight, Hsla, ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::{Value, json};
 
@@ -949,7 +950,7 @@ impl Shell {
                 continue;
             }
             let mut section = div().flex().flex_col().gap(px(3.)).child(
-                div().pt(px(6.)).px(px(12.)).pb(px(2.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(title.to_uppercase()),
+                div().pt(px(6.)).px(px(12.)).pb(px(2.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(title.upper()),
             );
             for item in shown {
                 let active = s.tab == item.tab;
@@ -1227,8 +1228,11 @@ impl Shell {
                             .text_color(rgb(0x15121f))
                             .cursor_pointer()
                             .child("Open the tutorial")
-                            // The welcome tour is not in this app yet.
-                            .on_click(cx.listener(|this, _, _, cx| this.settings_note("The tutorial is not in this app yet. Open Hoffle in your browser to take it.", cx))),
+                            // onOpenTutorial: Settings closes and the tutorial opens at its first page.
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_settings(window, cx);
+                                this.open_tutorial(cx);
+                            })),
                     ))
                     .into_any_element(),
             ],
@@ -1279,7 +1283,7 @@ impl Shell {
             .font_weight(FontWeight::BOLD)
             .text_color(Theme::ink())
             .when_some(icon, |d, i| d.child(ui::icon(i, 16., Theme::ink())))
-            .child(label.to_uppercase())
+            .child(label.upper())
     }
 
     fn hint(text: impl Into<SharedString>) -> gpui::Div {
@@ -1287,7 +1291,7 @@ impl Shell {
     }
 
     fn label(text: &str) -> gpui::Div {
-        div().mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.to_uppercase())
+        div().mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper())
     }
 
     fn auth_error(text: String) -> gpui::Div {
@@ -3449,7 +3453,7 @@ impl Shell {
     fn render_voice_page(&self, s: &Settings, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let muted: Hsla = Theme::muted().into();
         // `.field-label`'s 4px top margin collapses into the 22px between sections; only the first shows it.
-        let field_label = |text: &str| div().when(text == "Devices", |d| d.mt(px(4.))).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.to_uppercase());
+        let field_label = |text: &str| div().when(text == "Devices", |d| d.mt(px(4.))).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
         let small_label = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(text.to_string());
         let strong = |text: &str| div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(text.to_string());
         let small = |text: String| div().text_size(px(12.8)).line_height(px(19.2)).text_color(muted).child(text);
@@ -3849,7 +3853,7 @@ impl Shell {
                 .when(open, |d| d.child(body.px(px(14.)).pb(px(14.))))
                 .into_any_element()
         };
-        let key_label = |combo: &str| combo.split('-').map(|k| match k { "ctrl" => "Ctrl".to_string(), "shift" => "Shift".into(), "alt" => "Alt".into(), "cmd" => "Cmd".into(), other => other.to_uppercase() }).collect::<Vec<_>>().join(" + ");
+        let key_label = |combo: &str| combo.split('-').map(|k| match k { "ctrl" => "Ctrl".to_string(), "shift" => "Shift".into(), "alt" => "Alt".into(), "cmd" => "Cmd".into(), other => other.upper() }).collect::<Vec<_>>().join(" + ");
         let bind_row = |id: &'static str, title: &str, combo: Option<String>, capturing: bool, cx: &mut Context<Self>| {
             div()
                 .id(SharedString::from(format!("bind-{id}")))
@@ -4063,7 +4067,7 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(px(6.))
-                .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight(750.)).text_color(muted).child(label.to_uppercase()))
+                .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight(750.)).text_color(muted).child(label.upper()))
                 .child(div().flex().gap(px(8.)).children(options))
         };
         let channels: Vec<_> = [("left", "Left"), ("right", "Right"), ("top", "Top"), ("bottom", "Bottom")]
@@ -4385,7 +4389,7 @@ impl Shell {
         let ink: Hsla = Theme::ink().into();
         let lavender: Hsla = Theme::lavender().into();
         let muted: Hsla = Theme::muted().into();
-        let label = |text: &str| div().flex_none().mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.to_uppercase());
+        let label = |text: &str| div().flex_none().mb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
         let mut out = Vec::new();
         // Accent colour.
         let mut accents = div().flex_none().mb(px(16.)).flex().gap(px(8.));
@@ -4875,8 +4879,8 @@ impl Shell {
     fn render_tts_page(&self, s: &Settings, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = &s.tts;
         let muted: Hsla = Theme::muted().into();
-        let label = |text: &str| div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.to_uppercase());
-        let heading = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(muted).child(text.to_uppercase());
+        let label = |text: &str| div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
+        let heading = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(muted).child(text.upper());
         let options = |list: &[(&str, &str)]| list.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>();
         let describe = |v: f32, low: &str, high: &str| if v < 0.97 { low.to_string() } else if v > 1.03 { high.to_string() } else { "normal".into() };
         let value_label = |name: &str, v: f32, desc: String| {
@@ -4885,7 +4889,7 @@ impl Shell {
                 .items_center()
                 .gap(px(6.))
                 .child(label(name))
-                .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::MEDIUM).text_color(muted).child(format!("{v:.2}× · {desc}").to_uppercase()))
+                .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::MEDIUM).text_color(muted).child(format!("{v:.2}× · {desc}").upper()))
         };
         let col = div()
             .flex_none()

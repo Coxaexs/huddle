@@ -3,6 +3,7 @@
 //! Apps, Moderation, Community / Template, then Delete or Leave), and each tab's page; which tabs
 //! show follows the viewer's permissions as isTabVisible does.
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, AppContext as _, Context, Entity, FontWeight, Hsla, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::{Value, json};
 
@@ -573,7 +574,7 @@ impl Shell {
 
         // The sidebar: groups of items, dividers, then Delete / Leave.
         let tab = s.tab;
-        let header = |text: String| div().flex_none().pt(px(12.)).px(px(10.)).pb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::quiet()).whitespace_nowrap().child(text.to_uppercase());
+        let header = |text: String| div().flex_none().pt(px(12.)).px(px(10.)).pb(px(6.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::quiet()).whitespace_nowrap().child(text.upper());
         let item = |id: &'static str, label: String, cx: &mut Context<Self>| {
             let active = tab == id;
             div()
@@ -805,7 +806,7 @@ impl Shell {
         let lavender: Hsla = Theme::lavender().into();
         let on_accent: Hsla = rgb(0x15121f).into();
         let scale = window.scale_factor();
-        let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.to_uppercase());
+        let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.upper());
         let hint = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(text.to_string());
         let field = || div().flex().flex_col().gap(px(8.));
         let primary = |id: &'static str, text: &'static str| {
@@ -2829,7 +2830,7 @@ impl Shell {
             .detach();
             return div().text_size(px(14.)).text_color(muted).child("Loading…").into_any_element();
         };
-        let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.to_uppercase());
+        let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.upper());
         let hint = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(text.to_string());
         let secondary = |id: SharedString| div().id(id).h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(Theme::card()).border_1().border_color(Theme::line()).flex().items_center().gap(px(6.)).text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer();
         let enabled = w.enabled;
@@ -3155,7 +3156,7 @@ impl Shell {
             page = page.child(div().text_size(px(13.5)).text_color(muted).child("You can read these rules, but only members with Manage Server can change them."));
         }
         if let (true, Some(d)) = (manage, s.automod_draft.as_ref()) {
-            let label = |text: String| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.to_uppercase());
+            let label = |text: String| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.upper());
             let field = || div().flex().flex_col().gap(px(8.));
             let input_box = |child: AnyElement| div().min_h(px(43.)).px(px(14.)).py(px(10.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).child(child);
             let select = |id: &'static str, text: &str, open: bool, enabled: bool, options: Vec<(&'static str, &'static str)>, which: &'static str, cx: &mut Context<Self>| {

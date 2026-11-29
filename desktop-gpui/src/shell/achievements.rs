@@ -2,6 +2,7 @@
 //! achievements.css): your progress ring and points, the five pins on your profile, the categories,
 //! and every achievement as a card with its medal, progress and rarity.
 
+use crate::i18n::Upper;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
@@ -837,7 +838,7 @@ impl Shell {
                     .child({
                         // Cut with "…" to fit beside the chip, as text-overflow does.
                         let title = if hidden { "Secret achievement".to_string() } else { def.label.clone() };
-                        let chip_text = cat.tier_labels.get(&def.tier).cloned().unwrap_or_default().to_uppercase();
+                        let chip_text = cat.tier_labels.get(&def.tier).cloned().unwrap_or_default().upper();
                         let chip_w = f32::from(ui::text_width(window, &chip_text, FontWeight::EXTRA_BOLD, 9.5)) + 12.;
                         let room = col_w - 2. - 24. - 46. - 12. - if earned { 52. } else { 24. } - 6. - chip_w;
                         div().min_w_0().text_size(px(14.)).line_height(px(17.5)).font_weight(FontWeight::BOLD).text_color(if earned { ink } else { muted }).child(ui::fit(window, &title, FontWeight::BOLD, 14., px(room.max(20.))))
@@ -853,7 +854,7 @@ impl Shell {
                             .line_height(px(14.25))
                             .font_weight(FontWeight::EXTRA_BOLD)
                             .text_color(rgb(chip_fg))
-                            .child(cat.tier_labels.get(&def.tier).cloned().unwrap_or_default().to_uppercase()),
+                            .child(cat.tier_labels.get(&def.tier).cloned().unwrap_or_default().upper()),
                     ),
             )
             .child(

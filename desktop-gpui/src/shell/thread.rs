@@ -2,6 +2,7 @@
 //! "N replies", the replies and a composer. Opened by Create Thread, the Shift toolbar's thread
 //! button or a message's "N replies" pill.
 
+use crate::i18n::Upper;
 use std::rc::Rc;
 
 use gpui::{AnyElement, App, Context, Entity, FontWeight, Hsla, ScrollHandle, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
@@ -296,7 +297,7 @@ impl Shell {
             );
 
         let count = thread.replies.len();
-        let replies_label = tv(if count == 1 { "thread.replies.one" } else { "thread.replies.other" }, &[("count", &count.to_string())]).to_uppercase();
+        let replies_label = tv(if count == 1 { "thread.replies.one" } else { "thread.replies.other" }, &[("count", &count.to_string())]).upper();
         let rule = || div().flex_1().h(px(1.)).bg(line);
         let mut body = div()
             .id("thread-body")

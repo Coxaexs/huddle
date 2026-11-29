@@ -394,6 +394,22 @@ impl gpui::Render for Shell {
                 stage.focused = Some(key);
             }
         }
+        // Development: HOFFLE_DEV_SWITCHER=<query> (or 1) opens the quick switcher once the channels
+        // have loaded; HOFFLE_DEV_SHORTCUTS=1 opens the shortcuts list.
+        static DEV_SWITCHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if self.channel_id.as_ref().is_some_and(|c| self.messages.contains_key(c))
+            && !DEV_SWITCHER.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            if let Ok(q) = std::env::var("HOFFLE_DEV_SWITCHER") {
+                self.toggle_switcher(window, cx);
+                if q != "1" && let Some(s) = self.switcher.as_ref() {
+                    s.query.update(cx, |input, cx| input.set_text(q, cx));
+                }
+            }
+            if std::env::var_os("HOFFLE_DEV_SHORTCUTS").is_some() {
+                self.shortcuts_open = true;
+            }
+        }
         // Development: HOFFLE_DEV_EDITOR=1 opens Edit Profiles once.
         if std::env::var_os("HOFFLE_DEV_EDITOR").is_some()
             && self.profile_editor.is_none()
@@ -998,6 +1014,9 @@ impl gpui::Render for Shell {
             .children(self.render_invite(window, cx))
             .children(self.render_server_settings(window, cx))
             .children(self.render_music_player(window, cx))
+            .children(self.render_shortcuts(cx))
+            .children(self.render_switcher(cx))
+            .children(self.render_tutorial(window, cx))
             .on_modifiers_changed(cx.listener(|this, e: &gpui::ModifiersChangedEvent, _, cx| {
                 if this.shift_held != e.modifiers.shift {
                     this.shift_held = e.modifiers.shift;
@@ -1067,6 +1086,45 @@ impl gpui::Render for Shell {
                         cx.stop_propagation();
                         return;
                     }
+                }
+                // Ctrl+K jumps anywhere, Ctrl+Shift+K finds people, Ctrl+/ lists the shortcuts
+                // (use-shell-voice.ts; Cmd on a Mac too).
+                if (k.modifiers.control || k.modifiers.platform) && !k.modifiers.alt {
+                    if k.key == "k" && !k.modifiers.shift {
+                        this.toggle_switcher(window, cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if k.key == "k" && k.modifiers.shift {
+                        if this.user_search.is_some() {
+                            this.close_user_search(cx);
+                        } else {
+                            this.open_user_search(window, cx);
+                        }
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if k.key == "/" {
+                        this.toggle_shortcuts(cx);
+                        cx.stop_propagation();
+                        return;
+                    }
+                }
+                if this.switcher.is_some() && (k.key == "up" || k.key == "down") {
+                    this.switcher_step(k.key == "down", cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if k.key == "escape" && this.shortcuts_open {
+                    this.toggle_shortcuts(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                // The tutorial's own Escape (a window listener on the web, before anything else).
+                if event.keystroke.key == "escape" && this.tutorial.as_ref().is_some_and(|t| !t.folded) {
+                    this.close_tutorial(cx);
+                    cx.stop_propagation();
+                    return;
                 }
                 if event.keystroke.key == "escape" && this.confirm.is_none() && this.settings.is_some() {
                     this.settings = None;

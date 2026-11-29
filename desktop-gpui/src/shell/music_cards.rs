@@ -1,6 +1,7 @@
 //! The music bot's cards (music-cards.tsx): room stats / Wrapped, the queue and the room settings.
 //! Their buttons run music commands in the card's voice room (`/api/music/command`).
 
+use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::Value;
 
@@ -164,7 +165,7 @@ impl Shell {
     }
 
     fn music_section_title(label: &str) -> gpui::Div {
-        div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::muted()).child(label.to_uppercase())
+        div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(Theme::muted()).child(label.upper())
     }
 
     /// `.music-quick-actions`: a rule, then the shortcut buttons.
@@ -254,7 +255,7 @@ impl Shell {
                                     .min_w_0()
                                     .flex()
                                     .flex_col()
-                                    .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(label.to_uppercase()))
+                                    .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(label.upper()))
                                     .child(div().h(px(24.)).pt(px(4.5)).text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(value.clone())),
                             ),
                     );
@@ -286,7 +287,7 @@ impl Shell {
                         .flex_col()
                         .gap(px(2.))
                         .child(div().text_size(px(22.)).line_height(px(33.)).font_weight(FontWeight::BLACK).text_color(ink).child(value.clone()))
-                        .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(label.to_uppercase())),
+                        .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(label.upper())),
                 );
             }
             grid = grid.child(line);
