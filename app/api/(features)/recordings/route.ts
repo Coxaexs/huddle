@@ -247,19 +247,23 @@ export async function POST(request: Request) {
           now,
           now,
         ),
+      // Only someone who may record here (a GM) gets this far, so the room is
+      // in from the start: nobody is asked one by one. The banner shows the
+      // recording to everyone, and anyone can still leave it (decline/withdraw).
       ...selected.map((participant) =>
         db
           .prepare(
             `INSERT INTO recording_participants
-               (session_id, user_id, display_name, required, decision)
-             VALUES (?, ?, ?, 1, 'pending')`,
+               (session_id, user_id, display_name, required, decision, decided_at)
+             VALUES (?, ?, ?, 1, 'accepted', ?)`,
           )
-          .bind(id, participant.id, participant.displayName),
+          .bind(id, participant.id, participant.displayName, now),
       ),
     ]);
     const row = (await findRecording(db, id))!;
     await appendRecordingEvent(db, row, "setup", user.id, {
       participantCount: selected.length,
+      consent: "started-by-gm",
       resolution,
       frameRate,
       theme,
@@ -285,22 +289,39 @@ export async function POST(request: Request) {
       )
       .bind(row.id, user.id)
       .first();
-    if (!participant) return error("You are not selected for this recording.", 403);
-
     const now = new Date().toISOString();
-    await db
-      .prepare(
-        `UPDATE recording_participants
-            SET decision = ?, decided_at = ?
-          WHERE session_id = ? AND user_id = ?`,
-      )
-      .bind(decision, now, row.id, user.id)
-      .run();
+    if (participant) {
+      await db
+        .prepare(
+          `UPDATE recording_participants
+              SET decision = ?, decided_at = ?
+            WHERE session_id = ? AND user_id = ?`,
+        )
+        .bind(decision, now, row.id, user.id)
+        .run();
+    } else {
+      // Someone who joined the room after setup is recorded too (the capture
+      // takes everyone in the room but those who opted out); let them opt out.
+      const live = await hubState();
+      const here = (live?.voice[row.channel_id] || []).find(
+        (person) => person.id === user.id && !person.bot && !person.recorder,
+      );
+      if (!here) return error("Join the recorded room first.", 403);
+      await db
+        .prepare(
+          `INSERT INTO recording_participants
+             (session_id, user_id, display_name, required, decision, decided_at)
+           VALUES (?, ?, ?, 0, ?, ?)`,
+        )
+        .bind(row.id, user.id, here.displayName, decision, now)
+        .run();
+    }
     await appendRecordingEvent(db, row, `consent.${decision}`, user.id);
 
-    // Withdrawal is fail-closed: stop writing immediately, but keep voice live.
+    // Leaving is fail-closed: stop writing immediately, but keep voice live.
+    // The director resumes without them (the capture skips anyone who left).
     if (
-      decision === "withdrawn" &&
+      (decision === "withdrawn" || decision === "declined") &&
       (row.status === "recording" || row.status === "countdown")
     ) {
       const accumulated = elapsedMs(row);
@@ -406,7 +427,7 @@ export async function POST(request: Request) {
     const missing = await db
       .prepare(
         `SELECT COUNT(*) AS count FROM recording_participants
-          WHERE session_id = ? AND required = 1 AND decision != 'accepted'`,
+          WHERE session_id = ? AND required = 1 AND decision = 'pending'`,
       )
       .bind(row.id)
       .first<{ count: number }>();

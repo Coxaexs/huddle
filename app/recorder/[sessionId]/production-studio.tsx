@@ -213,12 +213,16 @@ export function ProductionStudio() {
     () =>
       config
         ? (hub.voice[config.state.channelId] || []).filter(
+            // A GM started this, so everyone in the room is in it (late joiners
+            // too) except those who opted out from the banner.
             (person) =>
               !person.recorder &&
-              config.state.consents.some(
+              !person.bot &&
+              !config.state.consents.some(
                 (consent) =>
                   consent.userId === person.id &&
-                  consent.decision === "accepted",
+                  (consent.decision === "declined" ||
+                    consent.decision === "withdrawn"),
               ),
           )
         : [],

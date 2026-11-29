@@ -314,7 +314,7 @@ export function RecordingDirector({
       });
       setSetupOpen(false);
       setDirectorOpen(true);
-      onNotice("Consent request sent to the selected participants.");
+      onNotice(tNow("rec.readyNotice"));
     } catch (error) {
       onNotice(error instanceof Error ? error.message : "Could not set up recording.");
     } finally {
@@ -475,7 +475,7 @@ export function RecordingDirector({
               {recording.status === "paused"
                 ? "Recording paused"
                 : recording.status === "awaiting-consent"
-                  ? "Recording awaiting consent"
+                  ? tNow("rec.ready")
                   : recording.status === "finalizing"
                     ? "Finalizing recording"
                     : recording.status === "completed"
@@ -577,7 +577,8 @@ export function RecordingDirector({
           </section>
         )}
 
-      {recording && myConsent?.decision === "accepted" && red && (
+      {recording && (!myConsent || myConsent.decision === "accepted") && red &&
+        people.some((person) => person.id === currentUserId) && (
         <button
           type="button"
           className="recording-withdraw"
