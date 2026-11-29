@@ -144,7 +144,7 @@ impl Shell {
         let (manage_channels, manage_server, manage_roles, manage_emojis, invites) = (has(1 << 1), has(1 << 3), has(1 << 5), has(1 << 7), has(1 << 8));
         let owner = server.owner_id.as_deref() == Some(self.me.id.as_str());
         let can_settings = owner || manage_server || manage_roles || manage_channels || manage_emojis || has(1 << 6);
-        let item = |id: &'static str, icon: &'static str, size: f32, label: String, danger: bool| {
+        let item = |id: &'static str, icon: &'static str, size: f32, label: AnyElement, danger: bool| {
             let color: Hsla = if danger { Theme::coral().into() } else { Theme::ink().into() };
             div()
                 .id(id)
@@ -167,8 +167,9 @@ impl Shell {
         let mut menu = div()
             .id("server-menu")
             .absolute()
-            .top(px(48.))
-            .left(px(72.))
+            // Under the 48px space header, 12px in from the sidebar's edge.
+            .top(px(49.))
+            .left(px(73.))
             .w(px(220.))
             .p(px(6.))
             .rounded(px(12.))
@@ -190,21 +191,21 @@ impl Shell {
                 }
             }));
         if can_settings {
-            menu = menu.child(item("sm-settings", "settings", 16., t("sidebar.menu.serverSettings"), false).on_click(cx.listener(|this, _, window, cx| this.open_server_settings(window, cx))));
+            menu = menu.child(item("sm-settings", "settings", 16., t("sidebar.menu.serverSettings").into_any_element(), false).on_click(cx.listener(|this, _, window, cx| this.open_server_settings(window, cx))));
         }
         if invites || manage_server {
-            menu = menu.child(item("sm-invite", "user-plus", 16., t("sidebar.menu.createInvite"), false).on_click(cx.listener(|this, _, window, cx| this.open_invite(None, window, cx))));
+            menu = menu.child(item("sm-invite", "user-plus", 16., t("sidebar.menu.createInvite").into_any_element(), false).on_click(cx.listener(|this, _, window, cx| this.open_invite(None, window, cx))));
         }
         if manage_server {
             let name = server.name.clone();
             let id = server.id.clone();
-            menu = menu.child(item("sm-rename", "pencil", 16., t("sidebar.menu.rename"), false).on_click(cx.listener(move |this, _, window, cx| {
+            menu = menu.child(item("sm-rename", "pencil", 16., t("sidebar.menu.rename").into_any_element(), false).on_click(cx.listener(move |this, _, window, cx| {
                 this.server_menu = false;
                 this.open_rename_server(id.clone(), name.clone(), window, cx);
             })));
         }
         if manage_channels {
-            menu = menu.child(item("sm-channel", "plus", 16., t("sidebar.menu.createChannel"), false).on_click(cx.listener(|this, _, _, cx| {
+            menu = menu.child(item("sm-channel", "plus", 16., t("sidebar.menu.createChannel").into_any_element(), false).on_click(cx.listener(|this, _, _, cx| {
                 // The same five-kind picker as the channel list's "+".
                 this.server_menu = false;
                 this.kind_menu = Some(None);
@@ -212,7 +213,7 @@ impl Shell {
             })));
         }
         menu = menu
-            .child(item("sm-read", "check-check", 16., t("sidebar.menu.markRead"), false).on_click(cx.listener(|this, _, _, cx| {
+            .child(item("sm-read", "check-check", 16., t("sidebar.menu.markRead").into_any_element(), false).on_click(cx.listener(|this, _, _, cx| {
                 this.server_menu = false;
                 this.mark_server_read(cx);
             })))
@@ -233,7 +234,7 @@ impl Shell {
             let mark = if current == level { "●" } else { "○" };
             let key = key.clone();
             menu = menu.child(
-                item(["sm-n-all", "sm-n-mentions", "sm-n-nothing"][n], "bell", 14., format!("{mark} {}", t(label)), false).on_click(cx.listener(move |this, _, _, cx| {
+                item(["sm-n-all", "sm-n-mentions", "sm-n-nothing"][n], "bell", 14., div().flex_1().min_w_0().flex().items_start().child(div().flex_none().font_family("Hiragino Sans").child(mark)).child(div().flex_1().min_w_0().child(format!(" {}", t(label)))).into_any_element(), false).on_click(cx.listener(move |this, _, _, cx| {
                     this.server_menu = false;
                     this.set_notify_level(key.clone(), level, cx);
                 })),
@@ -243,7 +244,7 @@ impl Shell {
         let (id, name) = (server.id.clone(), server.name.clone());
         if !owner {
             let (id, name) = (id.clone(), name.clone());
-            menu = menu.child(item("sm-leave", "log-out", 16., t("sidebar.menu.leave"), true).on_click(cx.listener(move |this, _, _, cx| {
+            menu = menu.child(item("sm-leave", "log-out", 16., t("sidebar.menu.leave").into_any_element(), true).on_click(cx.listener(move |this, _, _, cx| {
                 this.server_menu = false;
                 this.confirm = Some(Confirm {
                     title: tv("sidebar.menu.leaveTitle", &[("name", &name)]),
@@ -256,7 +257,7 @@ impl Shell {
             })));
         }
         if manage_server {
-            menu = menu.child(item("sm-delete", "trash-2", 16., t("sidebar.menu.delete"), true).on_click(cx.listener(move |this, _, _, cx| {
+            menu = menu.child(item("sm-delete", "trash-2", 16., t("sidebar.menu.delete").into_any_element(), true).on_click(cx.listener(move |this, _, _, cx| {
                 this.server_menu = false;
                 this.confirm = Some(Confirm {
                     title: tv("sidebar.menu.deleteTitle", &[("name", &name)]),

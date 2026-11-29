@@ -30,7 +30,7 @@ impl Shell {
             .gap(px(13.))
             .pt(px(18.))
             .pb(px(FOOTER_ROOM))
-            .bg(Theme::panel())
+            .bg(Theme::rail_bg())
             .overflow_y_scroll();
 
         // Hoffle home (direct messages).
@@ -94,9 +94,8 @@ impl Shell {
 
         let mut dms: Vec<_> = self.dms.iter().filter(|d| !d.hidden).collect();
         dms.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.last_at.cmp(&a.last_at)));
-        if !dms.is_empty() {
-            rail = rail.child(divider());
-        }
+        // The second divider stays under Explore even with no DMs to list.
+        rail = rail.child(divider());
         for dm in dms.into_iter().take(4) {
             let count = self.reads.get(&dm.channel_id).map_or(0, |r| r.count);
             let status = self.presence_of(&dm.user.id);
@@ -142,12 +141,14 @@ impl Shell {
                 .collect();
             let color = css_color(&server.color).unwrap_or(Theme::lavender().into());
             let id = server.id.clone();
-            let face: AnyElement = match self.picture(&server.icon_url) {
+            let picture = self.picture(&server.icon_url);
+            let lettered = picture.is_none();
+            let face: AnyElement = match picture {
                 Some(url) => img(crate::ui::square(url)).size(px(42.)).rounded(px(14.)).object_fit(ObjectFit::Cover).into_any_element(),
                 None => div()
                     .text_size(px(15.))
                     .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(Theme::ink())
+                    .text_color(if active { Theme::ink() } else { Theme::muted() })
                     .child(if server.icon.trim().is_empty() { initials(&server.name) } else { server.icon.clone() })
                     .into_any_element(),
             };
@@ -162,8 +163,12 @@ impl Shell {
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .when(active, |d| d.bg(color).border_color(gpui::rgba(0xa78bfa73)))
-                .when(!active, |d| d.bg(Theme::ink_faint()).border_color(gpui::transparent_black()).hover(|s| s.bg(Theme::lavender()).rounded(px(12.))))
+                // redesign.css "neutral tiles": a lettered tile is ink at 7% (lavender at 22% when open),
+                // its colour comes only from a picture.
+                .when(active && lettered, |d| d.bg(gpui::Hsla::from(Theme::lavender()).opacity(0.22)).border_color(gpui::rgba(0xa78bfa73)))
+                .when(active && !lettered, |d| d.bg(color).border_color(gpui::rgba(0xa78bfa73)))
+                .when(!active && lettered, |d| d.bg(Theme::ink_faint()).border_color(gpui::transparent_black()).hover(|s| s.rounded(px(12.))))
+                .when(!active && !lettered, |d| d.bg(Theme::ink_faint()).border_color(gpui::transparent_black()).hover(|s| s.bg(Theme::lavender()).rounded(px(12.))))
                 .tooltip(ui::tooltip(title))
                 .child(face)
                 .when(mentions > 0, |d| d.child(div().absolute().right(px(-2.)).bottom(px(-2.)).child(rail_badge(mentions))))

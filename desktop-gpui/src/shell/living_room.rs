@@ -66,6 +66,14 @@ impl Shell {
         self.living_room.open && self.living_room_for().is_some() && self.stage.as_ref().map(|s| &s.channel_id) == self.call.as_ref().map(|c| &c.channel_id)
     }
 
+    /// setVenue(): tells the call (hub `lounge-venue`) and the page which room everyone is in.
+    pub(super) fn living_room_venue(&mut self, venue: &str) {
+        self.hub.send(json!({ "t": "lounge-venue", "venue": venue }));
+        if let Some(view) = &self.living_room.view {
+            view.eval(&format!("window.__venue && window.__venue({})", json!(venue)));
+        }
+    }
+
     pub(super) fn toggle_living_room(&mut self, cx: &mut Context<Self>) {
         self.living_room.open = !self.living_room.open;
         if let Some(path) = open_path() {

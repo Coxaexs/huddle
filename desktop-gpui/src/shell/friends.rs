@@ -30,29 +30,39 @@ pub enum Tab {
 impl Shell {
     pub(super) fn render_home_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let friends_open = self.channel_id.is_none();
+        // `.dm-space-header`: the 48px row, its "Find or start a chat" button (`.dm-find-conversation-btn`)
+        // opens Find people.
         let header = div()
             .flex_none()
-            .pt(px(17.))
-            .pl(px(19.))
-            .pr(px(17.))
-            .h(px(89.))
+            .h(px(48.))
+            .pl(px(16.))
+            .pr(px(12.))
+            .flex()
+            .items_center()
+            .border_b_1()
+            .border_color(Theme::line())
             .child(
                 div()
-                    .text_size(px(9.))
-                    .line_height(px(13.5))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(Theme::lavender())
-                    .child(t("sidebar.private")),
-            )
-            .child(
-                div()
-                    .mt(px(1.))
-                    .font_family(DISPLAY_FONT)
-                    .text_size(px(21.))
-                    .line_height(px(24.15))
+                    .id("find-chat")
+                    .w_full()
+                    .h(px(30.))
+                    .px(px(10.))
+                    .rounded(px(6.))
+                    .bg(gpui::Hsla::from(Theme::ink()).opacity(0.06))
+                    .border_1()
+                    .border_color(Theme::line())
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .line_height(px(18.75))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(Theme::ink())
-                    .child(t("sidebar.dms")),
+                    .text_color(Theme::muted())
+                    .hover(|s| s.bg(gpui::Hsla::from(Theme::ink()).opacity(0.11)).text_color(Theme::ink()))
+                    .tooltip(ui::tooltip(t("sidebar.searchUsers")))
+                    .child(div().truncate().child(t("sidebar.findConversation")))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_user_search(window, cx))),
             );
 
         let mut nav = div()
@@ -60,32 +70,12 @@ impl Shell {
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .pt(px(7.))
+            // Friends sits 24px under the header.
+            .pt(px(24.))
             .px(px(10.))
             .pb(px(20.))
             .flex()
             .flex_col();
-        // "Find or start a chat".
-        nav = nav.child(
-            div().flex_none().px(px(9.)).pb(px(8.)).child(
-                div()
-                    .id("find-chat")
-                    .h(px(34.))
-                    .px(px(12.))
-                    .rounded(px(8.))
-                    .bg(rgba(0xffffff0a))
-                    .border_1()
-                    .border_color(rgba(0xffffff0a))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .cursor_pointer()
-                    .text_color(Theme::muted())
-                    .hover(|s| s.bg(rgba(0xffffff14)).text_color(gpui::white()))
-                    .child(icon("search", 14., Theme::lavender()))
-                    .child(div().truncate().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).child(t("sidebar.findConversation"))),
-            ),
-        );
         // Friends.
         nav = nav.child(
             div().flex_none().px(px(9.)).pb(px(8.)).child(
@@ -168,7 +158,8 @@ impl Shell {
         let mut dms: Vec<_> = self.dms.iter().filter(|d| !d.hidden).collect();
         dms.sort_by(|a, b| b.pinned.cmp(&a.pinned).then(b.last_at.cmp(&a.last_at)));
         if dms.is_empty() {
-            nav = nav.child(div().px(px(10.)).pt(px(6.)).text_size(px(12.)).text_color(Theme::muted()).child(t("sidebar.noDms")));
+            // `.sidebar-empty`: 12px/18px, 15px in from the list on both sides, right under the heading.
+            nav = nav.child(div().px(px(15.)).pt(px(2.)).text_size(px(12.)).line_height(px(18.)).text_color(Theme::muted()).child(t("sidebar.noDms")));
         }
         for dm in dms {
             let selected = self.channel_id.as_deref() == Some(&dm.channel_id);
@@ -328,12 +319,14 @@ impl Shell {
         };
         let online_ids = &self.online;
         let online_count = self.friends.friends.iter().filter(|f| online_ids.contains(&f.id)).count();
+        // `h-12`: 48px, the create-group button at the far right (justify-between).
         let header = div()
-            .h(px(56.))
+            .h(px(48.))
             .flex_none()
             .px(px(20.))
             .flex()
             .items_center()
+            .justify_between()
             .border_b_1()
             .border_color(Theme::line())
             .bg(gpui::rgba(0x1e1a2ee6))
@@ -356,6 +349,8 @@ impl Shell {
             .child(
                 div()
                     .ml(px(12.))
+                    .flex_1()
+                    .min_w_0()
                     .flex()
                     .items_center()
                     .gap(px(4.))
@@ -395,9 +390,12 @@ impl Shell {
                             .cursor_pointer()
                             .text_size(px(12.))
                             .font_weight(FontWeight::EXTRA_BOLD)
-                            .when(tab == Tab::Add, |d| d.bg(rgb(0x10b981)).text_color(gpui::white()))
-                            .when(tab != Tab::Add, |d| d.bg(rgba(0x10b98126)).text_color(rgb(0x059669)))
-                            .child(icon("user-plus", 14., if tab == Tab::Add { rgb(0xffffff) } else { rgb(0x059669) }))
+                            // bg-[#5865f2] (hover #4752c4), a white 30% ring while it is the tab.
+                            .bg(rgb(0x5865f2))
+                            .text_color(gpui::white())
+                            .hover(|s| s.bg(rgb(0x4752c4)))
+                            .when(tab == Tab::Add, |d| d.shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 1., 0.3), offset: gpui::point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(2.) }]))
+                            .child(icon("user-plus", 14., rgb(0xffffff)))
                             .child(t("friends.tab.add"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.friends_tab = Tab::Add;
@@ -406,6 +404,11 @@ impl Shell {
                                 cx.notify();
                             })),
                     ),
+            )
+            // onCreateGroupDm: a new group conversation.
+            .child(
+                super::chat::header_button("message-square-plus", "sidebar.createDm", false)
+                    .on_click(cx.listener(|this, _, window, cx| this.open_group_dialog(None, window, cx))),
             );
 
         let body: AnyElement = match tab {

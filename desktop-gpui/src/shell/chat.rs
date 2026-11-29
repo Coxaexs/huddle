@@ -11,7 +11,7 @@ use crate::model::{self, Message};
 use crate::rich;
 use crate::i18n::{t, tv};
 use crate::theme::{DISPLAY_FONT, MONO_FONT, Theme};
-use crate::ui::{self, card_shadow, icon};
+use crate::ui::{self, icon};
 
 /// `.messages` padding is 36px 47.2px 8px, with `scrollbar-gutter: stable` keeping a 15px scrollbar
 /// lane on the right; each `article.message` adds an 8px margin and 10px padding on both sides; its
@@ -47,19 +47,17 @@ impl Shell {
     }
 
     pub(super) fn render_chat_panel(&self, window: &gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // `.chat-panel` sits 10px below the window top and runs to the bottom edge.
-        // With no member list (or thread) beside it, the card stops 10px short of the window edge.
-        let alone = !(self.members_open && (!self.home || self.channel_id.is_some()) && self.stage.is_none()) && self.thread.is_none();
+        // `.chat-panel` (redesign.css): flush from the top to the bottom edge, a hairline on its top, left
+        // and right, no corners and no shadow.
         // HOFFLE_DEV_DROP_OVERLAY=1 draws it without a drag, to look at.
         let dropping = (self.file_drag && cx.has_active_drag()) || (self.channel_id.is_some() && std::env::var_os("HOFFLE_DEV_DROP_OVERLAY").is_some());
-        div().flex_1().min_w_0().h_full().pt(px(10.)).when(alone, |d| d.pr(px(10.))).flex().flex_col().child(
+        div().flex_1().min_w_0().h_full().flex().flex_col().child(
         div()
             .relative()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .rounded_t(px(16.))
             // `.chat-dice-overlay`: rolls in this channel tumble over the panel (the stage has its own).
             .when(self.stage.is_none(), |d| d.children(self.dice_area()))
             // onChannelDragOver / onChannelDrop: files dropped on the conversation are attached.
@@ -77,20 +75,21 @@ impl Shell {
                 }))
             })
             .bg(Theme::chat_bg())
-            .border_1()
+            .border_t_1()
+            .border_l_1()
+            .border_r_1()
             .border_color(Theme::line())
-            .shadow(card_shadow())
             .overflow_hidden()
             .child(self.render_header(window, cx))
             .children(self.channel_id.clone().filter(|_| self.home).and_then(|c| self.render_dm_call_panel(&c, cx)))
-            .children(self.render_search(cx))
+            .children(self.render_search(window, cx))
             .map(|d| match self.render_stage_body(window, cx) {
                 Some(stage) => d.child(stage),
                 // A forum's posts are its top-level messages: the board takes the list's place.
                 None if self.is_forum() => d.child(self.render_forum_board(window, cx))
                     .children(self.render_notice(cx))
                     .child(self.render_composer(window, cx)),
-                None => d.child(self.render_messages(cx))
+                None => d.child(self.render_messages(window, cx))
                     .children(self.render_notice(cx))
                     .children(self.render_simple_tip(f32::from(self.chat_panel_width(window)) - 2., cx))
                     .child(self.render_composer(window, cx)),
@@ -145,86 +144,145 @@ impl Shell {
                 .unwrap_or_default(),
         };
         let kind_icon = if staged.is_some() { "volume-2" } else { channel.map(|c| c.icon()).unwrap_or("hash") };
-        let tools: [(&'static str, &'static str); 6] = [
-            ("user-plus", "header.findUsers"),
-            ("search", "header.searchMessages"),
-            ("at-sign", "header.mentions"),
-            ("pin", "header.pinnedMessages"),
-            ("bookmark", "header.savedMessages"),
-            ("award", "header.achievements"),
-        ];
-        let mut right = div().flex().items_center().gap(px(3.)).children(self.render_stage_controls(cx));
-        // Simple on the stage: the tools wait behind "More".
         let simple = self.simple();
-        for (name, title) in tools.into_iter().filter(|_| !simple) {
+        // `.header-actions` (flex 1 1 0, right-aligned, 3px apart), in their CSS order: the tabletop
+        // dock (D&D on, in a server), 2nd Screen, Mentions, Pins, Saved, Achievements (module on), the
+        // member list, Help, then the search box. Invite starts in the overflow menu (TOOLBARS).
+        let module_on = |key: &str| !self.me.disabled_modules.iter().any(|m| m == key);
+        let dock = !simple && !self.home && module_on("dnd");
+        let mut tools: Vec<(&'static str, &'static str)> = Vec::new();
+        if !simple {
+            tools.push(("monitor", "tb.header.secondScreen"));
+            tools.push(("at-sign", "header.mentions"));
+            tools.push(("pin", "header.pinnedMessages"));
+            tools.push(("bookmark", "header.savedMessages"));
+            if module_on("achievements") {
+                tools.push(("award", "header.achievements"));
+            }
+            tools.push(("users", "header.toggleMemberList"));
+            tools.push(("circle-question-mark", "help.title"));
+        }
+        // How the row shares out: the heading keeps its width (flex 0 0 auto), the actions take what
+        // is left; their 34px buttons give way down to their 18px icons and then spill left over the
+        // topic. The dock and the search box keep their size.
+        let heading_w = |name: &str, topic: &str| {
+            f32::from(ui::text_width_in(window, DISPLAY_FONT, name, FontWeight::SEMIBOLD, 16.))
+                + 14.
+                + f32::from(ui::text_width(window, topic, FontWeight(450.), 13.))
+        };
+        let content = f32::from(self.chat_panel_width(window)) - 2. - 16. - 12.;
+        let room = (content - 20. - 11. - heading_w(&name, &topic) - 11.).max(0.);
+        let fixed = if dock { 34. + 3. } else { 0. } + if simple { 0. } else { 148. + 3. };
+        let count = tools.len() as f32;
+        let natural = fixed + count * 34. + (count - 1.).max(0.) * 3.;
+        let button_w = if count > 0. { (34. - (natural - room).max(0.) / count).clamp(18., 34.) } else { 34. };
+
+        let mut right = div().flex_1().min_w_0().flex().items_center().justify_end().gap(px(3.)).children(self.render_stage_controls(cx));
+        if dock {
+            right = right.child(self.render_tabletop_dock_button(cx));
+        }
+        for (name, title) in tools {
             let active = match name {
-                "search" => self.panels.search.is_some(),
                 "at-sign" => self.panels.open == Some(super::side_panels::Panel::Mentions),
                 "pin" => self.panels.open == Some(super::side_panels::Panel::Pins),
                 "bookmark" => self.panels.open == Some(super::side_panels::Panel::Saved),
+                "users" => self.members_open,
                 _ => false,
             };
-            right = right.child(header_button(name, title, active).on_click(cx.listener(move |this, _, window, cx| match name {
-                "user-plus" => this.open_user_search(window, cx),
+            right = right.child(header_button(name, title, active).w(px(button_w)).on_click(cx.listener(move |this, _, window, cx| match name {
+                "monitor" => this.open_second_screen(cx),
                 "award" => this.open_achievements(cx),
-                "search" => this.toggle_search(window, cx),
                 "at-sign" => this.toggle_panel(super::side_panels::Panel::Mentions, cx),
                 "pin" => this.toggle_panel(super::side_panels::Panel::Pins, cx),
                 "bookmark" => this.toggle_panel(super::side_panels::Panel::Saved, cx),
+                "users" => {
+                    this.members_open = !this.members_open;
+                    cx.notify();
+                }
+                "circle-question-mark" => this.open_help(window, cx),
                 _ => {}
             })));
         }
         if simple {
             right = right.child(self.render_header_more(cx));
         } else {
-            right = right.child(
-                header_button("users", "header.toggleMemberList", self.members_open).on_click(cx.listener(|this, _, _, cx| {
-                    this.members_open = !this.members_open;
-                    cx.notify();
-                })),
-            );
+            right = right.child(self.render_header_search(window, cx));
         }
-        // `.channel-heading`: the topic keeps its width (flex 0 0 auto) and the name gives way, cut
-        // with an ellipsis, in what the icon and the seven tools leave (plain channel header only).
-        let plain = !simple && staged.is_none();
-        let (name, topic_fixed) = if plain {
-            let heading = f32::from(self.chat_panel_width(window)) - 2. - 26. - 18. - 20. - 11. - 11. - (7. * 34. + 6. * 3.);
-            let topic_w = f32::from(ui::text_width(window, &topic, FontWeight::NORMAL, 13.));
-            let room = (heading - topic_w - 14.).max(0.);
-            (ui::fit_in(window, DISPLAY_FONT, &name, FontWeight::SEMIBOLD, 22., px(room)), true)
-        } else {
-            (name, false)
-        };
         div()
-            .h(px(73.))
+            .h(px(48.))
             .flex_none()
-            .pl(px(26.))
-            .pr(px(17.))
+            .pl(px(16.))
+            .pr(px(12.))
+            .border_b_1()
+            .border_color(Theme::line())
             .flex()
             .items_center()
             .gap(px(11.))
-            .child(icon(kind_icon, 20., Theme::quiet()))
+            // `.big-hash`: #a39fa7 (#747f8d under light).
+            .child(icon(kind_icon, 20., if crate::theme::active_base() == "light" { gpui::rgb(0x747f8d) } else { gpui::rgb(0xa39fa7) }))
             .child(
                 div()
                     .flex_none()
-                    .font_family(DISPLAY_FONT)
-                    .text_size(px(22.))
-                    .line_height(px(22.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(Theme::ink())
-                    .child(name),
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(DISPLAY_FONT)
+                            .text_size(px(16.))
+                            .line_height(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(Theme::ink())
+                            .child(name),
+                    )
+                    .child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(topic)),
             )
-            .child(
-                div()
-                    .when(topic_fixed, |d| d.flex_none())
-                    .when(!topic_fixed, |d| d.flex_1().min_w_0().truncate())
-                    .ml(px(3.))
-                    .text_size(px(13.))
-                    .text_color(Theme::quiet())
-                    .child(topic),
-            )
-            .when(topic_fixed, |d| d.child(div().flex_1()))
             .child(right)
+            .into_any_element()
+    }
+
+    /// `.header-search-box`: 148×28 (220 while typing), the box's own placeholder names the server; a
+    /// search icon, or × to clear and close once there is a query or the panel is open.
+    fn render_header_search(&self, window: &gpui::Window, cx: &mut Context<Self>) -> AnyElement {
+        let focused = gpui::Focusable::focus_handle(&self.header_search, cx).is_focused(window);
+        let busy = !self.header_search.read(cx).text().is_empty() || self.panels.search.is_some();
+        let ink: gpui::Hsla = Theme::ink().into();
+        let lavender: gpui::Hsla = Theme::lavender().into();
+        div()
+            .id("header-search")
+            .flex_none()
+            .w(px(if focused { 220. } else { 148. }))
+            .h(px(28.))
+            .pl(px(10.))
+            .pr(px(8.))
+            .rounded(px(6.))
+            .bg(ink.opacity(if focused { 0.10 } else { 0.07 }))
+            .border_1()
+            .border_color(if focused { lavender.opacity(0.55) } else { Theme::line().into() })
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            // The input's own focus outline (2px lavender) inside the box.
+            .child(div().flex_1().min_w_0().when(focused, |d| d.rounded(px(2.)).shadow(vec![gpui::BoxShadow { color: lavender.opacity(0.85), offset: gpui::point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(2.) }])).child(self.header_search.clone()))
+            .child(if busy {
+                div()
+                    .id("header-search-clear")
+                    .flex_none()
+                    .cursor_pointer()
+                    .child(icon("x", 14., Theme::muted()))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.panels.search.is_some() {
+                            this.toggle_search(window, cx);
+                        } else {
+                            this.header_search.update(cx, |input, cx| input.clear(cx));
+                            cx.notify();
+                        }
+                    }))
+                    .into_any_element()
+            } else {
+                div().flex_none().child(icon("search", 14., Theme::muted())).into_any_element()
+            })
             .into_any_element()
     }
 
@@ -255,19 +313,16 @@ impl Shell {
         } else {
             vec![t(if dm.pinned { "header.pinned" } else { "header.pin" }), t("header.startCall"), t("header.videoCall")]
         };
-        // Chrome's flexbox outcome, computed here (GPUI's layout shrinks these differently; numbers
-        // measured in Chrome). The heading (the name, which may shrink to nothing, 14 px, then the
-        // topic, which does not shrink: the box narrows under it and the buttons overlap its end)
-        // and the actions shrink against each other in proportion to their natural widths, the
-        // actions no narrower than their minimum (the call buttons at their longest word, the tools
-        // counted at 34). Inside, the call buttons (8 apart) and the five tools (34, down to 18, 3
-        // apart) shrink the same way; then each call button.
+        // Chrome's flexbox outcome in the redesigned 48px row (numbers measured in Chrome): the
+        // heading keeps its width (flex 0 0 auto); the actions take what is left and shrink inside
+        // in proportion to their natural widths: the call buttons (8 apart) down to their longest
+        // words, the tools from 34 down to their 18px icons; the search box keeps 148. What still
+        // does not fit spills to the left over the heading.
         let measure = |text: &str, weight: FontWeight| ui::text_width(window, text, weight, 13.);
         let chrome = 2. + 26. + 15. + 6.;
-        let header_inner = self.chat_panel_width(window) - px(2.) - px(26.) - px(18.);
         let name = if mine { String::new() } else { dm.user.name().to_string() };
-        let name_natural = if name.is_empty() { px(0.) } else { ui::text_width_in(window, DISPLAY_FONT, &name, FontWeight::SEMIBOLD, 22.) };
-        let topic_w = measure(&subtitle, FontWeight::NORMAL);
+        let name_natural = if name.is_empty() { px(0.) } else { ui::text_width_in(window, DISPLAY_FONT, &name, FontWeight::SEMIBOLD, 16.) };
+        let topic_w = ui::text_width(window, &subtitle, FontWeight(450.), 13.);
         let mut natural = Vec::new();
         let mut least = Vec::new();
         for label in &labels {
@@ -284,15 +339,29 @@ impl Shell {
         let gaps = px(8. * labels.len().saturating_sub(1) as f32);
         let calls_natural = natural.iter().fold(px(0.), |a, b| a + *b) + gaps;
         let calls_least = least.iter().fold(px(0.), |a, b| a + *b) + gaps;
-        let heading_natural = name_natural + px(if name.is_empty() { 0. } else { 14. }) + topic_w;
-        let available = header_inner - px(20. + 11. + 11.);
-        let tools = px(3. * 5. + 34. * 5.);
-        let top = ui::css_shrink(&[heading_natural, calls_natural + tools], &[px(0.), calls_least + tools], available);
-        let inside = ui::css_shrink(&[calls_natural, px(34.), px(34.), px(34.), px(34.), px(34.)], &[calls_least, px(18.), px(18.), px(18.), px(18.), px(18.)], top[1] - px(15.));
-        let tool_w = inside[1];
-        let widths: Vec<gpui::Pixels> = std::iter::once(top[0]).chain(ui::css_shrink(&natural, &least, inside[0] - gaps)).collect();
-        let name_w = (top[0] - px(14.) - topic_w).max(px(0.));
-        let name_shown = if name.is_empty() || name_w <= px(0.5) { String::new() } else { ui::fit_in(window, DISPLAY_FONT, &name, FontWeight::SEMIBOLD, 22., name_w) };
+        let heading = name_natural + px(if name.is_empty() { 0. } else { 14. }) + topic_w;
+        let content = self.chat_panel_width(window) - px(2.) - px(16.) - px(12.);
+        let room = (content - px(22.) - px(11.) - heading - px(11.)).max(px(0.));
+        // 2nd Screen, Mentions, Pins, Saved, Achievements (module on), the member list (not in your
+        // notes), Help.
+        let achievements = !self.me.disabled_modules.iter().any(|m| m == "achievements");
+        let tool_count = 5 + usize::from(achievements) + usize::from(!mine);
+        let has_calls = !labels.is_empty();
+        let items = tool_count + usize::from(has_calls) + 1;
+        let mut wants = Vec::new();
+        let mut floors = Vec::new();
+        if has_calls {
+            wants.push(calls_natural);
+            floors.push(calls_least);
+        }
+        for _ in 0..tool_count {
+            wants.push(px(34.));
+            floors.push(px(18.));
+        }
+        let inside = ui::css_shrink(&wants, &floors, room - px(148.) - px(3. * (items - 1) as f32));
+        let tool_w = *inside.last().unwrap_or(&px(34.));
+        let calls_w = if has_calls { inside[0] } else { px(0.) };
+        let widths: Vec<gpui::Pixels> = std::iter::once(px(0.)).chain(ui::css_shrink(&natural, &least, calls_w - gaps)).collect();
         let call_button = |id: &'static str, glyph: &'static str, label: String, width: gpui::Pixels| {
             div()
                 .id(id)
@@ -330,42 +399,17 @@ impl Shell {
                         .when(!label.is_empty(), |d| d.child(div().flex_none().w(px(text_w + 1.5)).text_center().when(over <= 0., |d| d.whitespace_nowrap()).child(label)))
                 })
         };
-        let mut right = div().flex().items_center().gap(px(3.));
-        for (name, title) in [("at-sign", "header.mentions"), ("pin", "header.pinnedMessages"), ("bookmark", "header.savedMessages"), ("award", "header.achievements")] {
-            right = right.child(header_button(name, title, false).w(tool_w));
+        let mut tools: Vec<(&'static str, &'static str)> = vec![("monitor", "tb.header.secondScreen"), ("at-sign", "header.mentions"), ("pin", "header.pinnedMessages"), ("bookmark", "header.savedMessages")];
+        if achievements {
+            tools.push(("award", "header.achievements"));
         }
-        right = right.child(
-            header_button("users", "header.toggleMemberList", self.members_open).w(tool_w).on_click(cx.listener(|this, _, _, cx| {
-                this.members_open = !this.members_open;
-                cx.notify();
-            })),
-        );
-        div()
-            .h(px(73.))
-            .flex_none()
-            .pl(px(26.))
-            .pr(px(18.))
-            .flex()
-            .items_center()
-            .gap(px(11.))
-            .child(icon(if mine { "sticky-note" } else { "at-sign" }, 20., gpui::rgb(0xa39fa7)))
-            // `.channel-heading`: the name (cut to what is left), then the topic, which does not
-            // shrink: the box narrows under it and the buttons overlap its end.
-            .child(
-                div()
-                    .flex_none()
-                    .w(widths[0])
-                    .flex()
-                    .items_center()
-                    .when(!name_shown.is_empty(), |d| {
-                        d.child(div().flex_none().w(name_w).mr(px(14.)).whitespace_nowrap().font_family(DISPLAY_FONT).text_size(px(22.)).line_height(px(22.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::ink()).child(name_shown.clone()))
-                    })
-                    .when(name_shown.is_empty() && !name.is_empty(), |d| d.child(div().flex_none().w(px(14.))))
-                    .child(div().flex_none().whitespace_nowrap().text_size(px(13.)).text_color(Theme::quiet()).child(subtitle)),
-            )
-            // `margin-left: auto` on the actions when there is room to spare (no gap of its own).
-            .child(div().flex_1().ml(px(-11.)))
-            .when(!mine, |row| row.child({
+        if !mine {
+            tools.push(("users", "header.toggleMemberList"));
+        }
+        tools.push(("circle-question-mark", "help.title"));
+        let mut right = div().flex_1().min_w_0().flex().items_center().justify_end().gap(px(3.));
+        right = right.when(!mine, |right| right.child({
+
                 let (pinned, pin_channel) = (dm.pinned, dm.channel_id.clone());
                 let is_group = group.is_some();
                 let d = div().flex_none().flex().items_center().gap(px(8.)).child(
@@ -401,11 +445,64 @@ impl Shell {
                     d.child(call_button("dm-call", "phone-call", labels[1].clone(), widths[2]).tooltip(ui::tooltip(t("header.startVoiceCall"))).on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(room.clone(), false, cx))))
                         .child(call_button("dm-video", "video", labels[2].clone(), widths[3]).tooltip(ui::tooltip(t("header.startVideoCall"))).on_click(cx.listener(move |this, _, _, cx| this.start_dm_call(video_room.clone(), true, cx))))
                 }
-            }))
-            .child(right.flex_none().ml(px(if mine { 0. } else { -8. })))
+            }));
+        for (name, title) in tools {
+            let active = match name {
+                "at-sign" => self.panels.open == Some(super::side_panels::Panel::Mentions),
+                "pin" => self.panels.open == Some(super::side_panels::Panel::Pins),
+                "bookmark" => self.panels.open == Some(super::side_panels::Panel::Saved),
+                "users" => self.members_open,
+                _ => false,
+            };
+            right = right.child(header_button(name, title, active).w(tool_w).on_click(cx.listener(move |this, _, window, cx| match name {
+                "monitor" => this.open_second_screen(cx),
+                "award" => this.open_achievements(cx),
+                "at-sign" => this.toggle_panel(super::side_panels::Panel::Mentions, cx),
+                "pin" => this.toggle_panel(super::side_panels::Panel::Pins, cx),
+                "bookmark" => this.toggle_panel(super::side_panels::Panel::Saved, cx),
+                "users" => {
+                    this.members_open = !this.members_open;
+                    cx.notify();
+                }
+                "circle-question-mark" => this.open_help(window, cx),
+                _ => {}
+            })));
+        }
+        right = right.child(self.render_header_search(window, cx));
+        // The other person's picture in the hash's place (your notes keep the note icon).
+        let face: AnyElement = if mine {
+            icon("sticky-note", 20., gpui::rgb(0xa39fa7)).into_any_element()
+        } else if group.is_some() {
+            icon("users", 20., gpui::rgb(0xa39fa7)).into_any_element()
+        } else {
+            ui::avatar(self.picture(&dm.user.avatar_url), &dm.user.avatar, &dm.user.color, dm.user.name(), 22.)
+        };
+        div()
+            .h(px(48.))
+            .flex_none()
+            .pl(px(16.))
+            .pr(px(12.))
+            .border_b_1()
+            .border_color(Theme::line())
+            .flex()
+            .items_center()
+            .gap(px(11.))
+            .child(div().flex_none().size(px(22.)).flex().items_center().justify_center().child(face))
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .when(!name.is_empty(), |d| {
+                        d.child(div().flex_none().whitespace_nowrap().font_family(DISPLAY_FONT).text_size(px(16.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::ink()).child(name.clone()))
+                    })
+                    .child(div().flex_none().whitespace_nowrap().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(subtitle)),
+            )
+            .child(right)
     }
 
-    fn render_messages(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_messages(&self, window: &gpui::Window, cx: &mut Context<Self>) -> AnyElement {
         // emojiMap: the last opened server's custom emoji (the web keeps them while in DMs too).
         crate::markdown::set_emojis(
             self.server_id
@@ -472,7 +569,15 @@ impl Shell {
             })
             // Where link players may show (drawn first, so they know it before the rows do).
             .children(self.players_area())
-            .child(list(self.list.current(), cx.processor(|this, ix: usize, window, cx| this.render_message(ix, window, cx))).flex_1())
+            .map(|d| {
+                // Nothing said here yet: the intro on its own (message-list.tsx shows it whenever the
+                // start of the history is loaded).
+                let empty = self.channel_id.as_ref().and_then(|c| self.messages.get(c)).is_some_and(|l| l.is_empty());
+                match self.channel_id.clone().filter(|_| empty) {
+                    Some(channel_id) => d.child(div().flex_1().child(self.render_intro(&channel_id, self.row_left(window)))),
+                    None => d.child(list(self.list.current(), cx.processor(|this, ix: usize, window, cx| this.render_message(ix, window, cx))).flex_1()),
+                }
+            })
             .children(self.render_unread_bar(cx))
             .into_any_element()
     }
@@ -930,6 +1035,10 @@ impl Shell {
         let has_more = self.has_more.get(&channel_id).copied().unwrap_or(true);
         if ix == 0 && !has_more {
             column = column.child(self.render_intro(&channel_id, row_left));
+            // With no day line under it, the first message's card starts 32px under the pill.
+            if day.is_none() {
+                column = column.child(gap(25.));
+            }
         } else if ix == 0 {
             // `.messages` padding-top.
             column = column.child(gap(36.));
@@ -1228,14 +1337,14 @@ impl Shell {
     /// `.channel-intro`: Hoffy waving, then the pill that says where the conversation begins.
     fn render_intro(&self, channel_id: &str, row_left: f32) -> impl IntoElement {
         let (glyph, text) = match self.dm(channel_id) {
-            Some(dm) if dm.user.id == self.me.id => ("sticky-note", "This is your personal space for notes, drafts, and reminders.".to_string()),
-            Some(dm) if dm.group.is_some() => ("at-sign", format!("Welcome to the beginning of {}", dm.user.name())),
-            Some(dm) => ("at-sign", format!("This is the beginning of your conversation with {}", dm.user.name())),
+            Some(dm) if dm.user.id == self.me.id => ("sticky-note", t("intro.selfDmBanner")),
+            Some(dm) if dm.group.is_some() => ("at-sign", tv("intro.groupDmBanner", &[("name", &dm.group.as_ref().map(|g| g.name.clone()).unwrap_or_default())])),
+            Some(dm) => ("at-sign", tv("intro.dmBanner", &[("name", &dm.user.name())])),
             None => {
                 let channel = self.channel();
                 let name = channel.map(|c| c.name.clone()).unwrap_or_default();
                 let topic = channel.map(|c| c.topic.clone()).unwrap_or_default();
-                ("hash", if topic.is_empty() { format!("Welcome to #{name}") } else { format!("Welcome to #{name} — {topic}") })
+                ("hash", if topic.is_empty() { tv("intro.welcomeChannel", &[("channel", &name)]) } else { tv("intro.welcomeChannelTopic", &[("channel", &name), ("topic", &topic)]) })
             }
         };
         // Measured: Hoffy's top is 40px under the list's top, the first day line 12px under the pill.
@@ -1278,7 +1387,8 @@ impl Shell {
         let members = self.members_open && (!self.home || self.channel_id.is_some()) && self.stage.is_none();
         // An open thread sits right against the chat, 420px wide.
         let thread = if self.thread.is_some() { px(super::thread::THREAD_WIDTH) } else { px(0.) };
-        window.bounds().size.width - px(300.) - thread - if members { px(250.) } else if self.thread.is_some() { px(0.) } else { px(10.) }
+        // The panel is flush to the window's right edge when nothing sits beside it.
+        window.bounds().size.width - px(300.) - thread - if members { px(250.) } else { px(0.) }
     }
 
     /// Width of a message's text column: 434px when the conversation card is 630px wide.
@@ -1474,9 +1584,12 @@ impl Shell {
                     )
                     // The textarea: 9px 10px padding, growing to 40% of the window.
                     .child(div().flex_1().min_w_0().px(px(10.)).py(px(9.)).child(self.composer.clone()))
-                    .when(!simple, |d| {
+                    // More tools; Simple shows it too (`.composer-more-mobile-btn`, 30 by 26 there).
+                    .map(|d| {
                         let open = self.composer_menu;
-                        d.child(small(if open { "chevron-down" } else { "chevron-up" }, t("composer.moreTools")).on_click(cx.listener(|this, _, _, cx| {
+                        let button = small(if open { "chevron-down" } else { "chevron-up" }, if simple { t("composer.moreOptions") } else { t("composer.moreTools") });
+                        let button = if simple { button.w(px(30.)).h(px(26.)).rounded(px(6.)) } else { button };
+                        d.child(button.on_click(cx.listener(|this, _, _, cx| {
                             this.composer_menu = !this.composer_menu;
                             cx.notify();
                         })))
@@ -1595,8 +1708,9 @@ fn continues(prev: &Message, next: &Message) -> bool {
 }
 
 /// dayDividerLabel() in app/lib/chat/format.ts: nothing within a day; the first message loaded gets a
-/// line only when it is not from today; "Today" and "Yesterday" in English (the web does not translate
-/// them); otherwise the browser locale's long date, with the year only for other years.
+/// line only when it is not from today; "Today" and "Yesterday" in the app's language
+/// (message.today / message.yesterday); otherwise the browser locale's long date, with the year only
+/// for other years.
 fn day_label(prev: Option<&Message>, message: &Message) -> Option<String> {
     let when = model::parse_time(&message.created_at)?.with_timezone(&chrono::Local);
     let day = when.date_naive();
@@ -1612,9 +1726,9 @@ fn day_label(prev: Option<&Message>, message: &Message) -> Option<String> {
         None => {}
     }
     Some(if day == today {
-        "Today".into()
+        t("message.today")
     } else if Some(day) == today.pred_opt() {
-        "Yesterday".into()
+        t("message.yesterday")
     } else {
         model::long_date(&when, chrono::Datelike::year(&day) != chrono::Datelike::year(&today))
     })

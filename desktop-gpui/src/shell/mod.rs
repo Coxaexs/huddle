@@ -76,6 +76,8 @@ mod user_search;
 mod simple;
 mod simple_settings;
 mod switcher;
+mod help;
+mod dock;
 mod tutorial;
 
 use std::collections::{HashMap, HashSet};
@@ -343,6 +345,13 @@ pub struct Shell {
     tutorial: Option<tutorial::Tutorial>,
     /// The quick switcher (Ctrl+K) and the keyboard shortcuts cheat sheet (Ctrl+/).
     switcher: Option<switcher::Switcher>,
+    /// The Help dialog.
+    help: Option<help::Help>,
+    /// The tabletop dock's panel is open, under the dice button there.
+    dock_at: Option<gpui::Bounds<gpui::Pixels>>,
+    /// The channel header's search box (`.header-search-box`).
+    header_search: Entity<crate::input::TextInput>,
+    _header_search_sub: Subscription,
     shortcuts_open: bool,
     pdf: pdf_view::PdfView,
     /// Server folders on the rail (the account's), which are open (this computer's), the folder
@@ -521,6 +530,27 @@ impl Shell {
                     break;
                 }
             }
+        });
+        // `.header-search-box input`: 12.5px, the placeholder in --muted; Escape closes the search.
+        let header_search = cx.new(|cx| {
+            crate::input::TextInput::new("", cx).look(crate::input::Look {
+                size: 12.5,
+                line_height: 18.75,
+                height: 18.75,
+                color: crate::theme::Theme::ink().into(),
+                placeholder: crate::theme::Theme::muted().into(),
+            })
+        });
+        let _header_search_sub = cx.subscribe_in(&header_search, window, |this: &mut Shell, input, event: &crate::input::InputEvent, window, cx| match event {
+            crate::input::InputEvent::Changed => this.header_search_changed(window, cx),
+            crate::input::InputEvent::Escape => {
+                if this.panels.search.is_some() {
+                    this.toggle_search(window, cx);
+                } else {
+                    input.update(cx, |input, cx| input.clear(cx));
+                }
+            }
+            _ => {}
         });
         let composer = cx.new(|cx| TextArea::new("Message", cx).text(14., 20.3).placeholder_color(gpui::rgb(0x5a5275)));
         // The friends view's fields: Enter sends, like their forms.
@@ -720,6 +750,10 @@ impl Shell {
             tutorial: None,
             switcher: None,
             shortcuts_open: false,
+            header_search,
+            _header_search_sub,
+            help: None,
+            dock_at: None,
             pdf: Default::default(),
             server_folders: Vec::new(),
             open_folders: folders::load_open(),

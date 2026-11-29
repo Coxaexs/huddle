@@ -16,7 +16,7 @@ use crate::webview::WebOverlay;
 #[derive(Default)]
 pub(super) struct Battlemap {
     room: Option<String>,
-    view: Option<WebOverlay>,
+    pub(super) view: Option<WebOverlay>,
     ready: bool,
     /// The board is on screen, how tall it is, and whether you run the table.
     pub shown: bool,

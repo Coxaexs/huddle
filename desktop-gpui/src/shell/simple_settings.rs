@@ -156,6 +156,21 @@ impl Shell {
                 1,
             ));
         }
+        // Help: the Help dialog (onHelp closes Settings and opens it).
+        items.push((
+            tile("simple-tile-help".into())
+                .cursor_pointer()
+                .hover(|s| s.border_color(tile_hover_border).bg(tile_hover_bg))
+                .child(art("circle-question-mark", "blue"))
+                .child(strong(t("help.title")))
+                .child(small(t("help.tileHint")))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.close_settings(window, cx);
+                    this.open_help(window, cx);
+                }))
+                .into_any_element(),
+            1,
+        ));
         // Grid auto-placement: an item that does not fit in what is left of a row starts the next.
         let mut grid = div().flex().flex_col().gap(px(12.));
         let mut row = div().flex().gap(px(12.));

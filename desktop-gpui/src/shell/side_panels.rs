@@ -125,10 +125,29 @@ impl Shell {
     pub(super) fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.panels.search.take().is_some() {
             self.panels.results.clear();
+            // The header's box empties with it (setSearchQuery("")).
+            self.header_search.update(cx, |input, cx| input.clear(cx));
             window.focus(&gpui::Focusable::focus_handle(&self.composer, cx));
             cx.notify();
             return;
         }
+        self.open_search_panel(true, window, cx);
+    }
+
+    /// The header's search box (`.header-search-box`): typing there opens the search panel with the
+    /// same query (setSearchOpen + runSearch) and keeps typing in the box.
+    pub(super) fn header_search_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.header_search.read(cx).text();
+        if self.panels.search.is_none() {
+            self.open_search_panel(false, window, cx);
+        }
+        if let Some((input, _)) = self.panels.search.as_ref() {
+            input.update(cx, |input, cx| input.set_text(query.clone(), cx));
+        }
+        self.run_search(query, cx);
+    }
+
+    fn open_search_panel(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let channel = self.channel().map(|c| c.name.clone()).unwrap_or_default();
         let input = cx.new(|cx| {
             TextInput::new(format!("Search #{channel}'s server…"), cx).look(crate::input::Look {
@@ -139,10 +158,14 @@ impl Shell {
                 placeholder: Hsla::from(Theme::ink()).opacity(0.5),
             })
         });
-        window.focus(&gpui::Focusable::focus_handle(&input, cx));
+        if focus {
+            window.focus(&gpui::Focusable::focus_handle(&input, cx));
+        }
         let sub = cx.subscribe_in(&input, window, |this, input, event, window, cx| match event {
             InputEvent::Changed => {
                 let query = input.read(cx).text();
+                // One query for both boxes.
+                this.header_search.update(cx, |input, cx| input.set_text(query.clone(), cx));
                 this.run_search(query, cx);
             }
             InputEvent::Escape => this.toggle_search(window, cx),
@@ -509,8 +532,9 @@ impl Shell {
     }
 
     /// `.search-panel`: the field, the filter pills, and up to 320px of results, above the messages.
-    pub(super) fn render_search(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_search(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let (input, _) = self.panels.search.as_ref()?;
+        let focused = gpui::Focusable::focus_handle(input, cx).is_focused(window);
         let muted: Hsla = Theme::muted().into();
         let pill = |id: &'static str, label: &'static str, add: &'static str| {
             div()
@@ -588,12 +612,12 @@ impl Shell {
                                 .border_1()
                                 .border_color(rgba(0xffffff12))
                                 // The focused field's 3px ring.
-                                .shadow(vec![gpui::BoxShadow {
+                                .when(focused, |d| d.shadow(vec![gpui::BoxShadow {
                                     color: Hsla::from(Theme::lavender()).opacity(0.32),
                                     offset: gpui::point(px(0.), px(0.)),
                                     blur_radius: px(0.),
                                     spread_radius: px(3.),
-                                }])
+                                }]))
                                 .child(input.clone()),
                         )
                         .child(

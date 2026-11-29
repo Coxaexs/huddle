@@ -68,18 +68,23 @@ impl Shell {
             .flex()
             .flex_col()
             .bg(Theme::panel())
-            .pt(px(30.))
-            .px(px(16.))
+            // `.member-panel` (redesign.css): a hairline on its top and left, 12px 14px padding; the
+            // search box keeps its own 8px top and 12px side margins.
+            .border_t_1()
+            .border_l_1()
+            .border_color(Theme::line())
+            .pt(px(20.))
+            .px(px(14.))
             .child(
                 div()
                     .flex_none()
-                    .mx(px(13.))
+                    .mx(px(12.))
                     .h(px(30.))
                     .px(px(10.))
-                    .rounded(px(10.))
-                    .bg(Theme::card())
+                    .rounded(px(8.))
+                    .bg(gpui::rgba(0xffffff0a))
                     .border_1()
-                    .border_color(gpui::rgba(0xffffff12))
+                    .border_color(gpui::rgba(0xffffff0d))
                     .flex()
                     .items_center()
                     // `text-xs`, `placeholder-white/40` over the panel.
@@ -247,7 +252,7 @@ fn group_label(text: String) -> impl IntoElement {
     div()
         .flex_none()
         .h(px(15.))
-        .px(px(3.))
+        .px(px(2.))
         .text_size(px(12.))
         .line_height(px(15.))
         .font_weight(FontWeight::SEMIBOLD)
@@ -408,6 +413,26 @@ impl gpui::Render for Shell {
             }
             if std::env::var_os("HOFFLE_DEV_SHORTCUTS").is_some() {
                 self.shortcuts_open = true;
+            }
+            // HOFFLE_DEV_HELP=1: the Help dialog; HOFFLE_DEV_DOCK=x,y,w,h: the dock's panel under a button
+            // there; HOFFLE_DEV_SERVER_MENU=1: the server menu.
+            if std::env::var_os("HOFFLE_DEV_HELP").is_some() {
+                self.open_help(window, cx);
+            }
+            if let Ok(spot) = std::env::var("HOFFLE_DEV_DOCK") {
+                let n: Vec<f32> = spot.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+                if let [x, y, w, h] = n.as_slice() {
+                    self.dock_at = Some(gpui::Bounds::new(gpui::point(px(*x), px(*y)), gpui::size(px(*w), px(*h))));
+                }
+            }
+            // HOFFLE_DEV_HEADER_SEARCH=<words>: typed into the header's search box.
+            if let Ok(words) = std::env::var("HOFFLE_DEV_HEADER_SEARCH") {
+                self.header_search.update(cx, |input, cx| input.set_text(words, cx));
+                window.focus(&gpui::Focusable::focus_handle(&self.header_search, cx));
+                self.header_search_changed(window, cx);
+            }
+            if std::env::var_os("HOFFLE_DEV_SERVER_MENU").is_some() {
+                self.server_menu = true;
             }
         }
         // Development: HOFFLE_DEV_EDITOR=1 opens Edit Profiles once.
@@ -948,10 +973,15 @@ impl gpui::Render for Shell {
         // The composer grows to 40% of the window (`max-height: 40vh`), less its padding.
         let cap = f32::from(window.bounds().size.height) * 0.4 - 18.;
         self.composer.update(cx, |c, _| c.set_max_height(cap));
+        // The header box's placeholder names the server (or the DM) it searches.
+        let search_in = tv("chatExtra.searchIn", &[("name", &if self.home { self.channel_id.as_ref().and_then(|c| self.dm(c)).map(|d| d.group.as_ref().map(|g| g.name.clone()).unwrap_or_else(|| d.user.display_name.clone())).unwrap_or_default() } else { self.server().map(|s| s.name.clone()).unwrap_or_default() })]);
+        if self.header_search.read(cx).placeholder() != search_in {
+            self.header_search.update(cx, |input, cx| input.set_placeholder(search_in, cx));
+        }
         div()
             .size_full()
             .flex()
-            .bg(Theme::panel())
+            .bg(Theme::rail_bg())
             .text_color(Theme::ink())
             .child(
                 // The rail and the sidebar share the user card, which overlaps both.
@@ -968,14 +998,15 @@ impl gpui::Render for Shell {
                     .children(self.render_device_menu(cx)),
             )
             .when(self.home && self.channel_id.is_none(), |d| {
-                // The friends view sits in the same card, with a 10px gap on the right (no members panel).
+                // The friends view sits in the same flush panel as a conversation.
                 d.child(
-                    div().flex_1().min_w_0().h_full().pt(px(10.)).pr(px(10.)).child(
+                    div().flex_1().min_w_0().h_full().child(
                         div()
                             .size_full()
-                            .rounded_t(px(16.))
                             .bg(Theme::chat_bg())
-                            .border_1()
+                            .border_t_1()
+                            .border_l_1()
+                            .border_r_1()
                             .border_color(Theme::line())
                             .overflow_hidden()
                             .child(self.render_friends_view(window, cx)),
@@ -1014,6 +1045,8 @@ impl gpui::Render for Shell {
             .children(self.render_invite(window, cx))
             .children(self.render_server_settings(window, cx))
             .children(self.render_music_player(window, cx))
+            .children(self.render_tabletop_dock(cx))
+            .children(self.render_help(window, cx))
             .children(self.render_shortcuts(cx))
             .children(self.render_switcher(cx))
             .children(self.render_tutorial(window, cx))
@@ -1117,6 +1150,24 @@ impl gpui::Render for Shell {
                 }
                 if k.key == "escape" && this.shortcuts_open {
                     this.toggle_shortcuts(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                // `?` outside a text box toggles the shortcuts too (use-shell-voice.ts).
+                if k.key_char.as_deref() == Some("?") && !k.modifiers.control && !k.modifiers.platform && window.focused(cx).is_none() {
+                    this.toggle_shortcuts(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                // The Help dialog's own Escape listener.
+                if k.key == "escape" && this.help.is_some() {
+                    this.close_help(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if k.key == "escape" && this.dock_at.is_some() {
+                    this.dock_at = None;
+                    cx.notify();
                     cx.stop_propagation();
                     return;
                 }

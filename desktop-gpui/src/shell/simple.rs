@@ -65,7 +65,9 @@ impl Shell {
             );
         }
         let mentions: u32 = self.reads.values().map(|r| r.mentions).sum();
-        let mut right = div().flex().items_center().gap(px(3.));
+        // `.header-actions` in Simple (CSS order): the faces and Invite, the tabletop dock (D&D on),
+        // Help, 2nd Screen, Mentions while some are unread, then "More".
+        let mut right = div().flex_1().min_w_0().flex().items_center().justify_end().gap(px(3.));
         let mut left_part = div().flex_none().w(px(left_w)).flex().items_center().gap(px(8.));
         if !online.is_empty() {
             left_part = left_part.child(faces);
@@ -93,6 +95,12 @@ impl Shell {
             );
         }
         right = right.child(left_part);
+        if !self.me.disabled_modules.iter().any(|m| m == "dnd") {
+            right = right.child(self.render_tabletop_dock_button(cx));
+        }
+        right = right
+            .child(super::chat::header_button("circle-question-mark", "help.title", false).on_click(cx.listener(|this, _, window, cx| this.open_help(window, cx))))
+            .child(super::chat::header_button("monitor", "tb.header.secondScreen", false).on_click(cx.listener(|this, _, _, cx| this.open_second_screen(cx))));
         if mentions > 0 {
             right = right.child(
                 div()
@@ -104,30 +112,28 @@ impl Shell {
             );
         }
         right = right.child(self.render_header_more(cx));
-        let right_w = left_w + if left_w > 0. { 3. } else { 0. } + if mentions > 0 { 37. } else { 0. } + 34.;
-        let right = right.w(px(right_w));
         div()
-            .h(px(73.))
+            .h(px(48.))
             .flex_none()
-            .pl(px(26.))
-            .pr(px(18.))
+            .pl(px(16.))
+            .pr(px(12.))
+            .border_b_1()
+            .border_color(Theme::line())
             .flex()
             .items_center()
             .gap(px(11.))
-            .child(icon(kind_icon, 20., Theme::quiet()))
+            .child(icon(kind_icon, 20., if crate::theme::active_base() == "light" { gpui::rgb(0x747f8d) } else { gpui::rgb(0xa39fa7) }))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
+                    .flex_none()
                     .font_family(DISPLAY_FONT)
-                    .text_size(px(22.))
-                    .line_height(px(22.))
+                    .text_size(px(16.))
+                    .line_height(px(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(Theme::ink())
                     .child(name),
             )
-            .child(right.flex_none())
+            .child(right)
             .into_any_element()
     }
 

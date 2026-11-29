@@ -1206,33 +1206,28 @@ impl Shell {
             Tab::Dice => self.render_dice_page(window, cx),
             Tab::CustomCss => self.render_css_page(s, cx),
             Tab::Requests => self.render_requests_page(&s.requests, window, cx),
+            // Help & tour: the tutorial's lead and button, then the Help dialog's.
             Tab::Tutorial => vec![
                 div()
                     .flex_none()
                     .flex()
                     .flex_col()
                     .gap(px(16.))
-                    .child(div().text_size(px(14.)).line_height(px(22.75)).text_color(rgb(0xd1d5dc)).child(
-                        "The tutorial walks you through picking a theme, getting around, voice and screen sharing, chat and game night, with buttons that try each thing for real. It opened when you signed up, and you can open it again from here any time.",
-                    ))
+                    .child(div().text_size(px(14.)).line_height(px(22.75)).text_color(rgb(0xd1d5dc)).child(t("help.tutorialLead")))
                     .child(div().flex().child(
-                        div()
-                            .id("tutorial-open")
-                            .px(px(18.))
-                            .py(px(9.))
-                            .rounded(px(4.))
-                            .bg(Theme::lavender())
-                            .text_size(px(13.5))
-                            .line_height(px(20.25))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgb(0x15121f))
-                            .cursor_pointer()
-                            .child("Open the tutorial")
+                        Self::discord_button("tutorial-open".into(), &t("help.openTutorial"), true)
                             // onOpenTutorial: Settings closes and the tutorial opens at its first page.
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_settings(window, cx);
                                 this.open_tutorial(cx);
                             })),
+                    ))
+                    .child(div().pt(px(8.)).text_size(px(14.)).line_height(px(22.75)).text_color(rgb(0xd1d5dc)).child(t("help.guideLead")))
+                    .child(div().flex().child(
+                        Self::discord_button("help-open".into(), &t("help.title"), false).on_click(cx.listener(|this, _, window, cx| {
+                            this.close_settings(window, cx);
+                            this.open_help(window, cx);
+                        })),
                     ))
                     .into_any_element(),
             ],

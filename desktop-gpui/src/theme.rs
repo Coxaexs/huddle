@@ -31,6 +31,8 @@ pub struct Palette {
     pub hover: Rgba,
     pub ink_faint: Rgba,
     pub field: Rgba,
+    /// `--rail-bg`: behind the rail and around the panels (set per base theme in globals.css).
+    pub rail_bg: Rgba,
     pub radius: f32,
 }
 
@@ -55,6 +57,7 @@ const COZY: Palette = Palette {
     hover: Rgba { r: 1., g: 1., b: 1., a: 0.043 },
     ink_faint: Rgba { r: 232. / 255., g: 227. / 255., b: 245. / 255., a: 0.07 },
     field: Rgba { r: 21. / 255., g: 18. / 255., b: 29. / 255., a: 1. },
+    rail_bg: Rgba { r: 15. / 255., g: 13. / 255., b: 24. / 255., a: 1. },
     radius: 16.,
 };
 
@@ -121,6 +124,12 @@ pub fn active_theme() -> String {
     if id.is_empty() { "cozy".into() } else { id }
 }
 
+/// The active theme's base (`data-theme`: cozy, light or legacy).
+pub fn active_base() -> String {
+    let id = active_theme();
+    builtin_themes().into_iter().chain(custom_themes()).find(|t| t.id == id).map(|t| t.base_theme).unwrap_or_else(|| "cozy".into())
+}
+
 /// Applies the saved theme at start.
 pub fn load_theme() {
     // HOFFLE_THEME=<id> (tests): that theme for this run, leaving the one saved on this computer alone.
@@ -177,6 +186,25 @@ pub fn set_theme(def: &ThemeDef, save: bool) {
         def.colors.insert("lavender".into(), accent.clone());
     }
     let mut palette = if def.id == "cozy" && custom.accent.is_none() { COZY } else { derive(&def) };
+    // `--rail-bg` follows data-theme (the base theme): #ebe6de under light, #0f0d18 otherwise.
+    // Themes with their own CSS (app/theme-css/*.css) set it themselves; a see-through one shows
+    // the page behind (paper).
+    palette.rail_bg = match def.id.as_str() {
+        "cyberpunk" => gpui::rgb(0x050508),
+        "dark-academia" => gpui::rgb(0x0b0f0c),
+        "linen" => palette.paper,
+        "matrix" => gpui::rgb(0x000602),
+        "minecraft" => gpui::rgb(0x3b3b3b),
+        "star-wars" => gpui::rgb(0x020309),
+        "vampire" => gpui::rgb(0x070405),
+        "zombie" => gpui::rgb(0x070906),
+        "msn" | "msn-dark" => gpui::rgb(0x0f0d18),
+        _ => match def.base_theme.as_str() {
+            "light" => gpui::rgb(0xebe6de),
+            "legacy" => gpui::rgb(0x1e1f22),
+            _ => gpui::rgb(0x0f0d18),
+        },
+    };
     if custom.accent.is_some() && def.id == "cozy" {
         // Cozy's derived accents follow a custom accent.
         let lav: Hsla = palette.lavender.into();
@@ -267,6 +295,8 @@ impl Theme {
     pub fn divider() -> Rgba { p().divider }
     /// Body behind the app.
     pub fn paper() -> Rgba { p().paper }
+    /// Behind the rail, around the sidebar and the conversation.
+    pub fn rail_bg() -> Rgba { p().rail_bg }
     /// Rail, sidebar and members panel (26,22,40).
     pub fn panel() -> Rgba { p().panel }
     /// The conversation card (30,26,46).

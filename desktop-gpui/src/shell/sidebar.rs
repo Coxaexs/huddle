@@ -13,65 +13,71 @@ use crate::ui::{self, card_shadow, icon};
 impl Shell {
     pub(super) fn render_sidebar(&self, window: &gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(server) = self.server() else {
-            return div().w(px(240.)).h_full().flex_none().bg(Theme::panel()).into_any_element();
+            return sidebar_frame().into_any_element();
         };
 
+        // `.space-header`: a 48px row over a hairline. `.discord-space-trigger` (the whole row up to the
+        // invite button) opens the server menu: the space's kind (globe or sparkles), its name (15px
+        // Fraunces bold, cut with an ellipsis) and a chevron.
+        let can_invite = self.can_invite();
         let header = div()
             .relative()
             .flex_none()
-            .pt(px(13.))
-            .pl(px(19.))
-            .pr(px(59.))
-            .pb(px(12.))
-            .child(
-                div()
-                    .text_size(px(9.))
-                    .line_height(px(13.5))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(Theme::lavender())
-                    .child(t(if server.is_public { "sidebar.publicSpace" } else { "sidebar.privateSpace" })),
-            )
-            .child(
-                div()
-                    .mt(px(2.))
-                    .font_family(DISPLAY_FONT)
-                    .text_size(px(21.))
-                    .line_height(px(24.15))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(Theme::ink())
-                    .child(server.name.clone()),
-            )
+            .h(px(48.))
+            .pl(px(16.))
+            .pr(px(12.))
+            .flex()
+            .items_center()
+            .border_b_1()
+            .border_color(Theme::line())
             .child(
                 div()
                     .id("server-menu")
-                    .absolute()
-                    .top(px(28.))
-                    .right(px(17.))
-                    .size(px(34.))
-                    .rounded(px(10.))
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
                     .flex()
                     .items_center()
-                    .justify_center()
-                    .text_size(px(17.))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(Theme::quiet())
+                    .gap(px(6.))
                     .cursor_pointer()
-                    .hover(|s| s.bg(Theme::hover()).text_color(Theme::ink()))
                     .tooltip(ui::tooltip(t("sidebar.serverMenu")))
-                    .when(self.server_menu, |d| d.bg(Theme::lavender_soft()).text_color(Theme::lavender()))
-                    .child("•••")
+                    .child(icon(if server.is_public { "globe" } else { "sparkles" }, 15., Theme::muted()))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_family(DISPLAY_FONT)
+                            .text_size(px(15.))
+                            .line_height(px(18.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(Theme::ink())
+                            .child(server.name.clone()),
+                    )
+                    .child(div().flex_none().child(icon("chevron-down", 16., Theme::muted())))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_server_menu(cx))),
-            );
+            )
+            // Create invite, for those who may (canCreateServerInvites).
+            .when(can_invite, |d| {
+                d.child(
+                    div()
+                        .id("header-invite")
+                        .flex_none()
+                        .size(px(34.))
+                        .rounded(px(10.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(Theme::hover()))
+                        .tooltip(ui::tooltip(t("sidebar.menu.createInvite")))
+                        .child(icon("user-plus", 17., Theme::quiet()))
+                        .on_click(cx.listener(|this, _, window, cx| this.open_invite(None, window, cx))),
+                )
+            });
 
         if self.simple() {
-            return div()
-                .w(px(240.))
-                .h_full()
-                .flex_none()
-                .flex()
-                .flex_col()
+            return sidebar_frame()
                 .pb(px(super::rail::FOOTER_ROOM))
-                .bg(Theme::panel())
                 .child(header)
                 .child(self.render_simple_rooms(server, window, cx))
                 .children(self.render_mini_music_bar(window, cx))
@@ -254,14 +260,8 @@ impl Shell {
         }
 
         // `aside.sidebar` keeps 70px under the list for the user card; the list scrolls above it.
-        div()
-            .w(px(240.))
-            .h_full()
-            .flex_none()
-            .flex()
-            .flex_col()
+        sidebar_frame()
             .pb(px(super::rail::FOOTER_ROOM))
-            .bg(Theme::panel())
             .child(header)
             .child(nav)
             .children(self.render_mini_music_bar(window, cx))
@@ -996,4 +996,21 @@ impl Shell {
         })
         .detach();
     }
+}
+
+/// `aside.sidebar` in the redesign (redesign.css): the panel colour with a 10px top-left corner and a
+/// hairline along its top and left, against the rail's darker ground.
+pub(super) fn sidebar_frame() -> gpui::Div {
+    div()
+        .w(px(240.))
+        .h_full()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .bg(Theme::panel())
+        .rounded_tl(px(10.))
+        .border_t_1()
+        .border_l_1()
+        .border_color(Theme::line())
 }

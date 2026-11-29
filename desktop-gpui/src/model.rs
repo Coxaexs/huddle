@@ -255,12 +255,12 @@ pub struct MessagePage {
 }
 
 
-/// A message's time the way the browser shows it (formatClientTime): "1:45 PM" in en-US,
-/// "13:45" in most other locales.
+/// A message's time the way the browser shows it (formatClientTime, `hour: "numeric"`): "1:45 PM"
+/// in en-US, "13:45" (and "2:28", no leading zero) in the 24-hour locales.
 pub fn client_time(value: &str) -> String {
     let Some(t) = parse_time(value) else { return String::new() };
     let local = t.with_timezone(&chrono::Local);
-    if twelve_hour() { local.format("%-I:%M %p").to_string() } else { local.format("%H:%M").to_string() }
+    if twelve_hour() { local.format("%-I:%M %p").to_string() } else { local.format("%-H:%M").to_string() }
 }
 
 fn twelve_hour() -> bool {
