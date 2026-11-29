@@ -25,6 +25,10 @@ const chromiumExecutable = process.env.CHROMIUM_EXECUTABLE;
 const ffmpegExecutable = process.env.FFMPEG_EXECUTABLE || "ffmpeg";
 const transcriptionExecutable = process.env.TRANSCRIPTION_EXECUTABLE || "";
 const port = Math.max(1, Math.min(65535, Number(process.env.RECORDER_PORT) || 8742));
+const videoPreset = process.env.RECORDER_VIDEO_PRESET || "veryfast";
+const videoCrf = String(process.env.RECORDER_VIDEO_CRF || "22");
+const videoThreads = Math.max(1, Number(process.env.RECORDER_VIDEO_THREADS) || 2);
+const noSandbox = ["1", "true", "yes"].includes((process.env.RECORDER_NO_SANDBOX || "").trim().toLowerCase());
 const stemThreads = Math.max(1, Number(process.env.RECORDER_STEM_THREADS) || 1);
 const stemPriority = Number.isInteger(Number(process.env.RECORDER_STEM_PRIORITY))
   ? Number(process.env.RECORDER_STEM_PRIORITY)
@@ -124,9 +128,11 @@ async function runFfmpeg(input, outputPart) {
         "-c:v",
         "libx264",
         "-preset",
-        "slow",
+        videoPreset,
         "-crf",
-        "18",
+        videoCrf,
+        "-threads",
+        String(videoThreads),
         "-pix_fmt",
         "yuv420p",
         "-c:a",
@@ -321,6 +327,7 @@ class CaptureSession {
         "--use-fake-device-for-media-stream",
         "--use-fake-ui-for-media-stream",
         "--disable-dev-shm-usage",
+        ...(noSandbox ? ["--no-sandbox", "--disable-setuid-sandbox"] : []),
       ],
     });
     const context = await this.browser.newContext({
@@ -570,6 +577,21 @@ class CaptureSession {
               bytes: (await stat(subtitle)).size,
               checksum: await checksum(subtitle),
             });
+            const transcript = path.join(this.directory, "transcript.txt");
+            try {
+              const tStat = await stat(transcript);
+              if (tStat.isFile() && tStat.size > 0) {
+                outputs.push({
+                  kind: "transcript",
+                  filename: path.basename(transcript),
+                  contentType: "text/plain; charset=utf-8",
+                  bytes: tStat.size,
+                  checksum: await checksum(transcript),
+                });
+              }
+            } catch {
+              // Optional plain-text transcript not produced by adapter.
+            }
           }
         } catch (error) {
           await callback({
@@ -754,6 +776,8 @@ const server = createServer(async (request, response) => {
           "metadata.json",
           "chapters.txt",
           "highlights.json",
+          "subtitles.vtt",
+          "transcript.txt",
         ]);
         if (!fileSessionId || !allowed.has(fileId)) {
           json(response, 404, { error: "Not found." });
@@ -777,6 +801,8 @@ const server = createServer(async (request, response) => {
             "metadata.json": "application/json",
             "chapters.txt": "text/plain; charset=utf-8",
             "highlights.json": "application/json",
+            "subtitles.vtt": "text/vtt; charset=utf-8",
+            "transcript.txt": "text/plain; charset=utf-8",
           };
           response.writeHead(200, {
             ...corsHeaders(),

@@ -15,6 +15,8 @@ const ALLOWED = new Set([
   "metadata.json",
   "chapters.txt",
   "highlights.json",
+  "subtitles.vtt",
+  "transcript.txt",
 ]);
 
 const TYPES: Record<string, string> = {
@@ -25,6 +27,8 @@ const TYPES: Record<string, string> = {
   "metadata.json": "application/json",
   "chapters.txt": "text/plain; charset=utf-8",
   "highlights.json": "application/json",
+  "subtitles.vtt": "text/vtt; charset=utf-8",
+  "transcript.txt": "text/plain; charset=utf-8",
 };
 
 /**
