@@ -593,7 +593,11 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const list = users.filter(
-      (user) => !needle || user.username.toLowerCase().includes(needle) || user.displayName.toLowerCase().includes(needle),
+      (user) =>
+        !needle ||
+        user.username.toLowerCase().includes(needle) ||
+        user.displayName.toLowerCase().includes(needle) ||
+        Boolean(user.email?.includes(needle)),
     );
     return [...list].sort((a, b) =>
       sort === "messages"
@@ -608,7 +612,7 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
       <div className="admin-toolbar">
         <label className="admin-search">
           <Search size={15} aria-hidden />
-          <input type="search" placeholder="Search people…" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search people" />
+          <input type="search" placeholder="Search people or emails…" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search people" />
         </label>
         <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} aria-label="Sort people">
           <option value="joined">Newest first</option>
@@ -621,6 +625,7 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
           <thead>
             <tr>
               <th>Person</th>
+              <th>Email</th>
               <th>Joined</th>
               <th>Last seen</th>
               <th>Messages</th>
@@ -642,6 +647,13 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
                     <span className="admin-badge warn" title="Other accounts signed up from the same network">
                       +{user.sameNetwork} on same network
                     </span>
+                  )}
+                </td>
+                <td>
+                  {user.email ? (
+                    <a href={`mailto:${user.email}`}>{user.email}</a>
+                  ) : (
+                    <span className="admin-muted">none</span>
                   )}
                 </td>
                 <td>{when(user.createdAt)}</td>

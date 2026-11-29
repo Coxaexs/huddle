@@ -49,6 +49,8 @@ export interface AdminUser {
   signupSource: string | null;
   /** Other accounts that signed up from the same network (salted hash match). */
   sameNetwork: number;
+  /** Recovery email, when the person gave one. */
+  email: string | null;
 }
 
 export interface AdminServer {
@@ -212,7 +214,7 @@ export async function adminUsers(db: D1Database, onlineIds: Set<string>): Promis
   const [users, messages, servers, sessions] = await Promise.all([
     db
       .prepare(
-        `SELECT id, username, display_name, avatar, avatar_url, color, created_at, last_seen_at, is_admin, suspended_at, signup_source, signup_ip_hash
+        `SELECT id, username, display_name, avatar, avatar_url, color, created_at, last_seen_at, is_admin, suspended_at, signup_source, signup_ip_hash, email
            FROM users ORDER BY created_at DESC`,
       )
       .all<{
@@ -228,6 +230,7 @@ export async function adminUsers(db: D1Database, onlineIds: Set<string>): Promis
         suspended_at: string | null;
         signup_source: string | null;
         signup_ip_hash: string | null;
+        email: string | null;
       }>(),
     db
       .prepare("SELECT user_id, COUNT(*) AS n FROM messages WHERE deleted_at IS NULL AND user_id IS NOT NULL GROUP BY user_id")
@@ -264,6 +267,7 @@ export async function adminUsers(db: D1Database, onlineIds: Set<string>): Promis
     suspended: Boolean(row.suspended_at),
     signupSource: row.signup_source,
     sameNetwork: row.signup_ip_hash ? (perNetwork.get(row.signup_ip_hash) ?? 1) - 1 : 0,
+    email: row.email || null,
   }));
 }
 
