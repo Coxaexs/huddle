@@ -34,6 +34,8 @@ const stemPriority = Number.isInteger(Number(process.env.RECORDER_STEM_PRIORITY)
   ? Number(process.env.RECORDER_STEM_PRIORITY)
   : (os.constants?.priority?.PRIORITY_LOW ?? 19);
 const sessions = new Map();
+/** RECORDER_DEBUG=1: log the capture page's whole console and failed requests. */
+const debugCapture = ["1", "true", "yes"].includes((process.env.RECORDER_DEBUG || "").trim().toLowerCase());
 
 if (token.length < 24) {
   throw new Error("RECORDER_SERVICE_TOKEN must be at least 24 characters.");
@@ -327,18 +329,26 @@ class CaptureSession {
         "--use-fake-device-for-media-stream",
         "--use-fake-ui-for-media-stream",
         "--disable-dev-shm-usage",
+        // The capture page (https://chat.hoffle.online) talks to this service on
+        // 127.0.0.1. Chromium 142+ blocks that as "local network access" unless
+        // a person grants it, which a headless capture cannot: every start then
+        // timed out waiting for huddleRecorderReady (seen with Chromium 156).
+        "--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights",
         ...(noSandbox ? ["--no-sandbox", "--disable-setuid-sandbox"] : []),
       ],
     });
+    // The token goes on every request as an extra header, because that is the
+    // only way it reaches the realtime WebSocket (route() cannot touch a
+    // WebSocket handshake; without it the capture page never joined the hub and
+    // heard nobody). Requests to anywhere but Hoffle and this service have it
+    // taken off again, so avatar hosts, GIF CDNs and embeds never see it.
     const context = await this.browser.newContext({
       viewport: {
         width: this.state.resolution === "1280x720" ? 1280 : 1920,
         height: this.state.resolution === "1280x720" ? 720 : 1080,
       },
+      extraHTTPHeaders: { authorization: `Bearer ${token}` },
     });
-    // The token rides only on requests to Hoffle itself and this service.
-    // As an extra header on the whole context it would also go to every
-    // avatar host, GIF CDN or embed the capture page happens to load.
     const trusted = new Set([new URL(huddleBase).origin, new URL(publicUrl).origin]);
     await context.route("**/*", (route) => {
       const request = route.request();
@@ -346,17 +356,23 @@ class CaptureSession {
       try {
         origin = new URL(request.url()).origin;
       } catch {
-        // data: and blob: URLs carry no origin and need no token.
+        // data: and blob: URLs carry no origin and send no headers.
       }
-      if (!trusted.has(origin)) return route.continue();
-      return route.continue({
-        headers: { ...request.headers(), authorization: `Bearer ${token}` },
-      });
+      if (trusted.has(origin)) return route.continue();
+      const headers = Object.fromEntries(
+        Object.entries(request.headers()).filter(([name]) => name.toLowerCase() !== "authorization"),
+      );
+      return route.continue({ headers });
     });
     this.page = await context.newPage();
     this.page.on("console", (message) => {
-      if (message.type() === "error") console.error(`[capture ${this.id}]`, message.text());
+      if (message.type() === "error" || debugCapture) console.error(`[capture ${this.id}] ${message.type()}:`, message.text());
     });
+    this.page.on("pageerror", (error) => console.error(`[capture ${this.id}] pageerror:`, error.message));
+    if (debugCapture) {
+      this.page.on("requestfailed", (request) =>
+        console.error(`[capture ${this.id}] requestfailed:`, request.url().slice(0, 160), request.failure()?.errorText));
+    }
     const url = `${huddleBase}/recorder/${encodeURIComponent(this.id)}?service=${encodeURIComponent(publicUrl)}`;
     await this.page.goto(url, { waitUntil: "domcontentloaded", timeout: 30_000 });
     await this.page.waitForFunction(() => window.huddleRecorderReady === true, null, {
