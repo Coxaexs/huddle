@@ -60,7 +60,7 @@
 
 .render-table-title {
   position: absolute;
-  z-index: 4;
+  z-index: 59;
   top: 0;
   left: 0;
   right: 0;
@@ -84,14 +84,14 @@
 .render-studio .render-dice {
   position: absolute;
   inset: 0;
-  z-index: 5;
+  z-index: 61;
 }
 
 .render-caption {
   position: absolute;
   left: 50%;
   bottom: 5vh;
-  z-index: 6;
+  z-index: 63;
   max-width: 82%;
   margin: 0;
   padding: 1.1vh 2.2vh;
@@ -153,7 +153,7 @@
   position: absolute;
   top: 13vh;
   left: 50%;
-  z-index: 7;
+  z-index: 62;
   display: flex;
   align-items: center;
   gap: 1.4vh;
@@ -254,11 +254,11 @@
   box-shadow: none;
 }
 
-/* Camera layers from the editor, laid over the shot. */
+/* Camera layers from the editor, laid over the shot (the living room view sits on its own layers: these go above it). */
 .render-overlays {
   position: absolute;
   inset: 0;
-  z-index: 4;
+  z-index: 60;
   pointer-events: none;
 }
 

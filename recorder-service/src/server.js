@@ -408,8 +408,21 @@ class CaptureSession {
           }
         };
         const RealPC = window.RTCPeerConnection;
+        const pcs = [];
+        setInterval(async () => {
+          for (const pc of pcs) {
+            try {
+              (await pc.getStats()).forEach((r) => {
+                if (r.type === "inbound-rtp" && r.kind === "video") {
+                  console.log(`[probe] video in: ${r.frameWidth || 0}x${r.frameHeight || 0} packets=${r.packetsReceived} decoded=${r.framesDecoded} keyframes=${r.keyFramesDecoded} fir=${r.firCount} pli=${r.pliCount} codec=${r.codecId || ""}`);
+                }
+              });
+            } catch {}
+          }
+        }, 10000);
         window.RTCPeerConnection = function (...args) {
           const pc = new RealPC(...args);
+          pcs.push(pc);
           pc.addEventListener("track", (e) => console.log(`[probe] incoming ${e.track.kind} track (${e.streams.length} streams)`));
           pc.addEventListener("connectionstatechange", () => console.log(`[probe] peer ${pc.connectionState}`));
           return pc;
