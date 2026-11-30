@@ -108,7 +108,9 @@ export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callba
     );
     let ffmpeg = null;
     try {
-      await page.waitForFunction(() => window.hoffleRender && (window.hoffleRender.ready || window.hoffleRender.error), null, { timeout: 120_000 });
+      // Poll on a timer: the default polls on requestAnimationFrame, which the
+      // virtual clock holds until the first frame, so it never checked again.
+      await page.waitForFunction(() => window.hoffleRender && (window.hoffleRender.ready || window.hoffleRender.error), null, { timeout: 180_000, polling: 500 });
       const error = await page.evaluate(() => window.hoffleRender.error || "");
       if (error) throw new Error(error);
       const ranges = await page.evaluate((s) => window.hoffleRender.plan(s), { what: spec.what, range: spec.range });

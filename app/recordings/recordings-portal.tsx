@@ -21,6 +21,8 @@ import type { CharacterPresentation } from "@/lib/protocol";
 import type { PublicServer } from "@/lib/servers";
 import type { PublicUser } from "@/lib/users";
 import { apiFetch, basePath } from "../lib/client";
+import { tNow } from "../lib/i18n-context";
+import { RecordingEditor } from "./recording-editor";
 
 const SCENES: Array<{ id: RecordingScene; label: string }> = [
   { id: "party", label: "Party" },
@@ -74,6 +76,7 @@ export function RecordingsPortal() {
   const [retentionDays, setRetentionDays] = useState("90");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [editing, setEditing] = useState<RecordingState | null>(null);
 
   const voiceChannels = useMemo(
     () =>
@@ -387,6 +390,15 @@ export function RecordingsPortal() {
         </form>
       )}
 
+      {editing && (
+        <RecordingEditor
+          sessionId={editing.id}
+          title={editing.title}
+          onClose={() => setEditing(null)}
+          onNotice={setNotice}
+        />
+      )}
+
       <div className="portal-grid">
         {recordings.length === 0 && (
           <div className="portal-card portal-empty">
@@ -421,10 +433,14 @@ export function RecordingsPortal() {
                     className="portal-video"
                     controls
                     preload="metadata"
-                    // Busts the cache when the file changes, not on every render: a
-                    // fresh URL each 5-second refresh restarted playback.
-                    src={`${basePath}/api/recordings/file/${encodeURIComponent(r.id)}/session.mp4?v=${encodeURIComponent(r.stoppedAt || r.updatedAt || "")}`}
-                  />
+                  >
+                    {/* The H.264 copy is made after the session in the background;
+                        until it exists the browser falls through to the WebM. The
+                        version busts the cache when the file changes, not on every
+                        render: a fresh URL each 5-second refresh restarted playback. */}
+                    <source type="video/mp4" src={`${basePath}/api/recordings/file/${encodeURIComponent(r.id)}/session.mp4?v=${encodeURIComponent(r.stoppedAt || r.updatedAt || "")}`} />
+                    <source type="video/webm" src={`${basePath}/api/recordings/file/${encodeURIComponent(r.id)}/session.webm?v=${encodeURIComponent(r.stoppedAt || r.updatedAt || "")}`} />
+                  </video>
                 ) : active ? (
                   <LivePreview sessionId={r.id} />
                 ) : (
@@ -434,6 +450,12 @@ export function RecordingsPortal() {
                   </div>
                 )}
               </div>
+
+              {r.status === "completed" && (
+                <button type="button" className="portal-btn primary portal-edit-video" onClick={() => setEditing(r)}>
+                  <Clapperboard size={16} /> {tNow("rec.edit.open")}
+                </button>
+              )}
 
               <CharacterEditor
                 sessionId={r.id}
