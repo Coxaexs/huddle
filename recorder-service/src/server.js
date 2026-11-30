@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import {
   appendFile,
   mkdir,
+  rm,
   readdir,
   readFile,
   rename,
@@ -545,6 +546,11 @@ class CaptureSession {
       }
       const webm = path.join(this.directory, "session.webm");
       await rename(webmPart, webm);
+      let chunkBytes = 0;
+      for (const name of names) chunkBytes += await fileSize(path.join(this.chunkDirectory, name));
+      if (chunkBytes > 0 && (await fileSize(webm)) === chunkBytes) {
+        await rm(this.chunkDirectory, { recursive: true, force: true });
+      }
       const manifest = await sessionManifest(this.id);
       const metadata = path.join(this.directory, "metadata.json");
       await atomicJson(metadata, {
@@ -829,7 +835,10 @@ async function recoverIncompleteSessions() {
       const chunks = (await readdir(chunkDirectory))
         .filter((name) => name.endsWith(".webm.part"))
         .sort();
-      if (!chunks.length || (await readdir(directory)).includes("session.mp4")) continue;
+      // A finalized session has its WebM and metadata; its H.264 copy may still
+      // be on the way (post-processing), which is not an interrupted recording.
+      const names = await readdir(directory);
+      if (!chunks.length || names.includes("session.mp4") || names.includes("session.webm") || names.includes("metadata.json")) continue;
       const recoveredPart = path.join(directory, "recovered.webm.part");
       await writeFile(recoveredPart, Buffer.alloc(0), { mode: 0o600 });
       for (const name of chunks) {
