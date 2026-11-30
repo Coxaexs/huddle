@@ -257,6 +257,14 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn dev_add_account(&mut self, user: String, pass: String, cx: &mut Context<Self>) {
+        if let Some(d) = self.add_account.as_ref() {
+            d.username.update(cx, |i, cx| i.set_text(user, cx));
+            d.password.update(cx, |i, cx| i.set_text(pass, cx));
+        }
+        self.submit_add_account(cx);
+    }
+
     /// handleSubmit(): the password (or the two-factor code); signed in, the app starts over as
     /// the new account, the old one kept in the vault.
     fn submit_add_account(&mut self, cx: &mut Context<Self>) {

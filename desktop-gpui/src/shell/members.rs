@@ -442,6 +442,11 @@ impl gpui::Render for Shell {
                     Self::poll_dev_w2m(self, cx);
                 }
             }
+            // HOFFLE_DEV_ADD_ACCOUNT=<username> (+ HOFFLE_DEV_ADD_ACCOUNT_PASS): Add account, filled in and sent.
+            if let (Ok(user), Ok(pass)) = (std::env::var("HOFFLE_DEV_ADD_ACCOUNT"), std::env::var("HOFFLE_DEV_ADD_ACCOUNT_PASS")) {
+                self.open_add_account(window, cx);
+                self.dev_add_account(user, pass, cx);
+            }
             // HOFFLE_DEV_S2=1: the 2nd Screen dialog.
             if std::env::var_os("HOFFLE_DEV_S2").is_some() {
                 self.open_second_screen(cx);
