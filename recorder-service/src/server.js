@@ -247,6 +247,19 @@ async function runThumbnail(input, outputPart) {
   });
 }
 
+/** Copies a WebM through ffmpeg unchanged, which writes its index and duration. */
+async function runRemux(input, outputPart) {
+  await new Promise((resolve, reject) => {
+    const child = spawn(ffmpegExecutable, ["-hide_banner", "-loglevel", "error", "-y", "-i", input, "-c", "copy", "-f", "webm", outputPart], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    let diagnostics = "";
+    child.stderr.on("data", (chunk) => { diagnostics = `${diagnostics}${chunk}`.slice(-4_000); });
+    child.once("error", reject);
+    child.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg remux exited ${code}: ${diagnostics}`))));
+  });
+}
+
 async function runTranscription(input, outputPart, signal) {
   if (!transcriptionExecutable) return false;
   await new Promise((resolve, reject) => {
@@ -505,6 +518,17 @@ class CaptureSession {
     await rename(temporary, target);
   }
 
+  /** Someone's camera, recorded apart (production-studio.tsx): cameras/<clip>/. */
+  async saveCameraChunk(clip, sequence, data) {
+    await this.prepare();
+    const directory = path.join(this.directory, "cameras", clip);
+    await mkdir(directory, { recursive: true });
+    const target = path.join(directory, `${String(sequence).padStart(9, "0")}.webm.part`);
+    const temporary = `${target}.tmp`;
+    await writeFile(temporary, data, { flag: "wx", mode: 0o600 });
+    await rename(temporary, target);
+  }
+
   async byteCount() {
     try {
       const names = await readdir(this.chunkDirectory);
@@ -618,6 +642,27 @@ class CaptureSession {
         await rename(audioPart, audio);
         outputs.push(await describeOutput(this.directory, "audio-stem", audio, "audio/mp4"));
         await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      const cameraRoot = path.join(this.directory, "cameras");
+      for (const clip of await readdir(cameraRoot).catch(() => [])) {
+        if (!/^[A-Za-z0-9-]{1,64}$/.test(clip)) continue;
+        const directory = path.join(cameraRoot, clip);
+        const chunks = (await readdir(directory)).filter((name) => name.endsWith(".webm.part")).sort();
+        if (!chunks.length) continue;
+        const joined = path.join(directory, "joined.webm");
+        await writeFile(joined, Buffer.alloc(0), { mode: 0o600 });
+        for (const chunk of chunks) await appendFile(joined, await readFile(path.join(directory, chunk)));
+        // MediaRecorder's WebM has no index or duration: copied through ffmpeg
+        // it gets both, so the render page can seek to any moment of it.
+        const target = path.join(this.directory, `camera-${clip}.webm`);
+        try {
+          await runRemux(joined, `${target}.part`);
+          await rename(`${target}.part`, target);
+          outputs.push(await describeOutput(this.directory, "camera", target, "video/webm"));
+          await rm(directory, { recursive: true, force: true });
+        } catch (error) {
+          console.error(`[recorder ${this.id}] camera ${clip}:`, error instanceof Error ? error.message : error);
+        }
       }
       // The recording is usable now (the portal plays the WebM). The slow
       // parts (H.264, thumbnail, Turkish subtitles) follow one at a time and
@@ -962,6 +1007,19 @@ const server = createServer(async (request, response) => {
       json(response, 401, { error: "Unauthorized." });
       return;
     }
+    const cameraMatch = url.pathname.match(/^\/v1\/sessions\/([^/]+)\/cameras\/([A-Za-z0-9-]{1,64})\/chunks$/);
+    if (request.method === "POST" && cameraMatch) {
+      const cameraSessionId = safeId(decodeURIComponent(cameraMatch[1]));
+      const session = cameraSessionId ? sessions.get(cameraSessionId) : null;
+      const sequence = Number(url.searchParams.get("sequence"));
+      if (!session || !Number.isSafeInteger(sequence) || sequence < 0) {
+        json(response, 400, { error: "Invalid camera chunk." });
+        return;
+      }
+      await session.saveCameraChunk(cameraMatch[2], sequence, await bodyBuffer(request));
+      json(response, 202, { ok: true });
+      return;
+    }
     const stemMatch = url.pathname.match(
       /^\/v1\/sessions\/([^/]+)\/stems\/([^/]+)\/chunks$/,
     );
@@ -1017,7 +1075,7 @@ const server = createServer(async (request, response) => {
           "renders.json": "application/json",
         };
         // Videos made afterwards from the timeline (see render.js).
-        const rendered = /^render-[a-z0-9-]{1,48}\.(mp4|jpg)$/.test(fileId);
+        const rendered = /^render-[a-z0-9-]{1,48}\.(mp4|jpg)$/.test(fileId) || /^camera-[A-Za-z0-9-]{1,64}\.webm$/.test(fileId);
         const allowed = { has: (name) => Object.hasOwn(types, name) || rendered };
         if (!fileSessionId || !allowed.has(fileId)) {
           json(response, 404, { error: "Not found." });
@@ -1033,7 +1091,7 @@ const server = createServer(async (request, response) => {
         try {
           const info = await stat(resolvedFile);
           if (!info.isFile()) throw new Error("Not a file.");
-          const type = types[fileId] || (fileId.endsWith(".jpg") ? "image/jpeg" : "video/mp4");
+          const type = types[fileId] || (fileId.endsWith(".jpg") ? "image/jpeg" : fileId.endsWith(".webm") ? "video/webm" : "video/mp4");
           // Range requests let the portal seek in a video without downloading it all.
           const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || "");
           if (range && info.size > 0) {

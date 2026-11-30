@@ -209,3 +209,47 @@
 .render-roll.nat-1 b {
   color: #ff697b;
 }
+
+/* The camera shot: one camera big, or a grid of them, each named. */
+.render-cameras {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  gap: 1vh;
+  padding: 1vh;
+  background: #0d0a10;
+}
+
+.render-cameras figure {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 1.2vh;
+  background: #000;
+  box-shadow: inset 0 0 0 0.3vh var(--accent, #ffd67c);
+}
+
+.render-cameras video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.render-cameras figcaption {
+  position: absolute;
+  left: 1.6vh;
+  bottom: 1.6vh;
+  padding: 0.6vh 1.4vh;
+  border-left: 0.5vh solid var(--accent, #ffd67c);
+  border-radius: 0.6vh;
+  background: rgba(10, 8, 14, 0.78);
+  color: #fff4e2;
+  font-size: 2.6vh;
+  font-weight: 700;
+}
+
+.cams-1 figure {
+  border-radius: 0;
+  box-shadow: none;
+}

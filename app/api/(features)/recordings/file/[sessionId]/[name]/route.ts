@@ -22,8 +22,8 @@ const ALLOWED = new Set([
   "renders.json",
 ]);
 
-/** Videos and stills made afterwards from the timeline (recorder-service/src/render.js). */
-const RENDERED = /^render-[a-z0-9-]{1,48}\.(mp4|jpg)$/;
+/** Videos and stills made afterwards from the timeline (recorder-service/src/render.js), and the cameras recorded apart. */
+const RENDERED = /^(render-[a-z0-9-]{1,48}\.(mp4|jpg)|camera-[A-Za-z0-9-]{1,64}\.webm)$/;
 
 const TYPES: Record<string, string> = {
   "thumbnail.jpg": "image/jpeg",

@@ -475,6 +475,7 @@ export const miscMore = {
   "rec.withdrawConsent": "Leave the recording",
   "rec.ready": "Recording ready",
   "rec.readyNotice": "Recording ready. Everyone in the room is included; anyone can leave it from the banner.",
+  "rec.edit.scene.camera": "Camera",
   "rec.video.mode.portrait": "PORTRAIT",
   "rec.video.mode.compact": "CHARACTER",
   "rec.video.mode.sheet": "CHARACTER SHEET",

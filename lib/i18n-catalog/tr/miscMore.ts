@@ -477,6 +477,7 @@ export const miscMore: Record<keyof typeof enMiscMore, string> = {
   "rec.withdrawConsent": "Kayıttan çık",
   "rec.ready": "Kayıt hazır",
   "rec.readyNotice": "Kayıt hazır. Odadaki herkes kayda dahil; isteyen üstteki şeritten kayıttan çıkabilir.",
+  "rec.edit.scene.camera": "Kamera",
   "rec.video.mode.portrait": "PORTRE",
   "rec.video.mode.compact": "KARAKTER",
   "rec.video.mode.sheet": "KARAKTER KAĞIDI",

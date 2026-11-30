@@ -58,6 +58,11 @@ export type TimelineEntry =
    * these into the real living room (use-living-room) to show the 3D table.
    */
   | { t: number; k: "lounge"; msg: Record<string, unknown> }
+  /**
+   * Someone's camera, recorded on its own: `clip` names the file
+   * (camera-<clip>.webm), which starts at this entry's `t`; `on: false` ends it.
+   */
+  | { t: number; k: "camera"; userId: string; clip: string; on: boolean }
   | { t: number; k: "end" };
 
 /** An entry before the logger stamps its time. */
@@ -170,6 +175,8 @@ export interface ReplayState {
   revealUntil: number;
   /** The scene the director chose by hand, or null while direction is automatic. */
   manualScene: RecordingScene | null;
+  /** Cameras on now: user id -> the clip and when it began. */
+  cameras: Map<string, { clip: string; since: number }>;
 }
 
 /**
@@ -199,6 +206,7 @@ export class Replayer {
       reveal: null,
       revealUntil: 0,
       manualScene: null,
+      cameras: new Map(),
     };
   }
 
@@ -257,6 +265,10 @@ function apply(s: ReplayState, entry: TimelineEntry): void {
     case "scene":
       s.manualScene = entry.automatic ? null : entry.scene;
       break;
+    case "camera":
+      if (entry.on) s.cameras.set(entry.userId, { clip: entry.clip, since: entry.t });
+      else if (s.cameras.get(entry.userId)?.clip === entry.clip) s.cameras.delete(entry.userId);
+      break;
     default:
       break;
   }
@@ -264,8 +276,11 @@ function apply(s: ReplayState, entry: TimelineEntry): void {
 
 // ── Editing ───────────────────────────────────────────────────────────────
 
-/** Scenes a segment can show. "table" is the 3D tabletop with the map on it. */
-export type EditScene = RecordingScene | "table";
+/**
+ * Scenes a segment can show. "table" is the 3D tabletop with the map on it;
+ * "camera" is someone's camera (the focus, else every camera that is on).
+ */
+export type EditScene = RecordingScene | "table" | "camera";
 
 export interface EditSegment {
   start: number;
@@ -335,7 +350,8 @@ export function autoEdit(entries: TimelineEntry[]): EditDecisions {
     } else if (state.map) {
       scene = "split";
     } else if (speaker) {
-      scene = "speaker";
+      // A speaker with their camera on is shown on camera.
+      scene = state.cameras.has(speaker) ? "camera" : "speaker";
       focus = speaker;
     } else {
       scene = "party";
@@ -365,7 +381,7 @@ export function autoEdit(entries: TimelineEntry[]): EditDecisions {
 export function normalizeEdit(input: unknown, duration: number): EditDecisions | null {
   const value = input as Partial<EditDecisions> | null;
   if (!value || !Array.isArray(value.segments)) return null;
-  const scenes: EditScene[] = ["party", "speaker", "battlemap", "split", "intermission", "table"];
+  const scenes: EditScene[] = ["party", "speaker", "battlemap", "split", "intermission", "table", "camera"];
   const segments: EditSegment[] = [];
   for (const raw of value.segments.slice(0, 5_000)) {
     const start = Math.max(0, Math.round(Number(raw?.start)));

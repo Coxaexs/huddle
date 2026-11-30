@@ -77,9 +77,13 @@ interface RollInfo {
   natural: "20" | "1" | null;
 }
 
+/** A camera on screen: its clip, where in it to be, and whose it is. */
+interface CameraView { clip: string; at: number; name: string; color: string }
+
 interface Shown {
   t: number;
   rollInfo: RollInfo | null;
+  cameras: CameraView[];
   scene: EditScene;
   focus: string | null;
   people: VoiceParticipant[];
@@ -191,6 +195,48 @@ function renamed<T>(value: T, names: Map<string, string>): T {
   return value;
 }
 
+/** Puts a camera clip at a moment and waits until that frame is there. */
+async function seekVideo(video: HTMLVideoElement, at: number): Promise<void> {
+  if (video.readyState < 1) {
+    await new Promise<void>((resolve) => {
+      const done = () => resolve();
+      video.addEventListener("loadedmetadata", done, { once: true });
+      video.addEventListener("error", done, { once: true });
+      setTimeout(done, 8_000);
+    });
+  }
+  const target = Math.max(0, Math.min(at, (video.duration || at + 1) - 0.05));
+  if (Math.abs(video.currentTime - target) < 0.02 && video.readyState >= 2) return;
+  await new Promise<void>((resolve) => {
+    const done = () => resolve();
+    video.addEventListener("seeked", done, { once: true });
+    video.addEventListener("error", done, { once: true });
+    setTimeout(done, 5_000);
+    video.currentTime = target;
+  });
+}
+
+/** Cameras: one, big, or every camera that is on, in a grid, named by character. */
+function CameraShot({ sessionId, cameras }: { sessionId: string; cameras: CameraView[] }) {
+  const columns = cameras.length <= 1 ? 1 : cameras.length <= 4 ? 2 : 3;
+  return (
+    <div className={`render-cameras cams-${Math.min(cameras.length, 9)}`} style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
+      {cameras.map((camera) => (
+        <figure key={camera.clip} style={{ ["--accent" as string]: camera.color }}>
+          <video
+            muted
+            playsInline
+            preload="auto"
+            data-at={camera.at}
+            src={`/hangout/api/recordings/file/${encodeURIComponent(sessionId)}/camera-${encodeURIComponent(camera.clip)}.webm`}
+          />
+          <figcaption>{camera.name}</figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
 /** The real living room, fed the room's recorded living-room messages. */
 function TableShot({ channelId, shown, visible }: { channelId: string; shown: Shown; visible: boolean }) {
   const room = useLivingRoom({
@@ -234,6 +280,7 @@ export function RenderStudio() {
   const [layout, setLayout] = useState<Layout>("landscape");
   const [channelId, setChannelId] = useState("");
   const [shown, setShown] = useState<Shown | null>(null);
+  const [sessionId, setSessionId] = useState("");
   const engine = useRef<{
     entries: TimelineEntry[];
     room: string;
@@ -257,6 +304,7 @@ export function RenderStudio() {
     const height = Math.max(360, Math.min(2160, Number(params.get("h")) || 720));
     const width = nextLayout === "vertical" ? Math.round((height * 9) / 16) : Math.round((height * 16) / 9);
     setLayout(nextLayout);
+    setSessionId(sessionId);
     let disposed = false;
 
     const fail = (message: string) => {
@@ -335,6 +383,23 @@ export function RenderStudio() {
     let scene: EditScene = segment?.scene ?? "party";
     if ((scene === "battlemap" || scene === "split") && !state.map) scene = "party";
     if (scene === "table" && !e.room) scene = state.map ? "battlemap" : "party";
+    // The camera shot: the focus's camera if it is on, else every camera on.
+    let cameras: CameraView[] = [];
+    if (scene === "camera") {
+      const wanted = segment?.focus && state.cameras.has(segment.focus) ? [segment.focus] : [...state.cameras.keys()];
+      cameras = wanted.map((userId) => {
+        const on = state.cameras.get(userId)!;
+        const card = state.presentations.find((c) => c.userId === userId);
+        const person = state.people.find((p) => p.id === userId);
+        return {
+          clip: on.clip,
+          at: Math.max(0, (t - on.since) / 1000),
+          name: card?.characterName || person?.displayName || "",
+          color: card?.accentColor || person?.color || "#ffd67c",
+        };
+      });
+      if (!cameras.length) scene = "speaker";
+    }
     const people = participantsOf(state);
     const speaking = new Set(people.filter((p) => state.speaking.has(p.id)).map((p) => p.connectionId));
     const focus =
@@ -430,10 +495,15 @@ export function RenderStudio() {
         : person;
     });
     flushSync(() =>
-      setShown({ t, rollInfo, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
+      setShown({ t, rollInfo, cameras, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
     );
 
-    if (scene !== "table") {
+    if (scene === "camera") {
+      e.tableSince = null;
+      await Promise.all(
+        [...document.querySelectorAll<HTMLVideoElement>(".render-cameras video")].map((video) => seekVideo(video, Number(video.dataset.at) || 0)),
+      );
+    } else if (scene !== "table") {
       e.tableSince = null;
       const context = canvas.getContext("2d")!;
       drawFrame(context, { ...e.state, title: state.title, campaign: state.campaign, episodeNumber: state.episodeNumber, theme: state.theme }, people, state.presentations, speaking, focus, state.map, state.reveal, e.images, canvas.width, canvas.height, scene as RecordingScene);
@@ -446,7 +516,7 @@ export function RenderStudio() {
     await window.__virtualTime?.step(t);
     await nextTask();
 
-    const animated = Boolean(roll) || scene === "table";
+    const animated = Boolean(roll) || scene === "table" || scene === "camera";
     return animated
       ? null
       : JSON.stringify([
@@ -456,7 +526,10 @@ export function RenderStudio() {
         ]);
   }
 
-  const shotStyle = useMemo(() => ({ visibility: shown?.scene === "table" ? ("hidden" as const) : ("visible" as const) }), [shown?.scene]);
+  const shotStyle = useMemo(
+    () => ({ visibility: shown?.scene === "table" || shown?.scene === "camera" ? ("hidden" as const) : ("visible" as const) }),
+    [shown?.scene],
+  );
 
   return (
     <main className={`render-studio render-${layout}`} aria-label="Hoffle session render">
@@ -468,6 +541,13 @@ export function RenderStudio() {
       )}
       <section className="render-shot">
         <canvas ref={canvasRef} style={shotStyle} />
+        {shown?.scene === "camera" && shown.cameras.length > 0 && <CameraShot sessionId={sessionId} cameras={shown.cameras} />}
+        {shown?.scene === "camera" && (
+          <header className="render-table-title">
+            <strong>{shown.title}</strong>
+            {shown.subtitle && <span>{shown.subtitle}</span>}
+          </header>
+        )}
         {channelId && shown && <TableShot channelId={channelId} shown={shown} visible={shown.scene === "table"} />}
         {shown?.scene === "table" && (
           <header className="render-table-title">

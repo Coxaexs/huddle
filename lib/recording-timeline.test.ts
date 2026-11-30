@@ -120,4 +120,19 @@ describe("recording timeline", () => {
     expect(gameMasterOf([{ ...snap, presentations: [card] }])).toBe("lira");
     expect(gameMasterOf([snap])).toBe("gm");
   });
+
+  it("follows cameras and puts a speaker with their camera on, on camera", () => {
+    const withCam: TimelineEntry[] = [
+      ...log.slice(0, 1),
+      { t: 500, k: "camera", userId: "gm", clip: "gm-1", on: true },
+      ...log.slice(1, 3),
+      { t: 9_500, k: "camera", userId: "gm", clip: "gm-1", on: false },
+      ...log.slice(3),
+    ];
+    const replay = new Replayer(withCam);
+    expect(replay.advance(4_000).cameras.get("gm")).toEqual({ clip: "gm-1", since: 500 });
+    expect(replay.advance(10_000).cameras.has("gm")).toBe(false);
+    expect(segmentAt(autoEdit(withCam), 4_000)).toMatchObject({ scene: "camera", focus: "gm" });
+    expect(segmentAt(autoEdit(withCam), 14_000)).toMatchObject({ scene: "speaker", focus: "lira" });
+  });
 });

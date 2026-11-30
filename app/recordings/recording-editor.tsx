@@ -45,6 +45,7 @@ const SCENES: Array<{ id: EditScene; key: MessageKey; color: string }> = [
   { id: "split", key: "rec.edit.scene.split", color: "#3f9c8a" },
   { id: "battlemap", key: "rec.edit.scene.battlemap", color: "#4f86c6" },
   { id: "table", key: "rec.edit.scene.table", color: "#b45a74" },
+  { id: "camera", key: "rec.edit.scene.camera", color: "#3aa6c9" },
   { id: "intermission", key: "rec.edit.scene.intermission", color: "#6d6a73" },
 ];
 const sceneInfo = (id: EditScene) => SCENES.find((s) => s.id === id) || SCENES[0];
@@ -414,7 +415,7 @@ export function RecordingEditor({
                     </button>
                   ))}
                 </div>
-                {current.scene === "speaker" && (
+                {(current.scene === "speaker" || current.scene === "camera") && (
                   <label className="rec-editor-field">
                     {tNow("rec.edit.focus")}
                     <select value={current.focus || ""} onChange={(e) => updateSelected({ focus: e.target.value || null })}>

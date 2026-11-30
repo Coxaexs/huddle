@@ -293,6 +293,62 @@ export function ProductionStudio() {
     window.addEventListener("huddle-lounge", onLounge);
     return () => window.removeEventListener("huddle-lounge", onLounge);
   }, [config?.state.channelId]);
+  // Cameras, each recorded on its own file while it is on, so a render can
+  // show anyone's camera at any moment (the timeline says when each began).
+  const cameraRecordersRef = useRef(
+    new Map<string, { recorder: MediaRecorder; userId: string; clip: string; sequence: number; uploads: Set<Promise<unknown>>; trackId: string }>(),
+  );
+  const startCamera = (connectionId: string, stream: MediaStream) => {
+    const current = configRef.current;
+    const person = participantsRef.current.find((entry) => entry.connectionId === connectionId);
+    const track = stream.getVideoTracks()[0];
+    if (!current || !person || !track || track.readyState !== "live") return;
+    const existing = cameraRecordersRef.current.get(connectionId);
+    if (existing?.trackId === track.id) return;
+    if (existing) void stopCamera(connectionId);
+    const clip = `${person.id.replace(/[^A-Za-z0-9]/g, "").slice(0, 12)}-${Date.now().toString(36)}`;
+    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8") ? "video/webm;codecs=vp8" : "video/webm";
+    const recorder = new MediaRecorder(new MediaStream([track]), { mimeType, videoBitsPerSecond: 2_500_000 });
+    const entry = { recorder, userId: person.id, clip, sequence: 0, uploads: new Set<Promise<unknown>>(), trackId: track.id };
+    recorder.ondataavailable = (event) => {
+      if (!event.data.size) return;
+      const sequence = entry.sequence++;
+      const upload = fetch(
+        `${current.serviceUrl.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(current.state.id)}/cameras/${encodeURIComponent(clip)}/chunks?sequence=${sequence}`,
+        { method: "POST", headers: { "Content-Type": event.data.type }, body: event.data },
+      ).finally(() => entry.uploads.delete(upload));
+      entry.uploads.add(upload);
+    };
+    recorder.start(2_000);
+    if (recorderRef.current?.state === "paused") recorder.pause();
+    cameraRecordersRef.current.set(connectionId, entry);
+    record({ k: "camera", userId: person.id, clip, on: true });
+    track.addEventListener("ended", () => void stopCamera(connectionId), { once: true });
+  };
+  const stopCamera = async (connectionId: string) => {
+    const entry = cameraRecordersRef.current.get(connectionId);
+    if (!entry) return;
+    cameraRecordersRef.current.delete(connectionId);
+    record({ k: "camera", userId: entry.userId, clip: entry.clip, on: false });
+    if (entry.recorder.state !== "inactive") {
+      await new Promise<void>((resolve) => {
+        entry.recorder.addEventListener("stop", () => resolve(), { once: true });
+        entry.recorder.stop();
+      });
+    }
+    await Promise.allSettled([...entry.uploads]);
+  };
+  useEffect(() => {
+    const state = recorderRef.current?.state;
+    if (state !== "recording" && state !== "paused") return;
+    const live = new Set<string>();
+    for (const { connectionId, stream, kind } of voice.remoteStreams) {
+      if (kind !== "camera" || !participants.some((person) => person.connectionId === connectionId)) continue;
+      live.add(connectionId);
+      startCamera(connectionId, stream);
+    }
+    for (const key of [...cameraRecordersRef.current.keys()]) if (!live.has(key)) void stopCamera(key);
+  });
   const participantsRef = useRef(participants);
   const remoteStreamsRef = useRef(voice.remoteStreams);
   participantsRef.current = participants;
@@ -581,7 +637,8 @@ export function ProductionStudio() {
         recorderRef.current = recorder;
         setCaptureStatus("recording");
         for (const { connectionId, stream: remote, kind } of remoteStreamsRef.current) {
-          if (kind !== "screen" && kind !== "tts" && kind !== "karaoke") startStem(connectionId, remote);
+          if (kind === "camera") startCamera(connectionId, remote);
+          else if (kind !== "screen" && kind !== "tts" && kind !== "karaoke") startStem(connectionId, remote);
         }
         return;
       }
@@ -596,6 +653,9 @@ export function ProductionStudio() {
           tl.since = null;
         }
         void flushTimeline();
+        for (const camera of cameraRecordersRef.current.values()) {
+          if (camera.recorder.state === "recording") camera.recorder.pause();
+        }
         recorder.requestData();
         recorder.pause();
         setCaptureStatus("paused");
@@ -610,6 +670,9 @@ export function ProductionStudio() {
       if (action === "resume" && recorder?.state === "paused") {
         recorder.resume();
         timelineRef.current.since = performance.now();
+        for (const camera of cameraRecordersRef.current.values()) {
+          if (camera.recorder.state === "paused") camera.recorder.resume();
+        }
         setCaptureStatus("recording");
         for (const stem of stemRecordersRef.current.values()) {
           if (stem.state === "paused") stem.resume();
@@ -617,6 +680,7 @@ export function ProductionStudio() {
         return;
       }
       if (action === "stop" && recorder && recorder.state !== "inactive") {
+        for (const key of [...cameraRecordersRef.current.keys()]) await stopCamera(key);
         record({ k: "end" });
         timelineRef.current.live = false;
         await flushTimeline();
