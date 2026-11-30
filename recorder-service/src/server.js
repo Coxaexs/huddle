@@ -388,13 +388,30 @@ class CaptureSession {
             this.addEventListener("start", () => console.log("[probe] recorder started"));
           }
         };
+        const RealPC = window.RTCPeerConnection;
+        window.RTCPeerConnection = function (...args) {
+          const pc = new RealPC(...args);
+          pc.addEventListener("track", (e) => console.log(`[probe] incoming ${e.track.kind} track (${e.streams.length} streams)`));
+          pc.addEventListener("connectionstatechange", () => console.log(`[probe] peer ${pc.connectionState}`));
+          return pc;
+        };
+        window.RTCPeerConnection.prototype = RealPC.prototype;
         const RealContext = window.AudioContext;
+        let contexts = 0;
+        const where = () => (new Error().stack || "").split("\n").slice(2, 5).map((l) => l.trim().slice(0, 90)).join(" < ");
         window.AudioContext = class extends RealContext {
           constructor(...args) {
             super(...args);
-            console.log(`[probe] AudioContext ${this.state}`);
-            this.addEventListener("statechange", () => console.log(`[probe] AudioContext -> ${this.state}`));
+            this.probeId = ++contexts;
+            console.log(`[probe] AudioContext#${this.probeId} ${this.state} created at ${where()}`);
+            this.addEventListener("statechange", () => console.log(`[probe] AudioContext#${this.probeId} -> ${this.state}`));
           }
+          createMediaStreamSource(stream) {
+            console.log(`[probe] AudioContext#${this.probeId} source from stream with ${stream.getAudioTracks().length} audio tracks`);
+            return super.createMediaStreamSource(stream);
+          }
+          suspend() { console.log(`[probe] AudioContext#${this.probeId} suspend() at ${where()}`); return super.suspend(); }
+          close() { console.log(`[probe] AudioContext#${this.probeId} close() at ${where()}`); return super.close(); }
         };
       });
     }

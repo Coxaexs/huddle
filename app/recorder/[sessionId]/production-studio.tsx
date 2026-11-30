@@ -51,6 +51,8 @@ export function ProductionStudio() {
     context: AudioContext;
     destination: MediaStreamAudioDestinationNode;
     sources: Map<string, MediaStreamAudioSourceNode>;
+    /** Muted players that keep each remote stream flowing (see the mix below). */
+    players: Map<string, HTMLAudioElement>;
   } | null>(null);
   const pendingUploads = useRef(new Set<Promise<unknown>>());
   const sequence = useRef(0);
@@ -409,6 +411,7 @@ export function ProductionStudio() {
         context,
         destination: context.createMediaStreamDestination(),
         sources: new Map(),
+        players: new Map(),
       };
       audioRef.current = mix;
     }
@@ -423,6 +426,15 @@ export function ProductionStudio() {
         continue;
       }
       try {
+        // Chromium hands a remote WebRTC stream to Web Audio (and MediaRecorder)
+        // as silence unless the stream is also playing somewhere. The capture
+        // page plays nothing, so every recording came out silent: give each
+        // stream a muted player.
+        const player = new Audio();
+        player.muted = true;
+        player.srcObject = stream;
+        void player.play().catch(() => undefined);
+        mix.players.set(key, player);
         const source = mix.context.createMediaStreamSource(stream);
         source.connect(mix.destination);
         mix.sources.set(key, source);
