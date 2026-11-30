@@ -110,6 +110,7 @@ export function RecordingEditor({
   const [quality, setQuality] = useState<720 | 1080>(720);
   const [jobs, setJobs] = useState<RenderJob[]>([]);
   const [outputs, setOutputs] = useState<Output[]>([]);
+  const [shares, setShares] = useState<Array<{ token: string; filename: string }>>([]);
   const [tab, setTab] = useState<"shot" | "layers" | "make" | "files">("shot");
   const frameRef = useRef<HTMLIFrameElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -324,6 +325,11 @@ export function RecordingEditor({
     ]);
     setJobs((renders as { jobs: RenderJob[] }).jobs || []);
     setOutputs(details.outputs || []);
+    const shared = await apiFetch<{ shares: Array<{ token: string; filename: string }> }>("/api/recordings", {
+      method: "POST",
+      body: JSON.stringify({ action: "shares", sessionId }),
+    }).catch(() => ({ shares: [] }));
+    setShares(shared.shares || []);
   }, [sessionId]);
   useEffect(() => {
     void refreshJobs();
@@ -340,6 +346,23 @@ export function RecordingEditor({
     } catch (error) {
       onNotice(error instanceof Error ? error.message : tNow("rec.edit.renderFailed"));
     }
+  };
+  /** A link anyone can watch the video at; copied to the clipboard. */
+  const share = async (filename: string) => {
+    try {
+      const result = await apiFetch<{ path: string }>("/api/recordings", { method: "POST", body: JSON.stringify({ action: "share", sessionId, filename }) });
+      const link = `${window.location.origin}${result.path}`;
+      await navigator.clipboard?.writeText(link).catch(() => undefined);
+      onNotice(tNow("rec.share.copied", { link }));
+      void refreshJobs();
+    } catch (error) {
+      onNotice(error instanceof Error ? error.message : tNow("rec.share.failed"));
+    }
+  };
+  const unshare = async (token: string) => {
+    if (!window.confirm(tNow("rec.share.revokeConfirm"))) return;
+    await apiFetch("/api/recordings", { method: "POST", body: JSON.stringify({ action: "unshare", sessionId, token }) }).catch(() => undefined);
+    void refreshJobs();
   };
   const stamp = () => new Date().toISOString().slice(5, 16).replace(/[-:T]/g, "");
 
@@ -527,6 +550,14 @@ export function RecordingEditor({
                         <span className="rec-editor-row">
                           <a href={fileUrl(sessionId, done.filename)} target="_blank" rel="noreferrer">{tNow("rec.edit.watch")}</a>
                           <a href={fileUrl(sessionId, done.filename)} download><Download size={13} /> {Math.round(done.bytes / 1_048_576)} MB</a>
+                          {shares.find((entry) => entry.filename === done.filename) ? (
+                            <>
+                              <a href={`${basePath}/video/${shares.find((entry) => entry.filename === done.filename)!.token}`} target="_blank" rel="noreferrer">{tNow("rec.share.open")}</a>
+                              <button type="button" className="rec-link-button" onClick={() => void unshare(shares.find((entry) => entry.filename === done.filename)!.token)}>{tNow("rec.share.revoke")}</button>
+                            </>
+                          ) : (
+                            <button type="button" className="rec-link-button" onClick={() => void share(done.filename)}>{tNow("rec.share.make")}</button>
+                          )}
                         </span>
                       ) : job.status === "failed" ? (
                         <span className="bad" title={job.error || ""}>{tNow("rec.edit.jobFailed")}</span>

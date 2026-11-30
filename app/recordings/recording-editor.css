@@ -556,3 +556,13 @@
   color: #a99fae;
   flex-shrink: 0;
 }
+
+.rec-link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9fd6ff;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}

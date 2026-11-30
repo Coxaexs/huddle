@@ -158,6 +158,8 @@ export async function POST(request: Request) {
     atMs?: number;
     edit?: unknown;
     outputs?: Array<Record<string, unknown>>;
+    filename?: string;
+    token?: string;
   };
 
   if (body.action === "setup") {
@@ -431,6 +433,48 @@ export async function POST(request: Request) {
     if (!started.ok) return error(started.error, started.status);
     await appendRecordingEvent(db, row, "render.queued", user.id, { outputs: outputs.map((o) => o.name) });
     return Response.json(started.data);
+  }
+
+  // ── Sharing a video by link (/video/<token>) ─────────────────────────────
+  if (body.action === "shares") {
+    const shares = await db
+      .prepare("SELECT token, filename, title, created_at AS createdAt FROM recording_shares WHERE session_id = ? AND revoked_at IS NULL ORDER BY created_at DESC")
+      .bind(row.id)
+      .all<{ token: string; filename: string; title: string; createdAt: string }>();
+    return Response.json({ shares: shares.results || [] });
+  }
+
+  if (body.action === "share") {
+    const filename = String(body.filename || "");
+    if (!/^(render-[a-z0-9-]{1,48}|session)\.mp4$/.test(filename)) return error("Only a finished video can be shared.", 400);
+    const output = await db
+      .prepare("SELECT 1 AS ok FROM recording_outputs WHERE session_id = ? AND filename = ?")
+      .bind(row.id, filename)
+      .first();
+    if (!output) return error("That video is not ready yet.", 404);
+    const existing = await db
+      .prepare("SELECT token FROM recording_shares WHERE session_id = ? AND filename = ? AND revoked_at IS NULL")
+      .bind(row.id, filename)
+      .first<{ token: string }>();
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const token = existing?.token || btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    if (!existing) {
+      await db
+        .prepare("INSERT INTO recording_shares (token, session_id, filename, title, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(token, row.id, filename, row.title, user.id, now)
+        .run();
+      await appendRecordingEvent(db, row, "share.created", user.id, { filename });
+    }
+    return Response.json({ token, path: `/hangout/video/${token}` });
+  }
+
+  if (body.action === "unshare") {
+    await db
+      .prepare("UPDATE recording_shares SET revoked_at = ? WHERE token = ? AND session_id = ? AND revoked_at IS NULL")
+      .bind(now, String(body.token || ""), row.id)
+      .run();
+    await appendRecordingEvent(db, row, "share.revoked", user.id, {});
+    return Response.json({ ok: true });
   }
 
   if (body.action === "delete") {

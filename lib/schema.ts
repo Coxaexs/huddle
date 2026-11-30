@@ -18,7 +18,7 @@ export const DEFAULT_SERVER_ID = "hangout";
  * reports which version its schema matches. All statements in `migrate()` stay
  * idempotent, so applying an older version to a newer DB is a no-op.
  */
-export const SCHEMA_VERSION = 35;
+export const SCHEMA_VERSION = 36;
 
 /**
  * DM conversations live in the channels table so messages, pins and deletes all
@@ -706,6 +706,19 @@ async function migrate(db: D1Database): Promise<void> {
       )`),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS recording_outputs_session_idx ON recording_outputs(session_id)",
+    ),
+    // A video of a recording anyone with the link may watch (/video/<token>).
+    db.prepare(`CREATE TABLE IF NOT EXISTS recording_shares (
+        token TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        title TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+      )`),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS recording_shares_session_idx ON recording_shares(session_id)",
     ),
     db.prepare(`CREATE TABLE IF NOT EXISTS recorder_diagnostics (
         id TEXT PRIMARY KEY,
