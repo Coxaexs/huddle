@@ -967,7 +967,11 @@ async function archiveSession(id, reason) {
     trash,
     `${id}-${new Date().toISOString().replace(/[:.]/g, "-")}`,
   );
-  await rename(source, target);
+  // A session that never wrote anything (it failed before its first chunk)
+  // has no folder: there is nothing to move, and it is deleted all the same.
+  await rename(source, target).catch((error) => {
+    if (error?.code !== "ENOENT") throw error;
+  });
   await callback({
     sessionId: id,
     event: {
