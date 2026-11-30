@@ -83,6 +83,9 @@ impl Shell {
     pub(super) fn toggle_status_menu(&mut self, cx: &mut Context<Self>) {
         self.status_open = !self.status_open;
         self.device_menu = None;
+        if self.status_open {
+            self.load_accounts(cx);
+        }
         cx.notify();
     }
 
@@ -150,7 +153,8 @@ impl Shell {
             .absolute()
             .left(px(66.))
             .bottom(px(73.))
-            .min_w(px(294.))
+            // min-width 190px; the widest row sets the rest.
+            .min_w(px(190.))
             .p(px(6.))
             .rounded(px(12.))
             .bg(Theme::paper())
@@ -231,12 +235,19 @@ impl Shell {
                 .child(div().child(t(if custom.is_some() { "status.clear.after" } else { "status.clear.newAfter" })))
                 .child(chips),
         );
+        // Eco Mode (a menuitemcheckbox, bold while on).
+        let eco = crate::theme::eco();
+        menu = menu.child(row("status-eco".into(), eco).child(slot("zap", 14.)).child(t("status.ecoMode")).on_click(cx.listener(move |_, _, _, cx| {
+            crate::theme::set_eco(!eco);
+            cx.notify();
+        })));
         for (id, name, label) in [("status-profile", "user", "status.editProfile"), ("status-settings", "settings", "common.settings")] {
             menu = menu.child(row(id.into(), false).child(slot(name, 14.)).child(t(label)).on_click(cx.listener(|this, _, window, cx| {
                 this.status_open = false;
                 this.open_settings(window, cx);
             })));
         }
+        let menu = menu.children(self.render_account_switcher(cx));
         Some(gpui::deferred(menu).with_priority(2).into_any_element())
     }
 

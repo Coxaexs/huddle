@@ -1066,6 +1066,8 @@ impl gpui::Render for Shell {
             .children(self.render_help(window, cx))
             .children(self.render_second_screen(window, cx))
             .children(self.render_party_stash(window, cx))
+            .children(self.render_add_account(window, cx))
+            .children(self.render_eco_dice())
             .children(self.render_shortcuts(cx))
             .children(self.render_switcher(cx))
             .children(self.render_tutorial(window, cx))

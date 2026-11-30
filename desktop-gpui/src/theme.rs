@@ -433,3 +433,32 @@ pub fn root_vars(css: &str) -> Vec<(String, String)> {
     }
     out
 }
+
+
+/// Eco Mode (lib/eco-mode.ts, `huddle-eco-mode`): no 3D dice, fewer heavy effects. Kept on this
+/// computer like the web keeps it per browser.
+static ECO: std::sync::OnceLock<std::sync::atomic::AtomicBool> = std::sync::OnceLock::new();
+
+fn eco_path() -> Option<std::path::PathBuf> {
+    Some(dirs::config_dir()?.join("Hoffle Lite").join("eco-mode"))
+}
+
+pub fn eco() -> bool {
+    ECO.get_or_init(|| std::sync::atomic::AtomicBool::new(eco_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|s| s.trim() == "1")))
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_eco(on: bool) {
+    eco();
+    if let Some(flag) = ECO.get() {
+        flag.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+    if let Some(path) = eco_path() {
+        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+        if on {
+            let _ = std::fs::write(path, "1");
+        } else {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}

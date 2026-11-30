@@ -691,6 +691,9 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .rounded(px(10.))
+                    // `.user-footer-profile:hover`: lavender at 8% (black at 5% under light).
+                    .hover(|s| s.bg(if crate::theme::active_base() == "light" { gpui::hsla(0., 0., 0., 0.05) } else { gpui::Hsla::from(Theme::lavender()).opacity(0.08) }))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_status_menu(cx)))
                     .child(

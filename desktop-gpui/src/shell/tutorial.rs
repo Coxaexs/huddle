@@ -519,6 +519,32 @@ impl Shell {
                 let body = div()
                     .child(text_p(rich("tutorial.look.text", &[("path", path, Mark::Bold)])))
                     .child(div().mt(px(16.)).flex().flex_wrap().gap(px(8.)).children(themes))
+                    // `.tutorial-pill-toggle`: Eco Mode.
+                    .child({
+                        let eco = crate::theme::eco();
+                        div().flex().child(
+                            div()
+                                .id("tutorial-eco")
+                                .mt(px(12.))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .px(px(12.))
+                                .py(px(7.))
+                                .rounded(px(10.))
+                                .border_1()
+                                .border_color(if eco { lavender } else { Theme::line().into() })
+                                .bg(if eco { Hsla::from(Theme::lavender_soft()) } else { ink.opacity(0.04) })
+                                .text_size(px(13.))
+                                .text_color(Theme::ink())
+                                .cursor_pointer()
+                                .child(format!("⚡ {}", t(if eco { "tutorial.ecoOn" } else { "tutorial.ecoToggle" })))
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    crate::theme::set_eco(!eco);
+                                    cx.notify();
+                                })),
+                        )
+                    })
                     .into_any_element();
                 ("palette", t("tutorial.look.title"), body, vec![])
             }

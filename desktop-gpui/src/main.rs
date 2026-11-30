@@ -75,6 +75,10 @@ impl Root {
         match token {
             Some(token) => {
                 let client = Client::new(&base, Some(token));
+                // The saved account vault, unless this run signs in with HOFFLE_SESSION.
+                if std::env::var_os("HOFFLE_SESSION").is_none() {
+                    client.set_accounts(saved.accounts.clone());
+                }
                 cx.spawn_in(window, async move |this, cx| {
                     let check = client.clone();
                     let user = cx.background_executor().spawn(async move { check.session() }).await;
@@ -103,6 +107,32 @@ impl Root {
         cx.notify();
     }
 
+    /// After an account switch: who the client is now, then the app for them (the web reloads).
+    fn restart(&mut self, client: Client, window: &mut Window, cx: &mut Context<Self>) {
+        let base = client.base().to_string();
+        self.screen = Screen::Starting;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let check = client.clone();
+            let user = cx.background_executor().spawn(async move { check.session() }).await;
+            this.update_in(cx, |this, window, cx| match user {
+                Ok(Some(user)) => {
+                    if std::env::var_os("HOFFLE_SESSION").is_none() {
+                        let mut saved = api::store::load();
+                        saved.username = Some(user.username.clone());
+                        saved.token = client.token();
+                        saved.accounts = client.accounts();
+                        api::store::save(&saved);
+                    }
+                    this.show_shell(client, user, window, cx)
+                }
+                _ => this.show_login(base, None, window, cx),
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn show_shell(&mut self, client: Client, user: User, window: &mut Window, cx: &mut Context<Self>) {
         let base = client.base().to_string();
         let username = Some(user.username.clone());
@@ -110,6 +140,7 @@ impl Root {
         let view = cx.new(|cx| Shell::new(client, user, window, cx));
         self._sub = Some(cx.subscribe_in(&view, window, move |this, _, event, window, cx| match event {
             ShellEvent::SignedOut => this.show_login(base.clone(), username.clone(), window, cx),
+            ShellEvent::Restart(client) => this.restart(client.clone(), window, cx),
         }));
         self.screen = Screen::Main(view);
         cx.notify();

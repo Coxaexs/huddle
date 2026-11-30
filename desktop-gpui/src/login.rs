@@ -127,7 +127,17 @@ impl LoginView {
             this.update(cx, |this, cx| {
                 this.checking = false;
                 if let Ok(Some(user)) = user {
-                    api::store::save(&api::store::Saved { base: client.base().to_string(), token: client.token(), username: Some(user.username.clone()) });
+                    api::store::save(&api::store::Saved { base: client.base().to_string(), token: client.token(), username: Some(user.username.clone()), accounts: None });
+                    // The page's account vault comes along, so Add account keeps this one.
+                    let (base, vault_client) = (client.base().to_string(), client.clone());
+                    crate::webview::session_cookie(&base, api::ACCOUNTS_COOKIE, move |vault| {
+                        if vault.is_some() {
+                            vault_client.set_accounts(vault.clone());
+                            let mut saved = api::store::load();
+                            saved.accounts = vault;
+                            api::store::save(&saved);
+                        }
+                    });
                     this.gate = None;
                     cx.emit(LoginEvent::SignedIn(client, user));
                 }
@@ -176,6 +186,7 @@ impl LoginView {
                             base: client.base().to_string(),
                             token: client.token(),
                             username: Some(user.username.clone()),
+                            accounts: client.accounts(),
                         });
                         cx.emit(LoginEvent::SignedIn(client, user));
                     }

@@ -12,12 +12,15 @@ use crate::model::{Message, MessagePage, Server, User};
 
 pub const DEFAULT_BASE: &str = "https://chat.hoffle.online/hangout";
 pub const SESSION_COOKIE: &str = "hoffle_session";
+/// The multi-account vault (lib/multi-account.ts): your other signed-in accounts, encrypted.
+pub const ACCOUNTS_COOKIE: &str = "hoffle_accounts";
 
 #[derive(Clone)]
 pub struct Client {
     /// Origin plus base path, no trailing slash: `https://chat.hoffle.online/hangout`.
     base: Arc<str>,
     token: Arc<Mutex<Option<String>>>,
+    accounts: Arc<Mutex<Option<String>>>,
     agent: ureq::Agent,
 }
 
@@ -38,6 +41,7 @@ impl Client {
         Self {
             base: base.trim_end_matches('/').into(),
             token: Arc::new(Mutex::new(token)),
+            accounts: Arc::new(Mutex::new(None)),
             agent,
         }
     }
@@ -74,7 +78,37 @@ impl Client {
     }
 
     pub fn cookie_header(&self) -> Option<String> {
-        self.token().map(|t| format!("{SESSION_COOKIE}={t}"))
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(t) = self.token() {
+            parts.push(format!("{SESSION_COOKIE}={t}"));
+        }
+        if let Some(a) = self.accounts() {
+            parts.push(format!("{ACCOUNTS_COOKIE}={a}"));
+        }
+        (!parts.is_empty()).then(|| parts.join("; "))
+    }
+
+    pub fn accounts(&self) -> Option<String> {
+        self.accounts.lock().unwrap().clone()
+    }
+
+    pub fn set_accounts(&self, value: Option<String>) {
+        *self.accounts.lock().unwrap() = value.filter(|v| !v.is_empty());
+    }
+
+    /// Keeps the session and the account vault the server just set for the next launch (never in a
+    /// development run that signs in with HOFFLE_SESSION: that must not touch the saved one).
+    fn persist_cookies(&self) {
+        if std::env::var_os("HOFFLE_SESSION").is_some() {
+            return;
+        }
+        let mut saved = store::load();
+        if saved.base.trim_end_matches('/') != &*self.base {
+            return;
+        }
+        saved.token = self.token();
+        saved.accounts = self.accounts();
+        store::save(&saved);
     }
 
     fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
@@ -83,6 +117,7 @@ impl Client {
             request = request.header("Cookie", &cookie);
         }
         let response = request.call().with_context(|| format!("GET {path}"))?;
+        self.take_cookie(&response);
         read(response, path)
     }
 
@@ -106,6 +141,7 @@ impl Client {
             request = request.header("Cookie", &cookie);
         }
         let response = request.force_send_body().send(body.to_string().as_bytes()).with_context(|| format!("DELETE {path}"))?;
+        self.take_cookie(&response);
         read(response, path)
     }
 
@@ -157,14 +193,43 @@ impl Client {
     }
 
     fn take_cookie(&self, response: &ureq::http::Response<ureq::Body>) {
+        let mut changed = false;
         for value in response.headers().get_all("set-cookie") {
             let Ok(value) = value.to_str() else { continue };
             let first = value.split(';').next().unwrap_or("");
+            // A cookie being cleared comes back empty or already expired.
+            let cleared = value.to_ascii_lowercase().contains("max-age=0");
             if let Some(token) = first.strip_prefix(&format!("{SESSION_COOKIE}=")) {
                 let token = token.trim();
-                *self.token.lock().unwrap() = (!token.is_empty()).then(|| token.to_string());
+                *self.token.lock().unwrap() = (!token.is_empty() && !cleared).then(|| token.to_string());
+                changed = true;
+            } else if let Some(vault) = first.strip_prefix(&format!("{ACCOUNTS_COOKIE}=")) {
+                let vault = vault.trim();
+                *self.accounts.lock().unwrap() = (!vault.is_empty() && !cleared).then(|| vault.to_string());
+                changed = true;
             }
         }
+        if changed {
+            self.persist_cookies();
+        }
+    }
+
+    /// The account switcher's list (GET /api/auth/accounts): accounts and the limit.
+    pub fn accounts_list(&self) -> Result<Value> {
+        self.get("/api/auth/accounts")
+    }
+
+    /// Makes another saved account the active one; the new session comes back as a cookie.
+    pub fn accounts_switch(&self, user_id: &str) -> Result<Value> {
+        self.post("/api/auth/accounts", json!({ "userId": user_id }))
+    }
+
+    pub fn accounts_remove(&self, user_id: &str) -> Result<Value> {
+        self.delete_json("/api/auth/accounts", json!({ "userId": user_id }))
+    }
+
+    pub fn logout_all(&self) -> Result<Value> {
+        self.post("/api/auth/logout", json!({ "scope": "all" }))
     }
 
     pub fn login(&self, username: &str, password: &str) -> Result<LoginOutcome> {
@@ -802,6 +867,9 @@ pub mod store {
         pub base: String,
         pub token: Option<String>,
         pub username: Option<String>,
+        /// The `hoffle_accounts` vault cookie.
+        #[serde(default)]
+        pub accounts: Option<String>,
     }
 
     fn path() -> Option<PathBuf> {

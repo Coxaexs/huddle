@@ -2592,6 +2592,15 @@ impl Shell {
                 t("accessibilitySettings.interfaceMotion"),
                 t("accessibilitySettings.interfaceMotionDesc"),
                 Self::toggle(a.motion).id("ac-motion-t").cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.change_access(|a| a.motion = !a.motion, cx))).into_any_element(),
+            ))
+            .child(row(
+                "ac-eco",
+                t("accessibilitySettings.ecoMode"),
+                t("accessibilitySettings.ecoModeDesc"),
+                Self::toggle(crate::theme::eco()).id("ac-eco-t").cursor_pointer().on_click(cx.listener(|_, _, _, cx| {
+                    crate::theme::set_eco(!crate::theme::eco());
+                    cx.notify();
+                })).into_any_element(),
             ));
         vec![preview.into_any_element(), readability.into_any_element()]
     }

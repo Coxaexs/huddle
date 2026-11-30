@@ -80,6 +80,7 @@ mod help;
 mod dock;
 mod second_screen;
 mod party_stash;
+mod accounts;
 mod tutorial;
 
 use std::collections::{HashMap, HashSet};
@@ -204,6 +205,8 @@ impl Lists {
 
 pub enum ShellEvent {
     SignedOut,
+    /// Another account took over (switched, added, or this one removed): start again as it.
+    Restart(Client),
 }
 
 pub struct Shell {
@@ -350,6 +353,9 @@ pub struct Shell {
     /// 2nd Screen: its state once opened, and whether the dialog shows.
     second_screen: Option<second_screen::SecondScreen>,
     second_screen_open: bool,
+    /// Accounts signed in on this computer, and the Add account dialog.
+    accounts: accounts::Accounts,
+    add_account: Option<accounts::AddAccount>,
     /// The party stash dialog, while open.
     party_stash: Option<party_stash::PartyStash>,
     /// The Help dialog.
@@ -764,6 +770,8 @@ impl Shell {
             second_screen: None,
             second_screen_open: false,
             party_stash: None,
+            accounts: Default::default(),
+            add_account: None,
             pdf: Default::default(),
             server_folders: Vec::new(),
             open_folders: folders::load_open(),
