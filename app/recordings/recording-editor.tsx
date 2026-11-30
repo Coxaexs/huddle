@@ -48,6 +48,8 @@ const SCENES: Array<{ id: EditScene; key: MessageKey; color: string }> = [
   { id: "intermission", key: "rec.edit.scene.intermission", color: "#6d6a73" },
 ];
 const sceneInfo = (id: EditScene) => SCENES.find((s) => s.id === id) || SCENES[0];
+/** Voice lanes are coloured by place, not by profile colour: a dark one vanished on the timeline. */
+const LANE_COLORS = ["#ffd67c", "#7fd18b", "#7fb6ff", "#ff9bb3", "#c4a1ff", "#ffb072", "#6fe3d6", "#e6e6a1"];
 
 interface RenderJob {
   name: string;
@@ -533,11 +535,11 @@ export function RecordingEditor({
                   ))}
                   {range && <div className="rec-range" style={{ left: x(range.start), width: x(range.end) - x(range.start) }} />}
                 </div>
-                {people.map((person) => (
+                {people.map((person, lane) => (
                   <div className="rec-lane rec-lane-voice" key={person.id}>
                     <span className="rec-lane-name">{names.get(person.id) || person.displayName}</span>
                     {spans.filter((span) => span.userId === person.id).map((span, index) => (
-                      <span key={index} className="rec-voice" style={{ left: x(span.start), width: Math.max(1, x(span.end) - x(span.start)), background: person.color || "#ffd67c" }} />
+                      <span key={index} className="rec-voice" style={{ left: x(span.start), width: Math.max(1, x(span.end) - x(span.start)), background: LANE_COLORS[lane % LANE_COLORS.length] }} />
                     ))}
                   </div>
                 ))}

@@ -120,7 +120,7 @@ async function diskFreeBytes() {
   }
 }
 
-async function runFfmpeg(input, outputPart) {
+async function runFfmpeg(input, outputPart, signal) {
   await new Promise((resolve, reject) => {
     const child = spawn(
       ffmpegExecutable,
@@ -151,7 +151,7 @@ async function runFfmpeg(input, outputPart) {
         "mp4",
         outputPart,
       ],
-      { stdio: ["ignore", "ignore", "pipe"] },
+      { stdio: ["ignore", "ignore", "pipe"], ...(signal ? { signal } : {}) },
     );
     let diagnostics = "";
     child.stderr.on("data", (chunk) => {
@@ -247,13 +247,14 @@ async function runThumbnail(input, outputPart) {
   });
 }
 
-async function runTranscription(input, outputPart) {
+async function runTranscription(input, outputPart, signal) {
   if (!transcriptionExecutable) return false;
   await new Promise((resolve, reject) => {
     // The configured executable receives exactly two arguments and is never
     // invoked through a shell: media input and WebVTT output.
     const child = spawn(transcriptionExecutable, [input, outputPart], {
       stdio: ["ignore", "ignore", "pipe"],
+      ...(signal ? { signal } : {}),
     });
     let diagnostics = "";
     child.stderr.on("data", (chunk) => {
@@ -673,10 +674,20 @@ async function describeOutput(directory, kind, filename, contentType) {
 const PRIORITY = { render: 3, thumbnail: 2, subtitles: 1, mp4: 0 };
 const workQueue = [];
 let working = false;
+let currentJob = null;
 const postQueued = new Set();
 
+/**
+ * `task(signal)`; background jobs (subtitles, H.264) pass the signal to their
+ * ffmpeg/whisper and are stopped when something more urgent arrives, then run
+ * again from the start: an hour-long encode must not hold a render back.
+ */
 function enqueueWork(label, task, priority = PRIORITY.render) {
   workQueue.push({ label, task, priority, at: Date.now() });
+  if (currentJob && currentJob.priority < PRIORITY.thumbnail && priority > currentJob.priority) {
+    console.log(`[recorder] pausing ${currentJob.label} for ${label}`);
+    currentJob.controller.abort();
+  }
   void drainWork();
 }
 
@@ -687,10 +698,18 @@ async function drainWork() {
     while (workQueue.length) {
       workQueue.sort((a, b) => b.priority - a.priority || a.at - b.at);
       const job = workQueue.shift();
+      job.controller = new AbortController();
+      currentJob = job;
       try {
-        await job.task();
+        await job.task(job.controller.signal);
       } catch (error) {
-        console.error(`[recorder] ${job.label}:`, error instanceof Error ? error.message : error);
+        if (job.controller.signal.aborted) {
+          workQueue.push({ label: job.label, task: job.task, priority: job.priority, at: job.at });
+        } else {
+          console.error(`[recorder] ${job.label}:`, error instanceof Error ? error.message : error);
+        }
+      } finally {
+        currentJob = null;
       }
     }
   } finally {
@@ -702,7 +721,18 @@ function enqueuePostProcess(id) {
   if (postQueued.has(id)) return;
   postQueued.add(id);
   const step = (name, priority, last = false) =>
-    enqueueWork(`${id} ${name}`, () => postProcess(id, name).finally(() => { if (last) postQueued.delete(id); }), priority);
+    enqueueWork(
+      `${id} ${name}`,
+      (signal) =>
+        postProcess(id, name, signal).then(
+          () => { if (last) postQueued.delete(id); },
+          (error) => {
+            if (last && !signal.aborted) postQueued.delete(id);
+            throw error;
+          },
+        ),
+      priority,
+    );
   step("thumbnail", PRIORITY.thumbnail);
   step("subtitles", PRIORITY.subtitles);
   step("mp4", PRIORITY.mp4, true);
@@ -760,7 +790,7 @@ const renderer = createRenderer({
   preset: process.env.RENDER_PRESET || "veryfast",
 });
 
-async function postProcess(id, only) {
+async function postProcess(id, only, signal) {
   const directory = path.join(storageRoot, id);
   const webm = path.join(directory, "session.webm");
   if (!(await fileSize(webm))) return;
@@ -779,13 +809,14 @@ async function postProcess(id, only) {
   if (only === "subtitles" && transcriptionExecutable && !(await fileSize(subtitle))) {
     try {
       const part = path.join(directory, "subtitles.vtt.part");
-      if (await runTranscription(webm, part)) {
+      if (await runTranscription(webm, part, signal)) {
         await rename(part, subtitle);
         await report("subtitles", subtitle, "text/vtt");
         const transcript = path.join(directory, "transcript.txt");
         if (await fileSize(transcript)) await report("transcript", transcript, "text/plain; charset=utf-8");
       }
     } catch (error) {
+      if (signal?.aborted) throw error;
       await callback({
         sessionId: id,
         diagnostic: {
@@ -800,7 +831,7 @@ async function postProcess(id, only) {
   const mp4 = path.join(directory, "session.mp4");
   if (only === "mp4" && !(await fileSize(mp4))) {
     const part = path.join(directory, "session.mp4.part");
-    await runFfmpeg(webm, part);
+    await runFfmpeg(webm, part, signal);
     await rename(part, mp4);
     await report("youtube", mp4, "video/mp4");
   }

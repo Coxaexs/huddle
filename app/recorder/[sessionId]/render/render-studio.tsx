@@ -336,7 +336,10 @@ export function RenderStudio() {
 
     const tablePeople = people.map((person) => {
       const card = state.presentations.find((entry) => entry.userId === person.id);
-      return card?.characterName ? ({ ...person, displayName: card.characterName } as VoiceParticipant) : person;
+      // The table shows the character: their name and, as the seat's picture, their portrait.
+      return card?.characterName
+        ? ({ ...person, displayName: card.characterName, avatarUrl: card.portraitUrl || card.artworkUrl || person.avatarUrl } as VoiceParticipant)
+        : person;
     });
     flushSync(() =>
       setShown({ t, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
