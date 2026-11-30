@@ -201,45 +201,73 @@ export function useLayeredSound({
     if (g.music) g.music.gain.gain.value = dbToGain(edit.music?.gainDb ?? 0);
   });
 
-  const place = (t: number) => {
+  // One track is the clock (the earliest one that has begun): the picture
+  // follows the sound, never the other way round. The others are put back in
+  // step only when they drift, and checked once a second: seeking an audio
+  // element every frame (it starts a little late, so it always looked off)
+  // made the preview stutter and lag.
+  const lastSync = useRef(0);
+  const master = (t: number) => {
+    const g = graph.current;
+    if (!g) return null;
+    if (g.single) return { audio: g.single, start: 0 };
+    let best: { audio: HTMLAudioElement; start: number } | null = null;
+    for (const player of g.players) {
+      if (player.track.start <= t && (!best || player.track.start < best.start)) best = { audio: player.audio, start: player.track.start };
+    }
+    return best;
+  };
+  const place = (t: number, force: boolean) => {
     const g = ensure();
     for (const player of g.players) {
       const at = (t - player.track.start) / 1000;
       if (at < 0) {
-        player.audio.pause();
+        if (!player.audio.paused) player.audio.pause();
         continue;
       }
-      if (Math.abs(player.audio.currentTime - at) > 0.25) player.audio.currentTime = at;
+      if (force || Math.abs(player.audio.currentTime - at) > 0.35) player.audio.currentTime = at;
       if (clock.current.playing && player.audio.paused) void player.audio.play().catch(() => undefined);
     }
-    if (g.single && Math.abs(g.single.currentTime - t / 1000) > 0.25) g.single.currentTime = t / 1000;
+    if (g.single && (force || Math.abs(g.single.currentTime - t / 1000) > 0.35)) g.single.currentTime = t / 1000;
   };
 
   return {
-    now: () => (clock.current.playing ? clock.current.at + (performance.now() - clock.current.t0) : clock.current.at),
+    now: () => {
+      if (!clock.current.playing) return clock.current.at;
+      const guess = clock.current.at + (performance.now() - clock.current.t0);
+      const lead = master(guess);
+      return lead && !lead.audio.paused ? lead.start + lead.audio.currentTime * 1000 : guess;
+    },
     seek: (t: number) => {
       clock.current = { ...clock.current, at: t, t0: performance.now() };
-      place(t);
+      place(t, true);
     },
     play: async (t: number) => {
       const g = ensure();
       await g.context.resume();
       clock.current = { playing: true, at: t, t0: performance.now() };
-      place(t);
+      place(t, true);
       if (g.single) await g.single.play().catch(() => undefined);
       if (g.music) await g.music.audio.play().catch(() => undefined);
     },
     pause: () => {
       const g = graph.current;
-      clock.current = { playing: false, at: clock.current.at + (clock.current.playing ? performance.now() - clock.current.t0 : 0), t0: 0 };
+      const lead = master(clock.current.at);
+      const at = lead && !lead.audio.paused ? lead.start + lead.audio.currentTime * 1000 : clock.current.at + (clock.current.playing ? performance.now() - clock.current.t0 : 0);
+      clock.current = { playing: false, at, t0: 0 };
       if (!g) return;
       for (const player of g.players) player.audio.pause();
       g.single?.pause();
       g.music?.audio.pause();
     },
-    /** Keeps late tracks in step while playing (call each animation frame). */
+    /** While playing: start tracks that begin later, and pull drifting ones back (once a second). */
     tick: (t: number) => {
-      if (clock.current.playing) place(t);
+      if (!clock.current.playing) return;
+      const now = performance.now();
+      if (now - lastSync.current < 1_000) return;
+      lastSync.current = now;
+      clock.current = { playing: true, at: t, t0: now };
+      place(t, false);
     },
     dispose: () => {
       const g = graph.current;

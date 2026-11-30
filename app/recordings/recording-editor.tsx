@@ -211,6 +211,7 @@ export function RecordingEditor({
     if (!playing) return;
     let frame = 0;
     let lastPost = 0;
+    let lastPaint = 0;
     const tick = (now: number) => {
       const at = soundRef.current.now();
       if (at >= duration) {
@@ -218,7 +219,11 @@ export function RecordingEditor({
         setPlaying(false);
         return;
       }
-      setT(at);
+      // The editor redraws ~15 times a second: every frame was a lot of React for a playhead.
+      if (now - lastPaint > 66) {
+        lastPaint = now;
+        setT(at);
+      }
       soundRef.current.tick(at);
       // ~12 pictures a second is plenty for a preview and keeps the 3D table smooth enough.
       if (now - lastPost > 80) {
