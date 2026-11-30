@@ -338,7 +338,8 @@ export function ProductionStudio() {
     record({ k: "camera", userId: person.id, clip, on: true });
     track.addEventListener("ended", () => void stopCamera(connectionId), { once: true });
   };
-  const stopCamera = async (connectionId: string) => {
+  /** Stops one camera clip; with `drain` off its last uploads are left in drainingRef for the stop to wait on later. */
+  const stopCamera = async (connectionId: string, drain = true) => {
     const entry = cameraRecordersRef.current.get(connectionId);
     if (!entry) return;
     cameraRecordersRef.current.delete(connectionId);
@@ -354,7 +355,8 @@ export function ProductionStudio() {
         entry.recorder.stop();
       });
     }
-    await Promise.allSettled([...entry.uploads]);
+    if (drain) await Promise.allSettled([...entry.uploads]);
+    else for (const upload of entry.uploads) drainingRef.current.add(upload);
   };
   useEffect(() => {
     const state = recorderRef.current?.state;
@@ -368,6 +370,7 @@ export function ProductionStudio() {
     for (const key of [...cameraRecordersRef.current.keys()]) if (!live.has(key)) void stopCamera(key);
   });
   const participantsRef = useRef(participants);
+  const drainingRef = useRef(new Set<Promise<unknown>>());
   const bots = useMemo(
     () => (config ? (hub.voice[config.state.channelId] || []).filter((person) => person.bot && !person.recorder) : []),
     [config, hub.voice],
@@ -709,28 +712,33 @@ export function ProductionStudio() {
         }
         return;
       }
+      if (action === "drain") {
+        // Everything already stopped; wait for the last pieces to reach the service.
+        await Promise.allSettled([...pendingUploads.current, ...stemUploadsRef.current, ...drainingRef.current]);
+        return;
+      }
       if (action === "stop" && recorder && recorder.state !== "inactive") {
+        // Stop means stop: the live cut, every camera and every voice track stop
+        // together, right now. Their last pieces upload afterwards ("drain").
         camerasStopping.current = true;
-        for (const key of [...cameraRecordersRef.current.keys()]) await stopCamera(key);
         record({ k: "end" });
         timelineRef.current.live = false;
-        await flushTimeline();
-        await new Promise<void>((resolve) => {
-          recorder.addEventListener("stop", () => resolve(), { once: true });
-          recorder.stop();
-        });
-        await Promise.allSettled([...pendingUploads.current]);
-        for (const stem of stemRecordersRef.current.values()) {
-          if (stem.state === "inactive") continue;
-          await new Promise<void>((resolve) => {
-            stem.addEventListener("stop", () => resolve(), { once: true });
-            stem.stop();
-          });
-        }
-        await Promise.allSettled([...stemUploadsRef.current]);
+        const halt = (media: MediaRecorder) =>
+          media.state === "inactive"
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                media.addEventListener("stop", () => resolve(), { once: true });
+                media.stop();
+              });
+        await Promise.all([
+          halt(recorder),
+          ...[...stemRecordersRef.current.values()].map(halt),
+          ...[...cameraRecordersRef.current.keys()].map((key) => stopCamera(key, false)),
+        ]);
         stemRecordersRef.current.clear();
         recorderRef.current = null;
         setCaptureStatus("inactive");
+        await flushTimeline();
       }
     };
     window.huddleRecorderReady = true;

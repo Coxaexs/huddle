@@ -571,6 +571,11 @@ class CaptureSession {
     clearInterval(this.heartbeat);
     try {
       await this.control("stop", state);
+      // Recording has already stopped; give the page time to hand over the last pieces.
+      await Promise.race([
+        this.control("drain", state).catch((error) => console.warn(`[${this.id}] drain`, error)),
+        new Promise((resolve) => setTimeout(resolve, 10 * 60_000)),
+      ]);
       await this.browser?.close();
       this.browser = null;
       const names = (await readdir(this.chunkDirectory))
