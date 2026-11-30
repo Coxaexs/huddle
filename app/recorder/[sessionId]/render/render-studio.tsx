@@ -223,6 +223,17 @@ async function seekVideo(video: HTMLVideoElement, at: number): Promise<void> {
   });
 }
 
+/**
+ * The editor's preview while it plays: the clip plays on its own and is only
+ * pulled back when it drifts. Seeking it on every tick (15 times a second)
+ * never lets a frame show, so the camera looked black.
+ */
+function followVideo(video: HTMLVideoElement, at: number): void {
+  const target = Math.max(0, Math.min(at, (video.duration || at + 1) - 0.05));
+  if (video.readyState < 1 || Math.abs(video.currentTime - target) > 0.4) video.currentTime = target;
+  if (video.paused) void video.play().catch(() => undefined);
+}
+
 /** Cameras: one, big, or every camera that is on, in a grid, named by character. */
 function CameraShot({ sessionId, cameras }: { sessionId: string; cameras: CameraView[] }) {
   const columns = cameras.length <= 1 ? 1 : cameras.length <= 4 ? 2 : 3;
@@ -394,6 +405,8 @@ export function RenderStudio() {
     const e = engine.current;
     const canvas = canvasRef.current;
     if (!e || !canvas) return null;
+    // The editor plays by sending small steps forward; anything else is a jump.
+    const playing = new URLSearchParams(window.location.search).get("mode") === "preview" && t > e.lastT && t - e.lastT < 500;
     e.lastT = t;
     const state = e.replay.advance(t);
     const segment = segmentAt(e.edit, t);
@@ -533,11 +546,23 @@ export function RenderStudio() {
       setShown({ t, rollInfo, cameras, overlays, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
     );
 
+    // Rendering waits for each camera frame; the playing preview lets clips run.
+    const syncVideos = (selector: string) => {
+      const videos = [...document.querySelectorAll<HTMLVideoElement>(selector)];
+      if (playing) {
+        for (const video of videos) followVideo(video, Number(video.dataset.at) || 0);
+        return Promise.resolve();
+      }
+      return Promise.all(
+        videos.map((video) => {
+          video.pause();
+          return seekVideo(video, Number(video.dataset.at) || 0);
+        }),
+      );
+    };
     if (scene === "camera") {
       e.tableSince = null;
-      await Promise.all(
-        [...document.querySelectorAll<HTMLVideoElement>(".render-cameras video")].map((video) => seekVideo(video, Number(video.dataset.at) || 0)),
-      );
+      await syncVideos(".render-cameras video");
     } else if (scene !== "table") {
       e.tableSince = null;
       const context = canvas.getContext("2d")!;
@@ -547,11 +572,7 @@ export function RenderStudio() {
       // The 3D room builds itself (and loads its textures) on its first frames.
       await new Promise((resolve) => setTimeout(resolve, 2_500));
     }
-    if (overlays.length) {
-      await Promise.all(
-        [...document.querySelectorAll<HTMLVideoElement>(".render-overlays video")].map((video) => seekVideo(video, Number(video.dataset.at) || 0)),
-      );
-    }
+    if (overlays.length) await syncVideos(".render-overlays video");
     // Let the dice and the room move to t (render.js's virtual clock), then settle.
     await window.__virtualTime?.step(t);
     await nextTask();
