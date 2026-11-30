@@ -384,7 +384,7 @@ impl Shell {
                 }
             }
             Panel::Saved => {
-                body = body.child(head(t("chat.saved.title").into(), "saved-close"));
+                body = body.child(head(String::from("Saved messages").into(), "saved-close"));
                 match &self.panels.saved {
                     None => body = body.child(empty(&t("chat.saved.loading"))),
                     Some(list) if list.is_empty() => {
@@ -441,7 +441,7 @@ impl Shell {
                 }
             }
             Panel::Mentions => {
-                body = body.child(head(t("chat.mentions.title").into(), "mentions-close"));
+                body = body.child(head(String::from("Mentions").into(), "mentions-close"));
                 let unread = self.panels.mentions.as_ref().map(|l| l.iter().filter(|e| !e.read).count()).unwrap_or(0);
                 let tab = |id: &'static str, label: String, active: bool, unread_tab: bool| {
                     div()

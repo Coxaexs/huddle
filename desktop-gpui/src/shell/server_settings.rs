@@ -1111,7 +1111,7 @@ impl Shell {
                     )
                     .children(j.creator_username.clone().or(j.creator_name.clone()).map(|by| div().text_size(px(11.)).text_color(grey).child(format!("by @{by}"))))
                     .into_any_element(),
-                (None, true) => div().flex().items_center().gap(px(4.)).text_size(px(11.)).italic().text_color(rgb(0x80848e)).child(ui::icon("crown", 12., rgb(0x80848e))).child(t("serverMembers.owner")).into_any_element(),
+                (None, true) => div().flex().items_center().gap(px(4.)).text_size(px(11.)).italic().text_color(rgb(0x80848e)).child(ui::icon("crown", 12., rgb(0x80848e))).child(String::from("Server Owner")).into_any_element(),
                 (None, false) => div().text_size(px(11.)).italic().text_color(rgb(0x80848e)).child("Direct / Default").into_any_element(),
             };
             let mut role_col = div().w(px(140.)).flex_none().flex().flex_wrap().items_center().gap(px(4.));
@@ -1463,7 +1463,7 @@ impl Shell {
                     .gap(px(16.))
                     .child(div().flex_1().relative().h(px(43.)).pl(px(36.)).pr(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(div().absolute().left(px(12.)).top(px(14.)).opacity(0.6).child(ui::icon("search", 14., ink))).child(div().flex_1().child(s.role_search.clone())))
                     .when(can.roles, |d| {
-                        d.child(div().id("ss-create-role").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("serverRoles.createRole")).on_click(cx.listener(|this, _, window, cx| {
+                        d.child(div().id("ss-create-role").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(String::from("Create Role")).on_click(cx.listener(|this, _, window, cx| {
                             this.open_prompt(super::channel_tools::PromptKind::CreateRole, "Create Role".into(), "Enter a name for the new role:".into(), String::new(), "e.g. Moderator", "Create Role", None, window, cx);
                         })))
                     }),
@@ -1846,7 +1846,7 @@ impl Shell {
                                     .gap(px(8.))
                                     .child(Self::ss_button(SharedString::from(format!("inv-link-{code}")), "Copy Link", "plain").on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("https://hoffle.online/i/{}", c1.to_uppercase())));
-                                        this.server_notice(t("settings.invites.linkCopied").into(), cx);
+                                        this.server_notice(String::from("Invite link copied to clipboard.").into(), cx);
                                     })))
                                     .child(Self::ss_button(SharedString::from(format!("inv-code-{code}")), "Copy Code", "secondary").on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(c2.clone()));
@@ -1888,7 +1888,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .child(div().relative().h(px(43.)).pl(px(36.)).pr(px(14.)).rounded(px(6.)).bg(Theme::panel()).border_1().border_color(Theme::line()).flex().items_center().child(div().absolute().left(px(12.)).top(px(14.)).opacity(0.6).child(ui::icon("search", 14., ink))).child(div().flex_1().child(s.ban_search.clone())))
-                    .child(div().flex().child(div().id("ss-bans-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("bans", cx))))),
+                    .child(div().flex().child(div().id("ss-bans-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(String::from("Refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("bans", cx))))),
             );
         match &s.bans {
             None => page = page.child(div().text_size(px(13.5)).text_color(muted).child(t("serverSettings.bans.loading"))),
@@ -2009,7 +2009,7 @@ impl Shell {
                     .flex_col()
                     .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverAudit.title")))
                     .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(tv("serverSettings.audit.subtitle", &[("server", &(server.name).to_string())])))
-                    .child(div().flex().child(div().id("ss-audit-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("audit", cx))))),
+                    .child(div().flex().child(div().id("ss-audit-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(String::from("Refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("audit", cx))))),
             )
             .child(chips);
         match &s.audit {
@@ -3145,7 +3145,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(px(12.))
-                        .child(secondary("am-refresh".into()).child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("automod", cx))))
+                        .child(secondary("am-refresh".into()).child(String::from("Refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("automod", cx))))
                         .when(manage && s.automod_draft.is_none(), |d| d.child(primary("am-create".into()).child(ui::icon("plus", 16., on_accent)).child(div().ml(px(6.)).child(t("automod.createRule"))).on_click(cx.listener(|this, _, _, cx| this.start_automod_draft(None, cx))))),
                 ),
         );
@@ -3549,7 +3549,7 @@ impl Shell {
                     .items_center()
                     .justify_between()
                     .child(div().child(h3("flag", rgb(0x818cf8).into(), "Member Message Reports".into(), ink)).child(div().opacity(0.75).text_size(px(12.)).line_height(px(16.)).text_color(ink).child("Messages flagged by members via \u{201c}Report message\u{201d} in the message menu.")))
-                    .child(div().id("ss-reports-refresh").h(px(36.)).px(px(18.)).rounded(px(8.)).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("reports", cx)))),
+                    .child(div().id("ss-reports-refresh").h(px(36.)).px(px(18.)).rounded(px(8.)).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(String::from("Refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("reports", cx)))),
             );
         match &s.reports {
             None => reports = reports.child(div().opacity(0.7).text_size(px(12.)).text_color(ink).child("Loading reports…")),
@@ -3597,7 +3597,7 @@ impl Shell {
                                         .flex()
                                         .gap(px(8.))
                                         .child(div().id(SharedString::from(format!("rep-del-{id}"))).h(px(26.)).px(px(10.)).rounded(px(8.)).flex().items_center().gap(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(ui::icon("circle-check-big", 13., ink)).child("Delete Message & Resolve").on_click(cx.listener(move |this, _, _, cx| resolve(this, id1.clone(), "resolved", true, cx))))
-                                        .child(div().id(SharedString::from(format!("rep-dis-{id}"))).h(px(26.)).px(px(10.)).rounded(px(8.)).flex().items_center().gap(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(ui::icon("circle-x", 13., ink)).child(t("buddy.dismiss")).on_click(cx.listener(move |this, _, _, cx| resolve(this, id2.clone(), "dismissed", false, cx)))),
+                                        .child(div().id(SharedString::from(format!("rep-dis-{id}"))).h(px(26.)).px(px(10.)).rounded(px(8.)).flex().items_center().gap(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(ui::icon("circle-x", 13., ink)).child(String::from("Dismiss")).on_click(cx.listener(move |this, _, _, cx| resolve(this, id2.clone(), "dismissed", false, cx)))),
                                 )
                             }),
                     );

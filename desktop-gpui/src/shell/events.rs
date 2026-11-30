@@ -510,7 +510,7 @@ impl Shell {
         let mut head_actions = div().flex().items_center().gap(px(8.));
         if p.draft.is_none() {
             head_actions = head_actions
-                .child(ev_button("ev-subscribe", if p.subscribing { "chosen" } else { "secondary" }).child(ui::icon("calendar-plus", 14., ink)).child(t("events.subscribe")).on_click(cx.listener(|this, _, _, cx| this.toggle_subscribe(cx))))
+                .child(ev_button("ev-subscribe", if p.subscribing { "chosen" } else { "secondary" }).child(ui::icon("calendar-plus", 14., ink)).child(String::from("Subscribe")).on_click(cx.listener(|this, _, _, cx| this.toggle_subscribe(cx))))
                 .child(ev_button("ev-new", "primary").child(ui::icon("plus", 14., rgb(0x15121f))).child(t("events.newEvent")).on_click(cx.listener(|this, _, window, cx| this.start_draft(None, window, cx))));
         }
         head_actions = head_actions.child(icon_btn("ev-close", "x", 16., false).on_click(cx.listener(|this, _, _, cx| this.close_events(cx))));
@@ -849,7 +849,7 @@ impl Shell {
                     );
                 }
                 if open && let Some((room_id, _)) = room {
-                    actions = actions.child(div().flex_1()).child(ev_button(SharedString::from(format!("ev-join-{id}")), "primary").child(ui::icon("volume-2", 13., rgb(0x15121f))).child(t("lp.joinVoice")).on_click(cx.listener(move |this, _, window, cx| {
+                    actions = actions.child(div().flex_1()).child(ev_button(SharedString::from(format!("ev-join-{id}")), "primary").child(ui::icon("volume-2", 13., rgb(0x15121f))).child(String::from("Join voice")).on_click(cx.listener(move |this, _, window, cx| {
                         this.events_panel = None;
                         this.open_stage(room_id.clone(), window, cx);
                     })));

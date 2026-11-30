@@ -518,7 +518,7 @@ impl Shell {
                     .line_height(px(18.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(gpui::white())
-                    .child(div().px(px(6.)).py(px(2.)).rounded(px(4.)).bg(red).text_size(px(10.)).line_height(px(10.)).font_weight(FontWeight::BLACK).child(t("chat.renderer.live")))
+                    .child(div().px(px(6.)).py(px(2.)).rounded(px(4.)).bg(red).text_size(px(10.)).line_height(px(10.)).font_weight(FontWeight::BLACK).child(String::from("LIVE")))
                     .child(div().max_w(px(200.)).truncate().child(tv("voiceStage.screenShare", &[("name", &(name).to_string())])))
                     .child(small_button("focus-viewers", "users"))
                     .child(small_button("focus-full", "maximize-2")),
@@ -568,7 +568,7 @@ impl Shell {
                     .overflow_hidden()
                     .cursor_pointer()
                     .child(div().size_full().bg(gpui::black()).children(picture.map(|p| gpui::img(gpui::ImageSource::Render(p)).size_full().object_fit(gpui::ObjectFit::Cover))))
-                    .child(div().absolute().top(px(6.)).right(px(6.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(red).text_size(px(9.)).line_height(px(13.5)).font_weight(FontWeight::BLACK).text_color(gpui::white()).child(t("chat.renderer.live")))
+                    .child(div().absolute().top(px(6.)).right(px(6.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(red).text_size(px(9.)).line_height(px(13.5)).font_weight(FontWeight::BLACK).text_color(gpui::white()).child(String::from("LIVE")))
                     .child(
                         div()
                             .absolute()
@@ -841,7 +841,7 @@ impl Shell {
                             .font_weight(gpui::FontWeight::BOLD)
                             .underline()
                             .cursor_pointer()
-                            .child(t("settings.studio.finish"))
+                            .child(String::from("Finish"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.hub.send(serde_json::json!({ "t": "voice-state", "important": false }));
                                 cx.notify();

@@ -104,7 +104,7 @@ impl Shell {
                         cx.notify();
                     }
                 })))
-                .child(button("unread-dismiss").opacity(0.85).child(t("railMenu.markServerRead")).on_click(cx.listener(|this, _, _, cx| {
+                .child(button("unread-dismiss").opacity(0.85).child(String::from("Mark as read")).on_click(cx.listener(|this, _, _, cx| {
                     this.unread_bar = None;
                     cx.notify();
                 })))

@@ -167,7 +167,7 @@ impl Shell {
         let name = field(&me.username, me.display_name.clone(), cx);
         let pronouns = field("Add your pronouns", me.pronouns.clone(), cx);
         let tagline = field("Pixel artist, coffee addict…", me.tagline.clone(), cx);
-        let status = field(&t("status.custom.message"), custom_status_text(&me.custom_status), cx);
+        let status = field("What's on your mind?", custom_status_text(&me.custom_status), cx);
         let letters = cx.new(|cx| {
             let mut i = TextInput::new("", cx).look(look(14.5)).centered();
             i.set_text(me.avatar.clone(), cx);
@@ -517,7 +517,7 @@ impl Shell {
                         .on_click(cx.listener(not_here("Browsing looks"))),
                 ),
             )
-            .child(group(t("settings.studio.title.name")).child(
+            .child(group(String::from("Display Name Style")).child(
                 tile("pe-style")
                     .h(px(84.))
                     .px(px(18.))
@@ -607,14 +607,14 @@ impl Shell {
                     ),
             ))
             .when(e.panel.is_some(), |d| d.child(self.render_profile_panel(e, cx)))
-            .child(group(t("settings.studio.title.card")).child(
+            .child(group(String::from("Card Theme")).child(
                 tile("pe-card")
                     .h(px(84.))
                     .px(px(16.))
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .child(div().text_size(px(13.5)).font_weight(FontWeight::BOLD).text_color(ink).child(t("settings.studio.noTheme")))
+                    .child(div().text_size(px(13.5)).font_weight(FontWeight::BOLD).text_color(ink).child(String::from("No theme")))
                     .child(div().text_size(px(12.)).text_color(muted).child("Two colours across your whole card"))
                     .child(hover_label("pe-card", "palette", "Add", true))
                     .on_click(cx.listener(not_here("Card themes"))),

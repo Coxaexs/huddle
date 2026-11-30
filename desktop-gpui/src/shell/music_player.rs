@@ -1046,13 +1046,13 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .gap(px(6.))
-                                .child(button("mini-expand", "maximize-2").tooltip(ui::tooltip(t("music.lyrics.expandTitle").to_string())).on_click(cx.listener(|this, _, _, cx| this.open_music_player(None, cx))))
+                                .child(button("mini-expand", "maximize-2").tooltip(ui::tooltip(String::from("Full-screen player").to_string())).on_click(cx.listener(|this, _, _, cx| this.open_music_player(None, cx))))
                                 .child(button("mini-toggle", if state.paused { "play" } else { "pause" }).tooltip(ui::tooltip(if state.paused { "Play" } else { "Pause" }.to_string())).on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(room) = this.call.as_ref().map(|c| c.channel_id.clone()) {
                                         this.hub.send(json!({ "t": "player", "channelId": room, "action": { "name": "toggle" } }));
                                     }
                                 })))
-                                .child(button("mini-skip", "skip-forward").tooltip(ui::tooltip(t("lp.skipTrack").to_string())).on_click(cx.listener(|this, _, _, cx| {
+                                .child(button("mini-skip", "skip-forward").tooltip(ui::tooltip(String::from("Skip track").to_string())).on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(room) = this.call.as_ref().map(|c| c.channel_id.clone()) {
                                         this.hub.send(json!({ "t": "player", "channelId": room, "action": { "name": "skip" } }));
                                     }
@@ -1230,7 +1230,7 @@ impl Shell {
                         .text_color(ink)
                         .cursor_pointer()
                         .child(ui::icon("circle-plus", 14., ink))
-                        .child(t("music.player.addToPlaylist"))
+                        .child(String::from("Add to playlist"))
                         .on_click({
                             let song = track.as_ref().map(|t| (t.title.clone(), song_query(t)));
                             cx.listener(move |this, _, window, cx| this.open_sheet(song.clone(), window, cx))
@@ -1601,7 +1601,7 @@ impl Shell {
                             .justify_center()
                             .cursor_pointer()
                             .hover(move |s| s.bg(ink.opacity(0.1)))
-                            .tooltip(ui::tooltip(t("music.player.addToPlaylist").to_string()))
+                            .tooltip(ui::tooltip(String::from("Add to playlist").to_string()))
                             .child(ui::icon("circle-plus", 16., ink))
                             .on_click({
                                 let song = (r.title.clone(), r.url.clone());
@@ -1822,7 +1822,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("music.player.playlists")))
+                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(String::from("Playlists")))
                     .child(
                         div()
                             .id("mp-pl-new-small")
@@ -1838,7 +1838,7 @@ impl Shell {
                             .text_color(on_accent)
                             .cursor_pointer()
                             .child(ui::icon("plus", 14., on_accent))
-                            .child(t("music.player.newPlaylist"))
+                            .child(String::from("New playlist"))
                             .on_click(cx.listener(|this, _, window, cx| this.open_sheet(None, window, cx))),
                     ),
             )
@@ -2155,7 +2155,7 @@ impl Shell {
                 }
                 c = c.child(list);
             }
-            c = c.child(div().flex().child(div().id("mp-dj-booth2").h(px(29.)).px(px(12.)).rounded_full().border_1().border_color(line).flex().items_center().gap(px(6.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().child(ui::icon("external-link", 14., ink)).child(t("music.djFullBooth")).on_click(cx.listener(|this, _, _, cx| this.open_booth(cx)))));
+            c = c.child(div().flex().child(div().id("mp-dj-booth2").h(px(29.)).px(px(12.)).rounded_full().border_1().border_color(line).flex().items_center().gap(px(6.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().child(ui::icon("external-link", 14., ink)).child(String::from("Full DJ booth")).on_click(cx.listener(|this, _, _, cx| this.open_booth(cx)))));
             wrap = wrap.child(c);
         }
 
@@ -2186,7 +2186,7 @@ impl Shell {
             .child(switch("mp-autoplay", "Smart Autoplay", "Keeps playing related songs when the queue runs out", autoplay, ok).when(ok, |d| d.on_click(cx.listener(move |this, _, _, cx| this.change_room_setting(format!("/autoplay {}", if autoplay { "off" } else { "on" }), cx)))));
         if let Some(stations) = settings.as_ref().and_then(|s| s["radio_stations"].as_array()).filter(|a| !a.is_empty()) {
             let current = settings.as_ref().and_then(|s| s["radio"].as_str()).map(str::to_string);
-            let mut radios = div().flex().flex_wrap().items_center().gap(px(6.)).child(label(t("music.card.moodRadioAria"), true));
+            let mut radios = div().flex().flex_wrap().items_center().gap(px(6.)).child(label(String::from("Mood radio"), true));
             for st in stations {
                 let id = st["id"].as_str().unwrap_or_default().to_string();
                 let on = current.as_deref() == Some(id.as_str());
@@ -2295,7 +2295,7 @@ impl Shell {
                     .flex()
                     .items_baseline()
                     .justify_between()
-                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("music.player.upNext")))
+                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(String::from("Up next")))
                     .child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(format!("{} {}{}", queue.len(), if queue.len() == 1 { "song" } else { "songs" }, if total > 0. { format!(" · {}", clock(Some(total))) } else { String::new() }))),
             )
             .child(list)

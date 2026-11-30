@@ -2456,7 +2456,7 @@ impl Shell {
                                                 .text_size(px(12.))
                                                 .font_weight(FontWeight::EXTRA_BOLD)
                                                 .text_color(rgb(0x15121f))
-                                                .child(t("settings.profilePreview.exampleBtn")),
+                                                .child(String::from("Example Button")),
                                         ),
                                 ),
                         ),
@@ -3643,7 +3643,7 @@ impl Shell {
                     .font_weight(FontWeight::BOLD)
                     .text_color(Theme::ink())
                     .cursor_pointer()
-                    .child(t("settings.voice.moreOptions"))
+                    .child(String::from("More voice options"))
                     .child(ui::icon(if open { "chevron-up" } else { "chevron-down" }, 16., muted))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(s) = this.settings.as_mut() {
