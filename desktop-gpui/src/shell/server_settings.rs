@@ -227,7 +227,7 @@ static FEATURE_MODULES: std::sync::LazyLock<Vec<(String, String, String)>> = std
 
 /// Chrome's own small checkbox (13px, the dark scheme's light-blue tick) and the bigger lavender
 /// `.appearance-switch` one (19px).
-fn checkbox(on: bool, big: bool) -> gpui::Div {
+pub(super) fn checkbox(on: bool, big: bool) -> gpui::Div {
     let size = if big { 19. } else { 13. };
     let fill: Hsla = if big { Theme::lavender().into() } else { rgb(0x99c8ff).into() };
     div()

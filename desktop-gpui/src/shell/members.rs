@@ -431,6 +431,10 @@ impl gpui::Render for Shell {
                 window.focus(&gpui::Focusable::focus_handle(&self.header_search, cx));
                 self.header_search_changed(window, cx);
             }
+            // HOFFLE_DEV_S2=1: the 2nd Screen dialog.
+            if std::env::var_os("HOFFLE_DEV_S2").is_some() {
+                self.open_second_screen(cx);
+            }
             if std::env::var_os("HOFFLE_DEV_SERVER_MENU").is_some() {
                 self.server_menu = true;
             }
@@ -973,6 +977,8 @@ impl gpui::Render for Shell {
         // The composer grows to 40% of the window (`max-height: 40vh`), less its padding.
         let cap = f32::from(window.bounds().size.height) * 0.4 - 18.;
         self.composer.update(cx, |c, _| c.set_max_height(cap));
+        // 2nd Screen's auto-follow: the other screen keeps up with the channel and call here.
+        self.second_screen_follow(cx);
         // The header box's placeholder names the server (or the DM) it searches.
         let search_in = tv("chatExtra.searchIn", &[("name", &if self.home { self.channel_id.as_ref().and_then(|c| self.dm(c)).map(|d| d.group.as_ref().map(|g| g.name.clone()).unwrap_or_else(|| d.user.display_name.clone())).unwrap_or_default() } else { self.server().map(|s| s.name.clone()).unwrap_or_default() })]);
         if self.header_search.read(cx).placeholder() != search_in {
@@ -1047,6 +1053,7 @@ impl gpui::Render for Shell {
             .children(self.render_music_player(window, cx))
             .children(self.render_tabletop_dock(cx))
             .children(self.render_help(window, cx))
+            .children(self.render_second_screen(window, cx))
             .children(self.render_shortcuts(cx))
             .children(self.render_switcher(cx))
             .children(self.render_tutorial(window, cx))
@@ -1156,6 +1163,12 @@ impl gpui::Render for Shell {
                 // `?` outside a text box toggles the shortcuts too (use-shell-voice.ts).
                 if k.key_char.as_deref() == Some("?") && !k.modifiers.control && !k.modifiers.platform && window.focused(cx).is_none() {
                     this.toggle_shortcuts(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if k.key == "escape" && this.second_screen_open {
+                    this.second_screen_open = false;
+                    cx.notify();
                     cx.stop_propagation();
                     return;
                 }

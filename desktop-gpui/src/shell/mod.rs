@@ -78,6 +78,7 @@ mod simple_settings;
 mod switcher;
 mod help;
 mod dock;
+mod second_screen;
 mod tutorial;
 
 use std::collections::{HashMap, HashSet};
@@ -345,6 +346,9 @@ pub struct Shell {
     tutorial: Option<tutorial::Tutorial>,
     /// The quick switcher (Ctrl+K) and the keyboard shortcuts cheat sheet (Ctrl+/).
     switcher: Option<switcher::Switcher>,
+    /// 2nd Screen: its state once opened, and whether the dialog shows.
+    second_screen: Option<second_screen::SecondScreen>,
+    second_screen_open: bool,
     /// The Help dialog.
     help: Option<help::Help>,
     /// The tabletop dock's panel is open, under the dice button there.
@@ -754,6 +758,8 @@ impl Shell {
             _header_search_sub,
             help: None,
             dock_at: None,
+            second_screen: None,
+            second_screen_open: false,
             pdf: Default::default(),
             server_folders: Vec::new(),
             open_folders: folders::load_open(),

@@ -224,9 +224,4 @@ impl Shell {
         Some(panel.into_any_element())
     }
 
-    /// The header's 2nd Screen button (second-screen-launcher.tsx). Pairing another device is not in
-    /// this app yet.
-    pub(super) fn open_second_screen(&mut self, cx: &mut Context<Self>) {
-        self.set_notice("2nd Screen is not in this app yet; open it from Hoffle on the web.", cx);
-    }
 }

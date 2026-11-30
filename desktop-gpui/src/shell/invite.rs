@@ -55,8 +55,13 @@ fn invite_link(code: &str) -> String {
 /// uqr's renderSVG(link, { border: 1, pixelSize: 8 }) drawn at `size` px: ECC L, no boost, as
 /// qrcodegen (which uqr ports) picks it.
 fn qr_picture(text: &str, size: f32, scale: f32) -> Option<Arc<gpui::RenderImage>> {
+    qr_picture_ecc(text, size, scale, qrcodegen::QrCodeEcc::Low)
+}
+
+/// The same at another error-correction level (the 2nd Screen pairing code asks for M).
+pub(super) fn qr_picture_ecc(text: &str, size: f32, scale: f32, ecc: qrcodegen::QrCodeEcc) -> Option<Arc<gpui::RenderImage>> {
     let segs = qrcodegen::QrSegment::make_segments(text);
-    let qr = qrcodegen::QrCode::encode_segments_advanced(&segs, qrcodegen::QrCodeEcc::Low, qrcodegen::Version::MIN, qrcodegen::Version::MAX, None, false).ok()?;
+    let qr = qrcodegen::QrCode::encode_segments_advanced(&segs, ecc, qrcodegen::Version::MIN, qrcodegen::Version::MAX, None, false).ok()?;
     let modules = qr.size() + 2;
     let px_size = (size * scale).round() as u32;
     let mut data = vec![255u8; (px_size * px_size * 4) as usize];
