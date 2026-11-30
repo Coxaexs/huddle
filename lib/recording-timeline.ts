@@ -41,6 +41,8 @@ export type TimelineEntry =
       people: TimelinePerson[];
       presentations: CharacterPresentation[];
       map: Battlemap | null;
+      /** Who runs the game: the director who set the recording up. */
+      gmId?: string | null;
     }
   | { t: number; k: "people"; people: TimelinePerson[] }
   | { t: number; k: "speak"; userId: string; on: boolean }
@@ -120,6 +122,29 @@ export function loungeMessages(entries: TimelineEntry[], from: number, to: numbe
     if (entry.k === "lounge" && entry.t > from) out.push(entry.msg);
   }
   return out;
+}
+
+/**
+ * The game master: as recorded, else whoever's card says so (Zindan Efendisi,
+ * Dungeon Master, GM...), else the first person in the room.
+ */
+export function gameMasterOf(entries: TimelineEntry[]): string | null {
+  const snapshot = entries.find((entry) => entry.k === "snapshot");
+  if (snapshot?.k === "snapshot" && snapshot.gmId) return snapshot.gmId;
+  const looksLikeGm = /zindan|efendi|anlat|game ?master|dungeon|\bgm\b|\bdm\b/i;
+  for (const entry of entries) {
+    if (entry.k === "snapshot") {
+      const card = entry.presentations.find((c) => looksLikeGm.test(`${c.className || ""} ${c.characterName}`));
+      if (card) return card.userId;
+    }
+    if (entry.k === "card" && looksLikeGm.test(`${entry.presentation.className || ""} ${entry.presentation.characterName}`)) {
+      return entry.presentation.userId;
+    }
+  }
+  for (const entry of entries) {
+    if ((entry.k === "snapshot" || entry.k === "people") && entry.people.length) return entry.people[0].id;
+  }
+  return null;
 }
 
 /** Length of the recording the log covers. */

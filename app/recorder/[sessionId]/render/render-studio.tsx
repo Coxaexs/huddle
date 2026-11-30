@@ -24,6 +24,7 @@ import type { DiceRollEvent, RecordingScene, RecordingState, VoiceParticipant } 
 import {
   autoEdit,
   highlightRanges,
+  gameMasterOf,
   keptRanges,
   loungeMessages,
   parseTimeline,
@@ -38,6 +39,7 @@ import {
   type TimelineEntry,
 } from "@/lib/recording-timeline";
 import { useLivingRoom } from "@/app/hooks/use-living-room";
+import { GM_SEAT_ID, TABLETOP } from "@/app/lib/living-room";
 import { DiceOverlay } from "@/app/components/dice-overlay";
 import { LivingRoomView } from "@/app/components/living-room";
 import { tNow } from "@/app/lib/i18n-context";
@@ -64,8 +66,20 @@ declare global {
 
 interface Cue { start: number; end: number; text: string }
 
+/** Who threw the dice on screen, as the video names them. */
+interface RollInfo {
+  name: string;
+  color: string;
+  portrait: string | null;
+  label: string;
+  expression: string;
+  total: number;
+  natural: "20" | "1" | null;
+}
+
 interface Shown {
   t: number;
+  rollInfo: RollInfo | null;
   scene: EditScene;
   focus: string | null;
   people: VoiceParticipant[];
@@ -204,6 +218,7 @@ export function RenderStudio() {
     loungeT: number;
     lastT: number;
     tableSince: number | null;
+    gmId: string | null;
   } | null>(null);
 
   useEffect(() => {
@@ -244,7 +259,7 @@ export function RenderStudio() {
       } as unknown as RecordingState;
       if (disposed) return;
       const room = roomOf(entries);
-      engine.current = { entries, room, replay: new Replayer(entries), edit, cues, images, state, loungeT: -1, lastT: 0, tableSince: null };
+      engine.current = { entries, room, replay: new Replayer(entries), edit, cues, images, state, loungeT: -1, lastT: 0, tableSince: null, gmId: gameMasterOf(entries) };
       const canvas = canvasRef.current!;
       canvas.width = nextLayout === "landscape" ? width : 1920;
       canvas.height = nextLayout === "landscape" ? height : 1080;
@@ -300,7 +315,24 @@ export function RenderStudio() {
       [...state.speaking][0] ||
       null;
     const latest = state.dice[state.dice.length - 1];
-    const roll = latest && t - latest.at < DICE_SHOW_MS ? latest.roll : null;
+    const rawRoll = latest && t - latest.at < DICE_SHOW_MS ? latest.roll : null;
+    const rollerCard = rawRoll ? state.presentations.find((c) => c.userId === rawRoll.roller.id) : undefined;
+    // The dice carry the character's name, as everything else in the video.
+    const roll = rawRoll && rollerCard?.characterName
+      ? { ...rawRoll, roller: { ...rawRoll.roller, displayName: rollerCard.characterName } }
+      : rawRoll;
+    const kept20 = rawRoll?.dice.find((d) => d.sides === 20)?.rolls.find((r) => r.kept)?.value;
+    const rollInfo: RollInfo | null = rawRoll
+      ? {
+          name: rollerCard?.characterName || rawRoll.roller.displayName,
+          color: rollerCard?.accentColor || state.people.find((p) => p.id === rawRoll.roller.id)?.color || "#ffd67c",
+          portrait: rollerCard?.portraitUrl || rollerCard?.artworkUrl || state.people.find((p) => p.id === rawRoll.roller.id)?.avatarUrl || null,
+          label: rawRoll.label || "",
+          expression: rawRoll.expression,
+          total: rawRoll.total,
+          natural: kept20 === 20 ? "20" : kept20 === 1 ? "1" : null,
+        }
+      : null;
     const cue = e.cues.find((c) => c.start <= t && t < c.end);
     const subtitle = [state.campaign, state.episodeNumber != null ? tNow("rec.video.episode", { n: state.episodeNumber }) : null]
       .filter(Boolean)
@@ -326,6 +358,33 @@ export function RenderStudio() {
     if (entering) {
       // The table shot is the tabletop, whatever room the call had open.
       flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: { t: "lounge-venue", channelId: e.room, venue: "tabletop" } })));
+      // A seat for everyone: the game master in the GM's chair at the head of
+      // the table, the players spread round the rest (a recorded pose at the
+      // table, played after, still wins).
+      const seats = TABLETOP.seats;
+      const gm = state.people.find((p) => p.id === e.gmId);
+      const players = state.people.filter((p) => p.id !== e.gmId);
+      const playerSeats = seats.filter((seat) => seat.id !== GM_SEAT_ID);
+      const place = (connectionId: string, seat: (typeof seats)[number]) =>
+        flushSync(() =>
+          window.dispatchEvent(new CustomEvent("huddle-lounge", {
+            detail: { t: "lounge", channelId: e.room, connectionId, pose: { x: seat.x, z: seat.z, facing: seat.facing, seat: seat.id, venue: "tabletop" } },
+          })),
+        );
+      const gmSeat = seats.find((seat) => seat.id === GM_SEAT_ID);
+      if (gm && gmSeat) {
+        place(gm.connectionId, gmSeat);
+        const card = state.presentations.find((c) => c.userId === gm.id);
+        flushSync(() =>
+          window.dispatchEvent(new CustomEvent("huddle-lounge", {
+            detail: { t: "lounge-shared", channelId: e.room, key: "gm", value: { connectionId: gm.connectionId, name: card?.characterName || gm.displayName } },
+          })),
+        );
+      }
+      players.forEach((player, index) => {
+        const seat = playerSeats[Math.min(playerSeats.length - 1, Math.floor(((index + 0.5) * playerSeats.length) / Math.max(1, players.length)))];
+        if (seat) place(player.connectionId, seat);
+      });
       // Everyone's recorded pose belonged to the old room: play the poses again.
       for (const msg of loungeMessages(e.entries, -1, t)) {
         if (msg.t === "lounge" || msg.t === "lounge-state" || msg.t === "lounge-shared") {
@@ -342,7 +401,7 @@ export function RenderStudio() {
         : person;
     });
     flushSync(() =>
-      setShown({ t, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
+      setShown({ t, rollInfo, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
     );
 
     if (scene !== "table") {
@@ -390,6 +449,17 @@ export function RenderStudio() {
         {/* Hoffle's own dice, as everyone in the call saw them; at the table they land on it instead. */}
         {shown?.roll && shown.scene !== "table" && (
           <DiceOverlay roll={shown.roll} onDone={() => undefined} className="dice-overlay render-dice" />
+        )}
+        {shown?.rollInfo && (
+          <div className={`render-roll ${shown.rollInfo.natural ? `nat-${shown.rollInfo.natural}` : ""}`} style={{ ["--accent" as string]: shown.rollInfo.color }}>
+            {shown.rollInfo.portrait && <img src={shown.rollInfo.portrait} alt="" />}
+            <div>
+              <strong>{shown.rollInfo.name}</strong>
+              <span>{[shown.rollInfo.label, shown.rollInfo.expression].filter(Boolean).join(" · ")}</span>
+            </div>
+            <b>{shown.rollInfo.natural ? `NAT ${shown.rollInfo.natural}` : shown.rollInfo.total}</b>
+            {shown.rollInfo.natural && <em>{shown.rollInfo.total}</em>}
+          </div>
         )}
         {shown?.caption && layout === "landscape" && <p className="render-caption">{shown.caption}</p>}
       </section>

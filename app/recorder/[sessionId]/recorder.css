@@ -147,3 +147,65 @@
   text-align: center;
   padding: 24px;
 }
+
+/* Who rolled: the roller's portrait, name and roll while the dice show. */
+.render-roll {
+  position: absolute;
+  top: 13vh;
+  left: 50%;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 1.4vh;
+  padding: 1vh 1.8vh 1vh 1vh;
+  transform: translateX(-50%);
+  border: 0.3vh solid var(--accent, #ffd67c);
+  border-radius: 1.6vh;
+  background: rgba(14, 10, 18, 0.86);
+  box-shadow: 0 1vh 3vh rgba(0, 0, 0, 0.45);
+  color: #fff4e2;
+  white-space: nowrap;
+}
+
+.render-roll img {
+  width: 6.4vh;
+  height: 6.4vh;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 0.25vh solid var(--accent, #ffd67c);
+}
+
+.render-roll div {
+  display: grid;
+  gap: 0.3vh;
+}
+
+.render-roll strong {
+  color: var(--accent, #ffd67c);
+  font-size: 2.7vh;
+}
+
+.render-roll span {
+  color: #d6cabb;
+  font-size: 2vh;
+}
+
+.render-roll b {
+  margin-left: 0.8vh;
+  font-size: 4.6vh;
+  line-height: 1;
+}
+
+.render-roll em {
+  font-style: normal;
+  color: #d6cabb;
+  font-size: 2.4vh;
+}
+
+.render-roll.nat-20 b {
+  color: #75f0a6;
+}
+
+.render-roll.nat-1 b {
+  color: #ff697b;
+}

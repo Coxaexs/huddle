@@ -567,7 +567,7 @@ export function drawReveal(
   context.fillText(reveal.title, textX, y + 86);
   context.font = "700 17px system-ui";
   context.fillStyle = parchment ? "#75583b" : "#d1a868";
-  context.fillText(reveal.mode.toUpperCase(), textX, y + 120);
+  context.fillText(tNow(`rec.video.mode.${reveal.mode}` as Parameters<typeof tNow>[0]).toLocaleUpperCase(), textX, y + 120);
   let lineY = y + 176;
   for (const field of reveal.fields) {
     context.fillStyle = parchment ? "#75583b" : "#bcb0c2";

@@ -5,6 +5,7 @@ import {
   Replayer,
   applyMapPayload,
   autoEdit,
+  gameMasterOf,
   highlightRanges,
   keptRanges,
   normalizeEdit,
@@ -110,5 +111,13 @@ describe("recording timeline", () => {
       { start: 1_500, end: 4_000, text: "Hoş geldiniz" },
       { start: 62_000, end: 65_250, text: "İnisiyatif atın" },
     ]);
+  });
+
+  it("finds the game master: recorded, else by their card, else the first in the room", () => {
+    const snap = log[0] as Extract<TimelineEntry, { k: "snapshot" }>;
+    expect(gameMasterOf([{ ...snap, gmId: "lira" }])).toBe("lira");
+    const card = { userId: "lira", playerName: null, characterName: "Anlatıcı", portraitUrl: null, artworkUrl: null, className: "Zindan Efendisi", level: null, accentColor: "#fff", publicCard: [] };
+    expect(gameMasterOf([{ ...snap, presentations: [card] }])).toBe("lira");
+    expect(gameMasterOf([snap])).toBe("gm");
   });
 });

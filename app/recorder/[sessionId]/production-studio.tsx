@@ -574,6 +574,7 @@ export function ProductionStudio() {
           people: timelinePeople(),
           presentations: presentationsRef.current,
           map: battlemapRef.current,
+          gmId: state.controllerId,
         });
         if (!state.automaticDirection) record({ k: "scene", scene: state.scene, automatic: false });
         hubSendRef.current?.({ t: "lounge-sync" });
