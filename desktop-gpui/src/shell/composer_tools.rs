@@ -17,6 +17,30 @@ pub(super) struct PollDialog {
     options: Vec<Entity<TextInput>>,
     private: bool,
     _subs: Vec<Subscription>,
+    /// The When2Meet tab: its days (WEEKDAY_KEYS picked), from and to hour, and which hour
+    /// list is open (true: from).
+    w2m: bool,
+    days: Vec<&'static str>,
+    start: u32,
+    end: u32,
+    hour_menu: Option<bool>,
+}
+
+/// WEEKDAY_KEYS in poll-dialog.tsx.
+const WEEKDAYS: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+/// The system's time zone name (Intl's resolvedOptions().timeZone): /etc/localtime's target.
+fn time_zone() -> Option<String> {
+    let target = std::fs::read_link("/etc/localtime").ok()?;
+    let text = target.to_string_lossy().to_string();
+    text.split("zoneinfo/").nth(1).map(str::to_string)
+}
+
+/// buildHourlySlots(): "17:00" … "22:00", no more than fit the grid.
+fn hourly_slots(start: u32, end: u32, max: usize) -> Vec<String> {
+    let from = start.min(23);
+    let to = end.min(23).max(from);
+    (from..=to).take(max).map(|h| format!("{h:02}:00")).collect()
 }
 
 /// poll-dialog.tsx's Discord greys.
@@ -112,7 +136,7 @@ impl Shell {
             subs.push(self.poll_sub(o, window, cx));
         }
         window.focus(&question.focus_handle(cx));
-        self.poll_dialog = Some(PollDialog { question, options, private: false, _subs: subs });
+        self.poll_dialog = Some(PollDialog { question, options, private: false, _subs: subs, w2m: false, days: vec!["fri", "sat", "sun"], start: 17, end: 22, hour_menu: None });
         cx.notify();
     }
 
@@ -134,16 +158,62 @@ impl Shell {
         Some((question, options, d.private))
     }
 
+    /// The When2Meet grid the builder makes: the picked days in week order (in the app's
+    /// language), hourly slots, the time zone.
+    fn poll_grid(&self) -> Option<serde_json::Value> {
+        let d = self.poll_dialog.as_ref()?;
+        let days: Vec<String> = WEEKDAYS.iter().filter(|k| d.days.contains(k)).map(|k| t(&format!("poll.w2m.day.{k}"))).collect();
+        let per_day = if days.is_empty() { 24 } else { (96 / days.len()).max(1) };
+        let slots = hourly_slots(d.start, d.end, per_day);
+        let mut grid = json!({ "days": days, "slots": slots });
+        if let Some(tz) = time_zone() {
+            grid["timezone"] = json!(tz);
+        }
+        Some(grid)
+    }
+
+    /// A `.poll-kind-tab`'s click: that kind, and the question's placeholder for it.
+    fn poll_tab(want: bool, cx: &mut Context<Self>) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static {
+        cx.listener(move |this: &mut Self, _: &gpui::ClickEvent, _: &mut Window, cx: &mut Context<Self>| {
+            if let Some(d) = this.poll_dialog.as_mut() {
+                d.w2m = want;
+                d.hour_menu = None;
+                let placeholder = t(if want { "poll.w2m.titlePlaceholder" } else { "poll.questionPlaceholder" });
+                d.question.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
+            }
+            cx.notify();
+        })
+    }
+
+    pub(super) fn poll_dev_w2m(&mut self, cx: &mut Context<Self>) {
+        if let Some(d) = self.poll_dialog.as_mut() {
+            d.w2m = true;
+            let placeholder = t("poll.w2m.titlePlaceholder");
+            d.question.update(cx, |i, cx| i.set_placeholder(placeholder, cx));
+        }
+    }
+
+    fn poll_ready(&self, cx: &Context<Self>) -> bool {
+        let Some(d) = self.poll_dialog.as_ref() else { return false };
+        let Some((q, o, _)) = self.poll_values(cx) else { return false };
+        if d.w2m { !q.is_empty() && !d.days.is_empty() } else { !q.is_empty() && o.len() >= 2 }
+    }
+
     fn submit_poll(&mut self, cx: &mut Context<Self>) {
-        let Some((question, options, private)) = self.poll_values(cx) else { return };
-        if question.is_empty() || options.len() < 2 {
+        if !self.poll_ready(cx) {
             return;
         }
+        let Some((question, options, private)) = self.poll_values(cx) else { return };
+        let grid = self.poll_dialog.as_ref().filter(|d| d.w2m).and_then(|_| self.poll_grid());
         let Some(channel) = self.channel_id.clone() else { return };
         self.poll_dialog = None;
         let client = self.client.clone();
+        let body = match grid {
+            Some(grid) => json!({ "channelId": channel, "question": question, "kind": "when2meet", "grid": grid, "isPrivate": private }),
+            None => json!({ "channelId": channel, "question": question, "options": options, "isPrivate": private }),
+        };
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { client.settings_post("/api/polls", json!({ "channelId": channel, "question": question, "options": options, "isPrivate": private })) }).await;
+            let result = cx.background_executor().spawn(async move { client.settings_post("/api/polls", body) }).await;
             this.update(cx, |this, cx| {
                 if let Err(e) = result {
                     this.status = Some(if e.to_string().is_empty() { "Failed to create poll".to_string() } else { e.to_string() }.into());
@@ -160,7 +230,7 @@ impl Shell {
         let d = self.poll_dialog.as_ref()?;
         let label_color: Hsla = rgb(0xb5bac1).into();
         let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(label_color).child(text.upper());
-        let field = |input: &Entity<TextInput>| {
+        let field = |input: &Entity<TextInput>, cx: &Context<Self>| {
             let focused = input.focus_handle(cx).is_focused(window);
             div()
                 .h(px(43.))
@@ -177,7 +247,7 @@ impl Shell {
         let many = d.options.len() > 2;
         for (n, input) in d.options.iter().enumerate() {
             options = options.child(
-                div().flex().items_center().gap(px(8.)).child(field(input).flex_1()).when(many, |r| {
+                div().flex().items_center().gap(px(8.)).child(field(input, cx).flex_1()).when(many, |r| {
                     r.child(
                         div()
                             .id(SharedString::from(format!("poll-rm-{n}")))
@@ -200,8 +270,155 @@ impl Shell {
             );
         }
         let private = d.private;
-        let ok = self.poll_values(cx).is_some_and(|(q, o, _)| !q.is_empty() && o.len() >= 2);
-        let footer_button = |id: &'static str, text: &'static str, primary: bool| {
+        let ok = self.poll_ready(cx);
+        let w2m = d.w2m;
+        // `.poll-kind-tabs`
+        let kind_tab = |id: &'static str, glyph: &'static str, label: String, on: bool| {
+            div()
+                .id(id)
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(6.))
+                .px(px(10.))
+                .py(px(8.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(if on { gpui::transparent_black() } else { Theme::line().into() })
+                .bg(if on { Hsla::from(Theme::lavender()) } else { Hsla::from(gpui::white()).opacity(0.04) })
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if on { rgb(0x111111).into() } else { Hsla::from(rgb(0xf2f3f5)) })
+                .cursor_pointer()
+                .child(ui::icon(glyph, 14., if on { rgb(0x111111).into() } else { Hsla::from(rgb(0xf2f3f5)) }))
+                .child(label)
+        };
+        let tabs = div()
+            .flex()
+            .gap(px(6.))
+            .child(kind_tab("poll-tab-standard", "vote", t("poll.mode.standard"), !w2m).on_click(Self::poll_tab(false, cx)))
+            .child(kind_tab("poll-tab-w2m", "calendar-clock", t("poll.mode.when2meet"), w2m).on_click(Self::poll_tab(true, cx)));
+        // The When2Meet builder: day chips, the from / to hour lists and the hint.
+        let hour_field = |id: &'static str, from: bool, value: u32, cx: &mut Context<Self>| {
+            let open = d.hour_menu == Some(from);
+            let low = if from { 0 } else { d.start };
+            div()
+                .relative()
+                .flex_1()
+                .child(
+                    div()
+                        .id(id)
+                        .h(px(43.))
+                        .px(px(12.))
+                        .rounded(px(6.))
+                        .bg(rgb(BAR))
+                        .border_1()
+                        .border_color(if open { rgb(BLURPLE).into() } else { Hsla::from(gpui::white()).opacity(0.1) })
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(14.))
+                        .text_color(rgb(0xf2f3f5))
+                        .cursor_pointer()
+                        .child(format!("{value:02}:00"))
+                        .child(ui::icon("chevron-down", 14., rgb(0x949ba4)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(d) = this.poll_dialog.as_mut() {
+                                d.hour_menu = if d.hour_menu == Some(from) { None } else { Some(from) };
+                            }
+                            cx.notify();
+                        })),
+                )
+                .when(open, |f| {
+                    f.child(gpui::deferred(
+                        div()
+                            .id(SharedString::from(format!("{id}-menu")))
+                            .absolute()
+                            .top(px(46.))
+                            .left_0()
+                            .right_0()
+                            .max_h(px(200.))
+                            .overflow_y_scroll()
+                            .rounded(px(6.))
+                            .bg(rgb(BAR))
+                            .border_1()
+                            .border_color(Hsla::from(gpui::white()).opacity(0.1))
+                            .py(px(4.))
+                            .children((low..24).map(move |h| {
+                                div()
+                                    .id(SharedString::from(format!("{id}-{h}")))
+                                    .px(px(12.))
+                                    .py(px(4.))
+                                    .text_size(px(14.))
+                                    .text_color(rgb(0xf2f3f5))
+                                    .when(h == value, |r| r.bg(rgb(BLURPLE)))
+                                    .hover(|r| r.bg(Hsla::from(gpui::white()).opacity(0.08)))
+                                    .cursor_pointer()
+                                    .child(format!("{h:02}:00"))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(d) = this.poll_dialog.as_mut() {
+                                            if from {
+                                                d.start = h;
+                                                if d.end < h {
+                                                    d.end = h;
+                                                }
+                                            } else {
+                                                d.end = h.max(d.start);
+                                            }
+                                            d.hour_menu = None;
+                                        }
+                                        cx.notify();
+                                    }))
+                            })),
+                    ).with_priority(3))
+                })
+        };
+        let builder = div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div().flex().flex_col().gap(px(6.)).child(label(&t("poll.w2m.daysLabel"))).child(div().flex().flex_wrap().gap(px(6.)).children(WEEKDAYS.iter().map(|&key| {
+                    let on = d.days.contains(&key);
+                    div()
+                        .id(SharedString::from(format!("w2m-day-{key}")))
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(if on { gpui::transparent_black() } else { Hsla::from(gpui::white()).opacity(0.16) })
+                        .bg(if on { Hsla::from(Theme::lavender()) } else { Hsla::from(gpui::white()).opacity(0.05) })
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if on { rgb(0x111111) } else { rgb(0xe5e7eb) })
+                        .cursor_pointer()
+                        .child(t(&format!("poll.w2m.day.{key}")))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(d) = this.poll_dialog.as_mut() {
+                                // toggleDay: the last day stays.
+                                if d.days.contains(&key) {
+                                    if d.days.len() > 1 {
+                                        d.days.retain(|k| *k != key);
+                                    }
+                                } else {
+                                    d.days.push(key);
+                                }
+                            }
+                            cx.notify();
+                        }))
+                }))),
+            )
+            .child(
+                div()
+                    .pt(px(11.))
+                    .flex()
+                    .gap(px(12.))
+                    .child(div().flex_1().flex().flex_col().gap(px(6.)).child(label(&t("poll.w2m.startHour"))).child(hour_field("w2m-start", true, d.start, cx)))
+                    .child(div().flex_1().flex().flex_col().gap(px(6.)).child(label(&t("poll.w2m.endHour"))).child(hour_field("w2m-end", false, d.end, cx))),
+            )
+            .child(div().pt(px(4.)).text_size(px(11.)).line_height(px(16.5)).text_color(rgb(0x99a1af)).child(t("poll.w2m.hint")));
+        let footer_button = |id: &'static str, text: String, primary: bool| {
             div()
                 .id(id)
                 .px(px(18.))
@@ -232,7 +449,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().flex().items_center().gap(px(8.)).child(ui::icon("vote", 20., rgb(0x7c86ff))).child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(t("poll.createTitle"))))
+                    .child(div().flex().items_center().gap(px(8.)).child(if w2m { ui::icon("calendar-clock", 20., rgb(0x34d399)) } else { ui::icon("vote", 20., rgb(0x7c86ff)) }).child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(t("poll.createTitle"))))
                     .child(div().id("poll-close").cursor_pointer().child(ui::icon("x", 18., rgb(0x949ba4))).on_click(cx.listener(|this, _, _, cx| {
                         this.poll_dialog = None;
                         cx.notify();
@@ -244,8 +461,10 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(16.))
-                    .child(div().flex().flex_col().gap(px(8.)).child(label(&t("poll.questionLabel"))).child(field(&d.question)))
-                    .child(
+                    .child(tabs)
+                    .child(div().flex().flex_col().gap(px(8.)).child(label(&t("poll.questionLabel"))).child(field(&d.question, cx)))
+                    .when(w2m, |b| b.child(builder))
+                    .when(!w2m, |b| b.child(
                         div()
                             .flex()
                             .flex_col()
@@ -289,7 +508,7 @@ impl Shell {
                                     ),
                                 )
                             }),
-                    )
+                    ))
                     .child(
                         div()
                             .mt(px(8.))
@@ -317,7 +536,7 @@ impl Shell {
                                             .when(private, |c| c.bg(rgb(0x6366f1)).flex().items_center().justify_center().child(ui::icon("check", 12., gpui::white())))
                                             .when(!private, |c| c.bg(rgb(0x3b3b3b)).border_1().border_color(rgb(0x858585))),
                                     )
-                                    .child(div().flex().items_center().gap(px(4.)).child(ui::icon("lock", 12., rgb(0xd1d5dc))).child("PRIVATE MODE (ANONYMOUS VOTING, HIDE VOTER NAMES)"))
+                                    .child(div().flex().items_center().gap(px(4.)).child(ui::icon("lock", 12., rgb(0xd1d5dc))).child(t("poll.privateLabel").upper()))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(d) = this.poll_dialog.as_mut() {
                                             d.private = !d.private;
@@ -326,9 +545,9 @@ impl Shell {
                                     })),
                             )
                             .child(div().pl(px(24.)).text_size(px(11.)).line_height(px(16.5)).text_color(rgb(0x99a1af)).child(if private {
-                                "Voters' identities will be hidden. Only total votes will be shown."
+                                t("poll.privateHint")
                             } else {
-                                "Public Mode (Default): Everyone can see who voted for each option."
+                                t("poll.publicHint")
                             })),
                     ),
             )
@@ -340,11 +559,11 @@ impl Shell {
                     .flex()
                     .justify_end()
                     .gap(px(12.))
-                    .child(footer_button("poll-cancel", "Cancel", false).on_click(cx.listener(|this, _, _, cx| {
+                    .child(footer_button("poll-cancel", t("dialog.cancel"), false).on_click(cx.listener(|this, _, _, cx| {
                         this.poll_dialog = None;
                         cx.notify();
                     })))
-                    .child(footer_button("poll-post", "Post Poll", true).when(ok, |b| b.on_click(cx.listener(|this, _, _, cx| this.submit_poll(cx))))),
+                    .child(footer_button("poll-post", t(if w2m { "poll.w2m.post" } else { "poll.post" }), true).when(ok, |b| b.on_click(cx.listener(|this, _, _, cx| this.submit_poll(cx))))),
             );
         Some(
             div()

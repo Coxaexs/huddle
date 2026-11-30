@@ -278,6 +278,11 @@ impl Client {
         self.post("/api/polls/vote", json!({ "pollId": poll_id, "choice": choice }))
     }
 
+    /// A When2Meet grid's cells you are free in, all at once (`choices`).
+    pub fn vote_many(&self, poll_id: &str, choices: &[usize]) -> Result<Value> {
+        self.post("/api/polls/vote", json!({ "pollId": poll_id, "choices": choices }))
+    }
+
     /// A thread's replies, oldest first.
     pub fn thread(&self, root_id: &str) -> Result<Vec<Message>> {
         let page: MessagePage = self.get(&format!("/api/messages?threadId={}", encode(root_id)))?;

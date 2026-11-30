@@ -435,6 +435,13 @@ impl gpui::Render for Shell {
             if std::env::var_os("HOFFLE_DEV_STASH").is_some() {
                 self.open_party_stash(cx);
             }
+            // HOFFLE_DEV_POLL=standard|w2m: the poll dialog on that tab.
+            if let Ok(kind) = std::env::var("HOFFLE_DEV_POLL") {
+                self.open_poll_dialog(window, cx);
+                if kind == "w2m" {
+                    Self::poll_dev_w2m(self, cx);
+                }
+            }
             // HOFFLE_DEV_S2=1: the 2nd Screen dialog.
             if std::env::var_os("HOFFLE_DEV_S2").is_some() {
                 self.open_second_screen(cx);
