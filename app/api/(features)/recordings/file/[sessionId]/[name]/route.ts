@@ -17,7 +17,13 @@ const ALLOWED = new Set([
   "highlights.json",
   "subtitles.vtt",
   "transcript.txt",
+  "timeline.jsonl",
+  "edit.json",
+  "renders.json",
 ]);
+
+/** Videos and stills made afterwards from the timeline (recorder-service/src/render.js). */
+const RENDERED = /^render-[a-z0-9-]{1,48}\.(mp4|jpg)$/;
 
 const TYPES: Record<string, string> = {
   "thumbnail.jpg": "image/jpeg",
@@ -29,6 +35,9 @@ const TYPES: Record<string, string> = {
   "highlights.json": "application/json",
   "subtitles.vtt": "text/vtt; charset=utf-8",
   "transcript.txt": "text/plain; charset=utf-8",
+  "timeline.jsonl": "application/x-ndjson; charset=utf-8",
+  "edit.json": "application/json",
+  "renders.json": "application/json",
 };
 
 /**
@@ -47,20 +56,25 @@ export async function GET(
       status: 404,
     });
   }
-  const user = await currentUser(request);
-  if (!user) return unauthorized();
+  const env = bindings();
+  // The render page runs in the recorder's own browser, which has no session.
+  const recorder = Boolean(
+    env.RECORDER_SERVICE_TOKEN &&
+      request.headers.get("authorization") === `Bearer ${env.RECORDER_SERVICE_TOKEN}`,
+  );
+  const user = recorder ? null : await currentUser(request);
+  if (!recorder && !user) return unauthorized();
   await ensureSchema(db);
 
   const { sessionId, name } = await context.params;
-  if (!ALLOWED.has(name)) return new Response("Not found.", { status: 404 });
+  if (!ALLOWED.has(name) && !RENDERED.test(name)) return new Response("Not found.", { status: 404 });
 
   const row = await findRecording(db, sessionId);
   if (!row) return new Response("Not found.", { status: 404 });
-  if (!(await isServerMember(db, row.server_id, user.id))) {
+  if (user && !(await isServerMember(db, row.server_id, user.id))) {
     return new Response("Forbidden", { status: 403 });
   }
 
-  const env = bindings();
   if (!env.RECORDER_SERVICE_URL || !env.RECORDER_SERVICE_TOKEN) {
     return new Response("Recorder service is not configured.", { status: 503 });
   }
@@ -68,20 +82,28 @@ export async function GET(
   const upstream = await fetch(
     `${env.RECORDER_SERVICE_URL.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(sessionId)}/file/${encodeURIComponent(name)}`,
     {
-      headers: { Authorization: `Bearer ${env.RECORDER_SERVICE_TOKEN}` },
+      headers: {
+        Authorization: `Bearer ${env.RECORDER_SERVICE_TOKEN}`,
+        // Seeking in a video asks for a byte range; pass it through.
+        ...(request.headers.get("range") ? { Range: request.headers.get("range")! } : {}),
+      },
     },
   ).catch(() => null);
-  if (!upstream || !upstream.ok) {
+  if (!upstream || (!upstream.ok && upstream.status !== 206)) {
     return new Response("Recording file unavailable.", {
       status: upstream?.status || 404,
     });
   }
 
-  return new Response(upstream.body, {
-    headers: {
-      "Content-Type": TYPES[name] || upstream.headers.get("content-type") || "application/octet-stream",
-      "Cache-Control": "private, max-age=60",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
+  const headers: Record<string, string> = {
+    "Content-Type": TYPES[name] || upstream.headers.get("content-type") || "application/octet-stream",
+    "Cache-Control": name === "edit.json" || name === "renders.json" ? "no-store" : "private, max-age=60",
+    "X-Content-Type-Options": "nosniff",
+    "Accept-Ranges": "bytes",
+  };
+  for (const header of ["content-length", "content-range"]) {
+    const value = upstream.headers.get(header);
+    if (value) headers[header] = value;
+  }
+  return new Response(upstream.body, { status: upstream.status, headers });
 }

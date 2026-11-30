@@ -15,6 +15,7 @@ import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright-core";
+import { createRenderer } from "./render.js";
 
 const token = process.env.RECORDER_SERVICE_TOKEN || "";
 const huddleBase = (process.env.HUDDLE_BASE_URL || "http://127.0.0.1:8730/hangout").replace(/\/+$/, "");
@@ -34,6 +35,8 @@ const stemPriority = Number.isInteger(Number(process.env.RECORDER_STEM_PRIORITY)
   ? Number(process.env.RECORDER_STEM_PRIORITY)
   : (os.constants?.priority?.PRIORITY_LOW ?? 19);
 const sessions = new Map();
+/** The language Hoffle draws the video's own words in (Accept-Language of the capture browser). */
+const recorderLocale = process.env.RECORDER_LOCALE || "tr-TR";
 /** RECORDER_DEBUG=1: log the capture page's whole console and failed requests. */
 const debugCapture = ["1", "true", "yes"].includes((process.env.RECORDER_DEBUG || "").trim().toLowerCase());
 
@@ -342,6 +345,7 @@ class CaptureSession {
         width: this.state.resolution === "1280x720" ? 1280 : 1920,
         height: this.state.resolution === "1280x720" ? 720 : 1080,
       },
+      locale: recorderLocale,
     });
     // The token rides only on requests to Hoffle itself and this service.
     // As an extra header on the whole context it would also go to every
@@ -541,10 +545,6 @@ class CaptureSession {
       }
       const webm = path.join(this.directory, "session.webm");
       await rename(webmPart, webm);
-      const mp4Part = path.join(this.directory, "session.mp4.part");
-      const mp4 = path.join(this.directory, "session.mp4");
-      await runFfmpeg(webm, mp4Part);
-      await rename(mp4Part, mp4);
       const manifest = await sessionManifest(this.id);
       const metadata = path.join(this.directory, "metadata.json");
       await atomicJson(metadata, {
@@ -577,101 +577,47 @@ class CaptureSession {
             name: event.payload?.name || "Highlight",
           })),
       );
-      const thumbnailPart = path.join(this.directory, "thumbnail.jpg.part");
-      const thumbnail = path.join(this.directory, "thumbnail.jpg");
-      await runThumbnail(mp4, thumbnailPart);
-      await rename(thumbnailPart, thumbnail);
-      const outputs = await Promise.all(
-        [
-          ["original", webm, "video/webm"],
-          ["youtube", mp4, "video/mp4"],
-          ["metadata", metadata, "application/json"],
-          ["chapters", chapterFile, "text/plain"],
-          ["highlights", highlightFile, "application/json"],
-          ["thumbnail", thumbnail, "image/jpeg"],
-        ].map(async ([kind, filename, contentType]) => ({
-          kind,
-          filename: path.basename(filename),
-          contentType,
-          bytes: (await stat(filename)).size,
-          checksum: await checksum(filename),
-        })),
-      );
-      if (state.separateAudio) {
-        for (const userId of await readdir(this.stemDirectory)) {
-          if (!safeId(userId)) continue;
-          const directory = path.join(this.stemDirectory, userId);
-          const chunks = (await readdir(directory))
-            .filter((name) => name.endsWith(".webm.part"))
-            .sort();
-          if (!chunks.length) continue;
-          const sourcePart = path.join(directory, "stem.webm.part");
-          await writeFile(sourcePart, Buffer.alloc(0), { mode: 0o600 });
-          for (const chunk of chunks) {
-            await appendFile(sourcePart, await readFile(path.join(directory, chunk)));
-          }
-          const source = path.join(directory, "stem.webm");
-          await rename(sourcePart, source);
-          const label = (this.stemNames.get(userId) || userId)
-            .normalize("NFKD")
-            .replace(/[^\w.-]+/g, "-")
-            .replace(/^-+|-+$/g, "")
-            .slice(0, 60) || userId;
-          const audioPart = path.join(this.stemDirectory, `${label}.m4a.part`);
-          const audio = path.join(this.stemDirectory, `${label}.m4a`);
-          await runAudioFfmpeg(source, audioPart);
-          await rename(audioPart, audio);
-          outputs.push({
-            kind: "audio-stem",
-            filename: path.relative(this.directory, audio),
-            contentType: "audio/mp4",
-            bytes: (await stat(audio)).size,
-            checksum: await checksum(audio),
-          });
-          await new Promise((resolve) => setTimeout(resolve, 50));
+      const files = [
+        ["original", webm, "video/webm"],
+        ["metadata", metadata, "application/json"],
+        ["chapters", chapterFile, "text/plain"],
+        ["highlights", highlightFile, "application/json"],
+      ];
+      const timeline = path.join(this.directory, "timeline.jsonl");
+      if (await fileSize(timeline)) files.push(["timeline", timeline, "application/x-ndjson"]);
+      const outputs = await Promise.all(files.map(([kind, filename, contentType]) => describeOutput(this.directory, kind, filename, contentType)));
+      for (const userId of await readdir(this.stemDirectory)) {
+        if (!safeId(userId)) continue;
+        const directory = path.join(this.stemDirectory, userId);
+        const chunks = (await readdir(directory))
+          .filter((name) => name.endsWith(".webm.part"))
+          .sort();
+        if (!chunks.length) continue;
+        const sourcePart = path.join(directory, "stem.webm.part");
+        await writeFile(sourcePart, Buffer.alloc(0), { mode: 0o600 });
+        for (const chunk of chunks) {
+          await appendFile(sourcePart, await readFile(path.join(directory, chunk)));
         }
+        const source = path.join(directory, "stem.webm");
+        await rename(sourcePart, source);
+        const label = (this.stemNames.get(userId) || userId)
+          .normalize("NFKD")
+          .replace(/[^\w.-]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 60) || userId;
+        const audioPart = path.join(this.stemDirectory, `${label}.m4a.part`);
+        const audio = path.join(this.stemDirectory, `${label}.m4a`);
+        await runAudioFfmpeg(source, audioPart);
+        await rename(audioPart, audio);
+        outputs.push(await describeOutput(this.directory, "audio-stem", audio, "audio/mp4"));
+        await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      if (transcriptionExecutable) {
-        try {
-          const subtitlePart = path.join(this.directory, "subtitles.vtt.part");
-          const subtitle = path.join(this.directory, "subtitles.vtt");
-          if (await runTranscription(webm, subtitlePart)) {
-            await rename(subtitlePart, subtitle);
-            outputs.push({
-              kind: "subtitles",
-              filename: path.basename(subtitle),
-              contentType: "text/vtt",
-              bytes: (await stat(subtitle)).size,
-              checksum: await checksum(subtitle),
-            });
-            const transcript = path.join(this.directory, "transcript.txt");
-            try {
-              const tStat = await stat(transcript);
-              if (tStat.isFile() && tStat.size > 0) {
-                outputs.push({
-                  kind: "transcript",
-                  filename: path.basename(transcript),
-                  contentType: "text/plain; charset=utf-8",
-                  bytes: tStat.size,
-                  checksum: await checksum(transcript),
-                });
-              }
-            } catch {
-              // Optional plain-text transcript not produced by adapter.
-            }
-          }
-        } catch (error) {
-          await callback({
-            sessionId: this.id,
-            diagnostic: {
-              level: "warning",
-              code: "transcription-failed",
-              message: error instanceof Error ? error.message.slice(0, 1000) : String(error),
-            },
-          });
-        }
-      }
+      // The recording is usable now (the portal plays the WebM). The slow
+      // parts (H.264, thumbnail, Turkish subtitles) follow one at a time and
+      // each shows up when it is done: on two ARM cores an hour of 1080p takes
+      // hours to encode, and the session used to read "finalizing" all along.
       await callback({ sessionId: this.id, status: "completed", outputs, estimatedBytes: await this.byteCount(), diskFreeBytes: await diskFreeBytes() });
+      enqueuePostProcess(this.id);
     } catch (error) {
       await this.fail("finalization", error);
     } finally {
@@ -690,6 +636,157 @@ class CaptureSession {
       error: message.slice(0, 500),
       diagnostic: { level: "error", code, message: message.slice(0, 1000) },
     });
+  }
+}
+
+async function fileSize(filename) {
+  try {
+    const info = await stat(filename);
+    return info.isFile() ? info.size : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function describeOutput(directory, kind, filename, contentType) {
+  return {
+    kind,
+    filename: path.relative(directory, filename),
+    contentType,
+    bytes: (await stat(filename)).size,
+    checksum: await checksum(filename),
+  };
+}
+
+/**
+ * Post-processing runs one job at a time across all sessions (two cores: two
+ * encodes side by side would only make both late). Each finished file is
+ * reported on its own, so the portal fills in as they land.
+ */
+let postQueue = Promise.resolve();
+const postQueued = new Set();
+
+function enqueueWork(label, task) {
+  postQueue = postQueue
+    .then(task)
+    .catch((error) => console.error(`[recorder] ${label}:`, error instanceof Error ? error.message : error));
+}
+
+function enqueuePostProcess(id) {
+  if (postQueued.has(id)) return;
+  postQueued.add(id);
+  enqueueWork(`${id} post-processing`, () => postProcess(id).finally(() => postQueued.delete(id)));
+}
+
+/**
+ * A headless page on Hoffle with the recorder's identity, for the render job:
+ * the token on Hoffle's own HTTP requests and as a host-only cookie for its
+ * WebSocket, never on anything else. WebGL (the 3D table) runs in SwiftShader.
+ */
+async function openHoffleRenderPage(pathAndQuery, viewport) {
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: chromiumExecutable || undefined,
+    args: [
+      "--disable-dev-shm-usage",
+      "--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights",
+      "--enable-unsafe-swiftshader",
+      "--use-angle=swiftshader",
+      ...(noSandbox ? ["--no-sandbox", "--disable-setuid-sandbox"] : []),
+    ],
+  });
+  try {
+    const context = await browser.newContext({ viewport, locale: recorderLocale });
+    const trusted = new Set([new URL(huddleBase).origin, new URL(publicUrl).origin]);
+    await context.route("**/*", (route) => {
+      const request = route.request();
+      let origin = "";
+      try {
+        origin = new URL(request.url()).origin;
+      } catch {
+        // data: and blob: URLs.
+      }
+      if (!trusted.has(origin)) return route.continue();
+      return route.continue({ headers: { ...request.headers(), authorization: `Bearer ${token}` } });
+    });
+    const page = await context.newPage();
+    page.on("pageerror", (error) => console.error("[render] pageerror:", error.message));
+    if (debugCapture) page.on("console", (message) => console.error(`[render] ${message.type()}:`, message.text()));
+    await page.goto(`${huddleBase}${pathAndQuery}`, { waitUntil: "domcontentloaded", timeout: 60_000 });
+    return { page, close: () => browser.close().catch(() => undefined) };
+  } catch (error) {
+    await browser.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+const renderer = createRenderer({
+  storageRoot,
+  openPage: openHoffleRenderPage,
+  ffmpegExecutable,
+  callback,
+  describeOutput,
+  preset: process.env.RENDER_PRESET || "veryfast",
+});
+
+async function postProcess(id) {
+  const directory = path.join(storageRoot, id);
+  const webm = path.join(directory, "session.webm");
+  if (!(await fileSize(webm))) return;
+  const report = async (kind, filename, contentType) =>
+    callback({ sessionId: id, status: "completed", outputs: [await describeOutput(directory, kind, filename, contentType)] });
+
+  const thumbnail = path.join(directory, "thumbnail.jpg");
+  if (!(await fileSize(thumbnail))) {
+    const part = `${thumbnail}.part`;
+    await runThumbnail(webm, part);
+    await rename(part, thumbnail);
+    await report("thumbnail", thumbnail, "image/jpeg");
+  }
+
+  const subtitle = path.join(directory, "subtitles.vtt");
+  if (transcriptionExecutable && !(await fileSize(subtitle))) {
+    try {
+      const part = path.join(directory, "subtitles.vtt.part");
+      if (await runTranscription(webm, part)) {
+        await rename(part, subtitle);
+        await report("subtitles", subtitle, "text/vtt");
+        const transcript = path.join(directory, "transcript.txt");
+        if (await fileSize(transcript)) await report("transcript", transcript, "text/plain; charset=utf-8");
+      }
+    } catch (error) {
+      await callback({
+        sessionId: id,
+        diagnostic: {
+          level: "warning",
+          code: "transcription-failed",
+          message: error instanceof Error ? error.message.slice(0, 1000) : String(error),
+        },
+      });
+    }
+  }
+
+  const mp4 = path.join(directory, "session.mp4");
+  if (!(await fileSize(mp4))) {
+    const part = path.join(directory, "session.mp4.part");
+    await runFfmpeg(webm, part);
+    await rename(part, mp4);
+    await report("youtube", mp4, "video/mp4");
+  }
+}
+
+/** After a restart: finish what a finalized session still lacks. */
+async function resumePostProcessing() {
+  for (const id of await readdir(storageRoot)) {
+    if (!safeId(id)) continue;
+    const directory = path.join(storageRoot, id);
+    if (!(await fileSize(path.join(directory, "metadata.json")))) continue;
+    if (!(await fileSize(path.join(directory, "session.webm")))) continue;
+    const missing =
+      !(await fileSize(path.join(directory, "session.mp4"))) ||
+      !(await fileSize(path.join(directory, "thumbnail.jpg"))) ||
+      (transcriptionExecutable && !(await fileSize(path.join(directory, "subtitles.vtt"))));
+    if (missing) enqueuePostProcess(id);
   }
 }
 
@@ -835,17 +932,23 @@ const server = createServer(async (request, response) => {
         // The filename is validated against the allowlist below, so it does
         // not need safeId (which would reject the dots in ".mp4"/".jpg").
         const fileId = decodeURIComponent(fileMatch[2]);
-        const allowed = new Set([
-          "thumbnail.jpg",
-          "preview.jpg",
-          "session.webm",
-          "session.mp4",
-          "metadata.json",
-          "chapters.txt",
-          "highlights.json",
-          "subtitles.vtt",
-          "transcript.txt",
-        ]);
+        const types = {
+          "thumbnail.jpg": "image/jpeg",
+          "preview.jpg": "image/jpeg",
+          "session.webm": "video/webm",
+          "session.mp4": "video/mp4",
+          "metadata.json": "application/json",
+          "chapters.txt": "text/plain; charset=utf-8",
+          "highlights.json": "application/json",
+          "subtitles.vtt": "text/vtt; charset=utf-8",
+          "transcript.txt": "text/plain; charset=utf-8",
+          "timeline.jsonl": "application/x-ndjson; charset=utf-8",
+          "edit.json": "application/json",
+          "renders.json": "application/json",
+        };
+        // Videos made afterwards from the timeline (see render.js).
+        const rendered = /^render-[a-z0-9-]{1,48}\.(mp4|jpg)$/.test(fileId);
+        const allowed = { has: (name) => Object.hasOwn(types, name) || rendered };
         if (!fileSessionId || !allowed.has(fileId)) {
           json(response, 404, { error: "Not found." });
           return;
@@ -860,21 +963,34 @@ const server = createServer(async (request, response) => {
         try {
           const info = await stat(resolvedFile);
           if (!info.isFile()) throw new Error("Not a file.");
-          const types = {
-            "thumbnail.jpg": "image/jpeg",
-            "preview.jpg": "image/jpeg",
-            "session.webm": "video/webm",
-            "session.mp4": "video/mp4",
-            "metadata.json": "application/json",
-            "chapters.txt": "text/plain; charset=utf-8",
-            "highlights.json": "application/json",
-            "subtitles.vtt": "text/vtt; charset=utf-8",
-            "transcript.txt": "text/plain; charset=utf-8",
-          };
+          const type = types[fileId] || (fileId.endsWith(".jpg") ? "image/jpeg" : "video/mp4");
+          // Range requests let the portal seek in a video without downloading it all.
+          const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || "");
+          if (range && info.size > 0) {
+            let start = range[1] === "" ? Math.max(0, info.size - Number(range[2] || 0)) : Number(range[1]);
+            let end = range[1] === "" || range[2] === "" ? info.size - 1 : Number(range[2]);
+            end = Math.min(end, info.size - 1);
+            if (start > end || start >= info.size) {
+              response.writeHead(416, { ...corsHeaders(), "Content-Range": `bytes */${info.size}` });
+              response.end();
+              return;
+            }
+            response.writeHead(206, {
+              ...corsHeaders(),
+              "Content-Type": type,
+              "Content-Length": end - start + 1,
+              "Content-Range": `bytes ${start}-${end}/${info.size}`,
+              "Accept-Ranges": "bytes",
+              "Cache-Control": "private, max-age=60",
+            });
+            createReadStream(resolvedFile, { start, end }).pipe(response);
+            return;
+          }
           response.writeHead(200, {
             ...corsHeaders(),
-            "Content-Type": types[fileId],
+            "Content-Type": type,
             "Content-Length": info.size,
+            "Accept-Ranges": "bytes",
             "Cache-Control": "private, max-age=60",
           });
           createReadStream(resolvedFile).pipe(response);
@@ -899,6 +1015,66 @@ const server = createServer(async (request, response) => {
         return;
       }
       json(response, 200, { state: session.state });
+      return;
+    }
+    // The capture page's log of what happened (lib/recording-timeline.ts), as
+    // JSON lines in recording time; appended in batches every few seconds.
+    // The shots chosen in the portal's editor (lib/recording-timeline.ts EditDecisions).
+    if (request.method === "POST" && action === "edit") {
+      const directory = path.join(storageRoot, id);
+      if (!(await fileSize(path.join(directory, "timeline.jsonl")))) {
+        json(response, 404, { error: "This recording has no timeline." });
+        return;
+      }
+      const edit = await bodyJson(request);
+      if (!edit || !Array.isArray(edit.segments)) {
+        json(response, 400, { error: "Invalid edit." });
+        return;
+      }
+      await atomicJson(path.join(directory, "edit.json"), edit);
+      json(response, 200, { ok: true });
+      return;
+    }
+    // Make videos from the timeline, one after the other (render.js).
+    if (request.method === "POST" && action === "render") {
+      const directory = path.join(storageRoot, id);
+      if (!(await fileSize(path.join(directory, "timeline.jsonl"))) || !(await fileSize(path.join(directory, "session.webm")))) {
+        json(response, 404, { error: "This recording cannot be rendered (no timeline or audio)." });
+        return;
+      }
+      const body = await bodyJson(request);
+      let specs;
+      try {
+        specs = (Array.isArray(body?.outputs) ? body.outputs : []).slice(0, 4).map((raw) => renderer.cleanSpec(raw));
+      } catch (error) {
+        json(response, 400, { error: error instanceof Error ? error.message : "Invalid render." });
+        return;
+      }
+      if (!specs.length) {
+        json(response, 400, { error: "Nothing to render." });
+        return;
+      }
+      for (const spec of specs) {
+        await renderer.updateJob(id, spec.name, { ...spec, status: "queued", progress: 0, queuedAt: new Date().toISOString(), error: null });
+        enqueueWork(`${id} render ${spec.name}`, () => renderer.run(id, spec));
+      }
+      json(response, 202, { ok: true, queued: specs.map((spec) => spec.name) });
+      return;
+    }
+    if (request.method === "POST" && action === "timeline") {
+      if (!session) {
+        json(response, 404, { error: "Session is not active." });
+        return;
+      }
+      const body = (await bodyBuffer(request, 4 * 1024 * 1024)).toString("utf8");
+      const lines = body
+        .split("\n")
+        .filter((line) => line.trim().startsWith("{") && line.length < 512 * 1024);
+      if (lines.length) {
+        await session.prepare();
+        await appendFile(path.join(session.directory, "timeline.jsonl"), `${lines.join("\n")}\n`, { mode: 0o600 });
+      }
+      json(response, 202, { ok: true, lines: lines.length });
       return;
     }
     if (request.method === "POST" && action === "chunks") {
@@ -1007,7 +1183,7 @@ const server = createServer(async (request, response) => {
 
 server.listen(port, "127.0.0.1", () => {
   console.log(`Huddle recorder service listening on ${publicUrl}`);
-  void recoverIncompleteSessions();
+  void recoverIncompleteSessions().then(() => resumePostProcessing());
   void enforceRetention();
   setInterval(() => void enforceRetention(), 60 * 60 * 1000).unref();
 });

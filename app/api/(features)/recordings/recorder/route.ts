@@ -185,8 +185,18 @@ export async function POST(request: Request) {
   }
 
   if (status === "completed" && body.outputs?.length) {
-    await db.batch(
-      body.outputs.slice(0, 32).map((output) =>
+    const outputs = body.outputs.slice(0, 32);
+    const fileName = (output: { filename?: string }) =>
+      output.filename?.replace(/[^\w.-]+/g, "-").slice(0, 120) || "recording";
+    // Post-processing and renders report files one by one, and a render made
+    // again reports the same file: replace, never list it twice.
+    await db.batch([
+      ...outputs.map((output) =>
+        db
+          .prepare("DELETE FROM recording_outputs WHERE session_id = ? AND filename = ?")
+          .bind(row!.id, fileName(output)),
+      ),
+      ...outputs.map((output) =>
         db
           .prepare(
             `INSERT INTO recording_outputs
@@ -197,14 +207,14 @@ export async function POST(request: Request) {
             crypto.randomUUID(),
             row!.id,
             output.kind?.slice(0, 32) || "file",
-            output.filename?.replace(/[^\w.-]+/g, "-").slice(0, 120) || "recording",
+            fileName(output),
             output.contentType?.slice(0, 80) || "application/octet-stream",
             Math.max(0, Math.floor(Number(output.bytes) || 0)),
             output.checksum?.slice(0, 128) || null,
             now,
           ),
       ),
-    );
+    ]);
   }
   row = (await findRecording(db, row.id))!;
   if (body.status && previousStatus !== status) {

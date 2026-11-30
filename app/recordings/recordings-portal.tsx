@@ -70,7 +70,7 @@ export function RecordingsPortal() {
   const [resolution, setResolution] = useState("1920x1080");
   const [frameRate, setFrameRate] = useState("30");
   const [theme, setTheme] = useState("tavern");
-  const [separateAudio, setSeparateAudio] = useState(false);
+  const [separateAudio, setSeparateAudio] = useState(true);
   const [retentionDays, setRetentionDays] = useState("90");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");

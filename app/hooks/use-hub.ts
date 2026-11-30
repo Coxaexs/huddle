@@ -119,6 +119,11 @@ interface HubHandlers {
     payload: { action: "update" | "close"; activity?: unknown },
   ) => void;
   onDiceRoll?: (channelId: string, roll: DiceRollEvent) => void;
+  /** A chapter or highlight marker set in a room's recording. */
+  onRecordingMarker?: (
+    channelId: string,
+    payload: { sessionId: string; marker: { id: string; kind: "chapter" | "highlight"; name: string; atMs: number } },
+  ) => void;
   onCharacterPresentation?: (
     channelId: string,
     payload: {
@@ -451,6 +456,12 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
           case "dice-roll":
             handlersRef.current.onDiceRoll?.(payload.channelId, payload.roll);
             window.dispatchEvent(new CustomEvent("huddle-dice-roll", { detail: payload.roll }));
+            break;
+          case "recording-marker":
+            handlersRef.current.onRecordingMarker?.(payload.channelId, {
+              sessionId: payload.sessionId,
+              marker: payload.marker,
+            });
             break;
           case "character-presentation":
             handlersRef.current.onCharacterPresentation?.(payload.channelId, {

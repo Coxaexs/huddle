@@ -15,12 +15,14 @@ import {
   recordingState,
   safeScene,
   type RecordingRow,
+  recorderPost,
 } from "@/lib/recording";
 import { ensureSchema } from "@/lib/schema";
 import { findChannel, isServerMember } from "@/lib/servers";
 import { bindings } from "@/lib/storage";
 import { featureFlags } from "@/lib/features";
 import type { RecordingScene, RecordingState } from "@/lib/protocol";
+import { normalizeEdit } from "@/lib/recording-timeline";
 
 export const dynamic = "force-dynamic";
 
@@ -154,6 +156,8 @@ export async function POST(request: Request) {
     lockedSpeakerId?: string | null;
     eventId?: string;
     atMs?: number;
+    edit?: unknown;
+    outputs?: Array<Record<string, unknown>>;
   };
 
   if (body.action === "setup") {
@@ -397,6 +401,36 @@ export async function POST(request: Request) {
       atMs,
     });
     return Response.json({ ok: true });
+  }
+
+  // ── Remaking the video afterwards from the timeline ───────────────────────
+  if (body.action === "edit-save") {
+    if (row.status !== "completed") return error("Edit a recording once it is complete.", 409);
+    // A day is the longest recording the editor takes; the service checks the rest.
+    const edit = normalizeEdit(body.edit, 24 * 3_600_000);
+    if (!edit) return error("That edit is not valid.", 400);
+    const saved = await recorderPost(row.id, "edit", edit);
+    if (!saved.ok) return error(saved.error, saved.status);
+    await appendRecordingEvent(db, row, "edit.saved", user.id, { segments: edit.segments.length });
+    return Response.json({ ok: true });
+  }
+
+  if (body.action === "render") {
+    if (row.status !== "completed") return error("Render a recording once it is complete.", 409);
+    const outputs = (Array.isArray(body.outputs) ? body.outputs : []).slice(0, 4).map((output) => ({
+      name: String(output.name || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 48) || "episode",
+      layout: output.layout === "vertical" ? "vertical" : "landscape",
+      height: Number(output.height) || undefined,
+      fps: Number(output.fps) || undefined,
+      what: output.what === "highlights" || output.what === "range" ? output.what : "all",
+      range: output.range && typeof output.range === "object" ? output.range : undefined,
+      captions: output.captions === true,
+    }));
+    if (!outputs.length) return error("Choose something to render.", 400);
+    const started = await recorderPost(row.id, "render", { outputs });
+    if (!started.ok) return error(started.error, started.status);
+    await appendRecordingEvent(db, row, "render.queued", user.id, { outputs: outputs.map((o) => o.name) });
+    return Response.json(started.data);
   }
 
   if (body.action === "delete") {

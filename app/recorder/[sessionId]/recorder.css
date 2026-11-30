@@ -19,3 +19,20 @@
   color: #ff8792;
   font: 600 18px system-ui;
 }
+
+/* The render page (render/render-studio.tsx): letterboxed in the portal preview. */
+.render-studio canvas {
+  object-fit: contain;
+}
+
+.render-studio .render-status {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #d8cdbd;
+  font: 600 16px system-ui;
+  text-align: center;
+  padding: 24px;
+}

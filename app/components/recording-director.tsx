@@ -103,7 +103,8 @@ export function RecordingDirector({
   const [resolution, setResolution] = useState("1920x1080");
   const [frameRate, setFrameRate] = useState("30");
   const [theme, setTheme] = useState("tavern");
-  const [separateAudio, setSeparateAudio] = useState(false);
+  // Each voice on its own track: the video can be remixed and re-cut later.
+  const [separateAudio, setSeparateAudio] = useState(true);
   const [retentionDays, setRetentionDays] = useState("90");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [now, setNow] = useState(Date.now());
