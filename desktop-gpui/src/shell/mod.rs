@@ -79,6 +79,7 @@ mod switcher;
 mod help;
 mod dock;
 mod second_screen;
+mod party_stash;
 mod tutorial;
 
 use std::collections::{HashMap, HashSet};
@@ -349,6 +350,8 @@ pub struct Shell {
     /// 2nd Screen: its state once opened, and whether the dialog shows.
     second_screen: Option<second_screen::SecondScreen>,
     second_screen_open: bool,
+    /// The party stash dialog, while open.
+    party_stash: Option<party_stash::PartyStash>,
     /// The Help dialog.
     help: Option<help::Help>,
     /// The tabletop dock's panel is open, under the dice button there.
@@ -760,6 +763,7 @@ impl Shell {
             dock_at: None,
             second_screen: None,
             second_screen_open: false,
+            party_stash: None,
             pdf: Default::default(),
             server_folders: Vec::new(),
             open_folders: folders::load_open(),
@@ -1791,6 +1795,7 @@ impl Shell {
             "caption" => self.on_caption(&value, cx),
             "activity" => self.on_activity(&value, cx),
             "battlemap" => self.on_battlemap(&value),
+            "dnd-stash" => self.on_dnd_stash(&value, cx),
             // The Living Room's poses, venue and shared things, and the club's lights (use-hub.ts).
             "lounge" | "lounge-state" | "lounge-venue" | "lounge-shared" | "club" | "club-desk" | "club-fx" => self.on_lounge(&value),
             "dice-roll" => {

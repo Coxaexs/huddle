@@ -76,7 +76,7 @@ impl Shell {
                 }
             }
             "table" => self.open_tabletop(cx),
-            "stash" => self.set_notice("The party stash is not in this app yet; open it on the web.", cx),
+            "stash" => self.open_party_stash(cx),
             "vtt" => self.open_dnd_companion("/vtt", cx),
             "bard" => self.open_dnd_companion("/bard", cx),
             "recap" => self.run_command("/recap start".into(), cx),

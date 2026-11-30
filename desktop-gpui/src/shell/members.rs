@@ -431,6 +431,10 @@ impl gpui::Render for Shell {
                 window.focus(&gpui::Focusable::focus_handle(&self.header_search, cx));
                 self.header_search_changed(window, cx);
             }
+            // HOFFLE_DEV_STASH=coins|loot|quests: the party stash.
+            if std::env::var_os("HOFFLE_DEV_STASH").is_some() {
+                self.open_party_stash(cx);
+            }
             // HOFFLE_DEV_S2=1: the 2nd Screen dialog.
             if std::env::var_os("HOFFLE_DEV_S2").is_some() {
                 self.open_second_screen(cx);
@@ -1054,6 +1058,7 @@ impl gpui::Render for Shell {
             .children(self.render_tabletop_dock(cx))
             .children(self.render_help(window, cx))
             .children(self.render_second_screen(window, cx))
+            .children(self.render_party_stash(window, cx))
             .children(self.render_shortcuts(cx))
             .children(self.render_switcher(cx))
             .children(self.render_tutorial(window, cx))
@@ -1163,6 +1168,12 @@ impl gpui::Render for Shell {
                 // `?` outside a text box toggles the shortcuts too (use-shell-voice.ts).
                 if k.key_char.as_deref() == Some("?") && !k.modifiers.control && !k.modifiers.platform && window.focused(cx).is_none() {
                     this.toggle_shortcuts(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if k.key == "escape" && this.party_stash.is_some() {
+                    this.party_stash = None;
+                    cx.notify();
                     cx.stop_propagation();
                     return;
                 }
