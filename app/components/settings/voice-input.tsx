@@ -600,7 +600,7 @@ export function VoiceInput({
             <span>
               <strong>{t("settings.voice.voiceEffect")}</strong>
               <small>
-                {VOICE_EFFECTS.find((effect) => effect.id === settings.voiceEffect)?.hint}
+                {t(`settings.voice.effects.${settings.voiceEffect}.hint` as Parameters<typeof t>[0])}
                 {settings.voiceEffect !== "none" && t("settings.voice.voiceEffectRoom")}
               </small>
             </span>
@@ -610,7 +610,7 @@ export function VoiceInput({
               onChange={(event) => change({ voiceEffect: event.target.value as VoiceEffect })}
             >
               {VOICE_EFFECTS.map((effect) => (
-                <option key={effect.id} value={effect.id}>{effect.label}</option>
+                <option key={effect.id} value={effect.id}>{t(`settings.voice.effects.${effect.id}.label` as Parameters<typeof t>[0])}</option>
               ))}
             </select>
           </label>
