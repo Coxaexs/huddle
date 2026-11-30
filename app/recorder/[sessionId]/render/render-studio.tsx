@@ -69,6 +69,8 @@ interface Shown {
   scene: EditScene;
   focus: string | null;
   people: VoiceParticipant[];
+  /** The same people under their characters' names, for the table's name tags. */
+  tablePeople: VoiceParticipant[];
   speaking: Set<string>;
   roll: DiceRollEvent | null;
   caption: string;
@@ -153,13 +155,17 @@ function TableShot({ channelId, shown, visible }: { channelId: string; shown: Sh
   const room = useLivingRoom({
     roomId: channelId,
     connectionId: null,
-    participants: shown.people,
+    participants: shown.tablePeople,
     // A replay sends nothing: the recorded messages are the room.
     send: () => true,
   });
   useEffect(() => {
     if (!visible) return;
-    const timer = window.setTimeout(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "h" })), 50);
+    const timer = window.setTimeout(() => {
+      // A clean picture: the room's own buttons hidden ("h"), the camera a step closer to the table.
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "h" }));
+      document.querySelector(".render-table canvas")?.dispatchEvent(new WheelEvent("wheel", { deltaY: -260, bubbles: true, cancelable: true }));
+    }, 50);
     return () => window.clearTimeout(timer);
   }, [visible]);
   if (!visible) return null;
@@ -167,7 +173,7 @@ function TableShot({ channelId, shown, visible }: { channelId: string; shown: Sh
     <div className="render-table">
       <LivingRoomView
         room={{ ...room, open: true }}
-        participants={shown.people}
+        participants={shown.tablePeople}
         connectionId={null}
         speaking={shown.speaking}
         screens={[]}
@@ -328,8 +334,12 @@ export function RenderStudio() {
       }
     }
 
+    const tablePeople = people.map((person) => {
+      const card = state.presentations.find((entry) => entry.userId === person.id);
+      return card?.characterName ? ({ ...person, displayName: card.characterName } as VoiceParticipant) : person;
+    });
     flushSync(() =>
-      setShown({ t, scene, focus, people, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
+      setShown({ t, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
     );
 
     if (scene !== "table") {

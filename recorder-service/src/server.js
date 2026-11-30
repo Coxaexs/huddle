@@ -659,23 +659,47 @@ async function describeOutput(directory, kind, filename, contentType) {
 }
 
 /**
- * Post-processing runs one job at a time across all sessions (two cores: two
- * encodes side by side would only make both late). Each finished file is
- * reported on its own, so the portal fills in as they land.
+ * Heavy work runs one job at a time across all sessions (two cores: two
+ * encodes side by side would only make both late), most urgent first: a
+ * render someone asked for, then subtitles, then the background H.264 copy.
+ * Each finished file is reported on its own, so the portal fills in as they land.
  */
-let postQueue = Promise.resolve();
+const PRIORITY = { render: 3, thumbnail: 2, subtitles: 1, mp4: 0 };
+const workQueue = [];
+let working = false;
 const postQueued = new Set();
 
-function enqueueWork(label, task) {
-  postQueue = postQueue
-    .then(task)
-    .catch((error) => console.error(`[recorder] ${label}:`, error instanceof Error ? error.message : error));
+function enqueueWork(label, task, priority = PRIORITY.render) {
+  workQueue.push({ label, task, priority, at: Date.now() });
+  void drainWork();
+}
+
+async function drainWork() {
+  if (working) return;
+  working = true;
+  try {
+    while (workQueue.length) {
+      workQueue.sort((a, b) => b.priority - a.priority || a.at - b.at);
+      const job = workQueue.shift();
+      try {
+        await job.task();
+      } catch (error) {
+        console.error(`[recorder] ${job.label}:`, error instanceof Error ? error.message : error);
+      }
+    }
+  } finally {
+    working = false;
+  }
 }
 
 function enqueuePostProcess(id) {
   if (postQueued.has(id)) return;
   postQueued.add(id);
-  enqueueWork(`${id} post-processing`, () => postProcess(id).finally(() => postQueued.delete(id)));
+  const step = (name, priority, last = false) =>
+    enqueueWork(`${id} ${name}`, () => postProcess(id, name).finally(() => { if (last) postQueued.delete(id); }), priority);
+  step("thumbnail", PRIORITY.thumbnail);
+  step("subtitles", PRIORITY.subtitles);
+  step("mp4", PRIORITY.mp4, true);
 }
 
 /**
@@ -730,7 +754,7 @@ const renderer = createRenderer({
   preset: process.env.RENDER_PRESET || "veryfast",
 });
 
-async function postProcess(id) {
+async function postProcess(id, only) {
   const directory = path.join(storageRoot, id);
   const webm = path.join(directory, "session.webm");
   if (!(await fileSize(webm))) return;
@@ -738,7 +762,7 @@ async function postProcess(id) {
     callback({ sessionId: id, status: "completed", outputs: [await describeOutput(directory, kind, filename, contentType)] });
 
   const thumbnail = path.join(directory, "thumbnail.jpg");
-  if (!(await fileSize(thumbnail))) {
+  if (only === "thumbnail" && !(await fileSize(thumbnail))) {
     const part = `${thumbnail}.part`;
     await runThumbnail(webm, part);
     await rename(part, thumbnail);
@@ -746,7 +770,7 @@ async function postProcess(id) {
   }
 
   const subtitle = path.join(directory, "subtitles.vtt");
-  if (transcriptionExecutable && !(await fileSize(subtitle))) {
+  if (only === "subtitles" && transcriptionExecutable && !(await fileSize(subtitle))) {
     try {
       const part = path.join(directory, "subtitles.vtt.part");
       if (await runTranscription(webm, part)) {
@@ -768,7 +792,7 @@ async function postProcess(id) {
   }
 
   const mp4 = path.join(directory, "session.mp4");
-  if (!(await fileSize(mp4))) {
+  if (only === "mp4" && !(await fileSize(mp4))) {
     const part = path.join(directory, "session.mp4.part");
     await runFfmpeg(webm, part);
     await rename(part, mp4);
