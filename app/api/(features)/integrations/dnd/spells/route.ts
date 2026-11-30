@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     });
     if (!res.ok) return Response.json({ error: `No spell called “${name}”.` }, { status: 404 });
     const raw = (await res.json()) as {
-      name?: string; level?: number | string; school?: string; range?: string; concentration?: boolean;
+      name?: string; level?: number | string; school?: string; range?: string; concentration?: boolean; duration?: string;
       description?: string; higher_levels?: string; dice?: string | null;
       card?: { facts?: Array<{ label: string; value: string }> };
     };
@@ -47,6 +47,7 @@ export async function GET(request: Request) {
       school: clip(raw.school, 30),
       range,
       concentration: raw.concentration === true,
+      duration: clip(raw.duration, 60),
       area: spellArea(range, description),
       save: fact("save") ? clip(fact("save"), 20) : null,
       damageType: fact("damage type") ? clip(fact("damage type"), 30) : null,

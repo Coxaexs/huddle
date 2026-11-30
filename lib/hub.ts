@@ -1313,7 +1313,8 @@ export class HuddleHub extends DurableObject {
             type: "areas",
             room,
             people: this.seatedPeople(room),
-            areas: Object.values(next),
+            // An instant spell is a moment, not a template: the companion's map never keeps it.
+            areas: Object.values(next).filter((area) => !area.fleeting),
           });
           return;
         }

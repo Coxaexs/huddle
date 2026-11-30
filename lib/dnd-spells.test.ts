@@ -103,3 +103,25 @@ describe("inArea", () => {
     expect(areaColour(undefined)).toBe("#ffd27a");
   });
 });
+
+describe("areas that stay, and flyers over them", () => {
+  it("lets instant spells go and keeps lasting ones", async () => {
+    const { spellLingers } = await import("./dnd-spells");
+    expect(spellLingers({ concentration: false, duration: "Instantaneous" })).toBe(false);
+    expect(spellLingers({ concentration: true, duration: "Concentration, up to 1 minute" })).toBe(true);
+    expect(spellLingers({ concentration: false, duration: "1 hour" })).toBe(true);
+    expect(spellLingers({ concentration: false, duration: "" })).toBe(true);
+  });
+
+  it("does not catch someone flying high over a blast", async () => {
+    const { inArea } = await import("./dnd-spells");
+    const mpf = 0.024;
+    const fireball = { shape: "sphere" as const, size: 20, width: 0, fromSelf: false, x: 0, z: 0, ox: 0, oz: 0.5 };
+    expect(inArea(fireball, mpf, { x: 0.1, z: 0 })).toBe(true);
+    expect(inArea(fireball, mpf, { x: 0.1, z: 0, elevation: 10 })).toBe(true);
+    expect(inArea(fireball, mpf, { x: 0.1, z: 0, elevation: 40 })).toBe(false);
+    const breath = { shape: "cone" as const, size: 30, width: 0, fromSelf: true, x: 0.5, z: 0, ox: 0, oz: 0 };
+    expect(inArea(breath, mpf, { x: 0.5, z: 0 })).toBe(true);
+    expect(inArea(breath, mpf, { x: 0.5, z: 0, elevation: 30 })).toBe(false);
+  });
+});

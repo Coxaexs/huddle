@@ -1018,15 +1018,19 @@ export interface TableArea {
   ownerName: string;
   /** Hub clock (ms); the hub stamps it. */
   at: number;
+  /** An instant spell's area: it goes by itself (AREA_FLEETING_MS) and is never kept on the companion's map. */
+  fleeting?: boolean;
 }
 
 export type AreaOp =
-  | { op: "put"; id: string; spell: string; shape: AreaShape; size: number; width: number; fromSelf: boolean; x: number; z: number; ox: number; oz: number; colour: string; note: string }
+  | { op: "put"; id: string; spell: string; shape: AreaShape; size: number; width: number; fromSelf: boolean; x: number; z: number; ox: number; oz: number; colour: string; note: string; fleeting?: boolean }
   | { op: "remove"; id: string }
   | { op: "clear" };
 
 /** At most this many areas stand on the table; another takes the oldest off. */
 export const AREAS_MAX = 8;
+/** How long an instant spell's area stands, so everyone sees who it caught. */
+export const AREA_FLEETING_MS = 12_000;
 const AREA_SHAPES: AreaShape[] = ["sphere", "cone", "line", "cube"];
 
 export function sanitizeAreaOp(raw: unknown): AreaOp | null {
@@ -1049,11 +1053,24 @@ export function sanitizeAreaOp(raw: unknown): AreaOp | null {
     x: spot(value.x), z: spot(value.z), ox: spot(value.ox), oz: spot(value.oz),
     colour: typeof value.colour === "string" && /^#[0-9a-f]{6}$/i.test(value.colour) ? value.colour.toLowerCase() : "#ffd27a",
     note: str(value.note, 60).trim(),
+    ...(value.fleeting === true ? { fleeting: true } : {}),
   };
 }
 
 /** The table's areas after one request, or null when it is not `who`'s to make. */
 export function applyArea(
+  before: Record<string, TableArea>,
+  op: AreaOp,
+  who: { userId: string; name: string; isGm: boolean },
+  now: number,
+): Record<string, TableArea> | null {
+  // Instant spells whose moment has passed go first, whatever the request.
+  const areas = Object.fromEntries(Object.entries(before).filter(([, area]) => !(area.fleeting && now - area.at > AREA_FLEETING_MS)));
+  const faded = Object.keys(areas).length !== Object.keys(before).length;
+  return applyAreaOp(areas, op, who, now) ?? (faded ? areas : null);
+}
+
+function applyAreaOp(
   areas: Record<string, TableArea>,
   op: AreaOp,
   who: { userId: string; name: string; isGm: boolean },

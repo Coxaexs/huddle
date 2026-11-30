@@ -41,14 +41,15 @@ import { V5CharacterPanel, V5HeroCard, useCharacterDraft } from "./v5-sheet";
 import { useGameSystem } from "../lib/game-system";
 import { rouseRaisesHunger } from "@/lib/v5-sheet";
 import { V5_MAX_HUNGER } from "@/lib/v5-dice";
-import { areaColour, castDice, inArea, rangeFeet, type SpellInfo } from "@/lib/dnd-spells";
+import { areaColour, castDice, inArea, rangeFeet, spellLingers, type SpellInfo } from "@/lib/dnd-spells";
+import { TableAreaList } from "./table-areas";
 import type { Terrain } from "../lib/map-terrain";
 import {
   SCREEN_SIZES, buildScreenPage, pageForSystem, readLegacySheet, readNotes, readPlayerScreenOpen, readScreenChoice, saveNotes, savePlayerScreenOpen, saveScreenChoice, sheetOf,
   type ScreenPageId, type ScreenRole,
 } from "../lib/gm-screen";
 import { isFullscreen, onFullscreenChange, toggleFullscreen as toggleElementFullscreen } from "../lib/fullscreen";
-import { DEFAULT_SQUARES, LOUNGE_SWITCHES, TABLE_MOODS, addInitiative, clampPawnSpot, currentEntry, mapFromTable, removeInitiative, stepTurn, watchPosition, type AreaOp, type PawnKind, type PawnOp, type LoungeSwitches, type SpellFxEvent, type TableArea, type TableCard, type TableCharacter, type TableFog, type TableMood, type TablePawn, type WatchState } from "@/lib/lounge-shared";
+import { AREA_FLEETING_MS, DEFAULT_SQUARES, LOUNGE_SWITCHES, TABLE_MOODS, addInitiative, clampPawnSpot, currentEntry, mapFromTable, removeInitiative, stepTurn, watchPosition, type AreaOp, type PawnKind, type PawnOp, type LoungeSwitches, type SpellFxEvent, type TableArea, type TableCard, type TableCharacter, type TableFog, type TableMood, type TablePawn, type WatchState } from "@/lib/lounge-shared";
 import { attachWatchSource } from "../lib/watch-source";
 import { createRoomFollower, roomMoment } from "../lib/watch-sync";
 import { partyPlayerOn } from "../lib/tune-in";
@@ -722,6 +723,8 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   /** The table's sums for the render loop: scale, tags, who is in which area, and what is being aimed or measured. */
   const tableRef = useRef<{
     cell: number; metresPerFoot: number; shows: Map<string, PawnShow>; hits: Set<string>; areaHits: Map<string, string[]>;
+    /** The areas standing now (instant spells drop out after their moment). */
+    areas: Record<string, TableArea>;
     spots: Array<{ name: string; x: number; z: number; pad: number }>;
     aiming: AreaPreview | null; ruler: { from: { x: number; z: number }; limit: number | null } | null; ring: { at: { x: number; z: number }; feet: number } | null;
     place: (x: number, z: number) => void; tapArea: (id: string) => void;
@@ -730,7 +733,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     pingMode: boolean; ping: (x: number, z: number) => void;
     drawingFog: boolean; drawFogCorner: (x: number, z: number) => void;
   }>({
-    cell: 0.12, metresPerFoot: 0.024, shows: new Map(), hits: new Set(), areaHits: new Map(), spots: [], aiming: null, ruler: null, ring: null,
+    cell: 0.12, metresPerFoot: 0.024, shows: new Map(), hits: new Set(), areaHits: new Map(), areas: {}, spots: [], aiming: null, ruler: null, ring: null,
     place: () => undefined, tapArea: () => undefined, targeting: false, target: () => undefined,
     pingMode: false, ping: () => undefined, drawingFog: false, drawFogCorner: () => undefined,
   });
@@ -1706,7 +1709,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         if (overlay) {
           overlay.setScale(table.metresPerFoot);
           overlay.setSpots(table.spots);
-          overlay.setAreas(shared.areas, table.areaHits);
+          overlay.setAreas(table.areas, table.areaHits);
           overlay.setFog(shared.fog ?? null, { isGm: live.current.isGm, turns: shared.tablemap?.turns ?? 0, zoom: shared.tablemap?.zoom ?? 1 });
           overlay.setPreview(table.aiming);
           overlay.setRuler(table.ruler?.from ?? null, table.ruler?.limit ?? null);
@@ -2202,11 +2205,39 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     }
     return shows;
   }, [tablePawns, characters, gmUserId, isGm, room.shared.initiative, room.shared.fog, room.shared.tablemap, participants]);
-  /** Who stands in each spell's area (a caster is not caught in their own cone or aura). */
+  // An instant spell stands a moment (everyone sees who it caught), then goes by
+  // itself. Timed on this page's clock, which a recording's render replays too.
+  const fleetingSeen = useRef(new Map<string, number>());
+  const [fleetingTick, setFleetingTick] = useState(0);
+  const visibleAreas = useMemo(() => {
+    const now = performance.now();
+    const out: Record<string, TableArea> = {};
+    for (const [id, area] of Object.entries(room.shared.areas)) {
+      if (area.fleeting) {
+        const seen = fleetingSeen.current.get(id) ?? now;
+        fleetingSeen.current.set(id, seen);
+        if (now - seen >= AREA_FLEETING_MS) continue;
+      }
+      out[id] = area;
+    }
+    return out;
+    // fleetingTick: re-read when the next one's moment is over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.shared.areas, fleetingTick]);
+  useEffect(() => {
+    const now = performance.now();
+    const left = Object.values(visibleAreas)
+      .filter((area) => area.fleeting)
+      .map((area) => AREA_FLEETING_MS - (now - (fleetingSeen.current.get(area.id) ?? now)));
+    if (!left.length) return;
+    const timer = window.setTimeout(() => setFleetingTick((n) => n + 1), Math.max(50, Math.min(...left) + 30));
+    return () => window.clearTimeout(timer);
+  }, [visibleAreas]);
+  /** Who stands in each spell's area (a caster is not caught in their own cone or aura; a flyer may be over it). */
   const areaHits = useMemo(() => {
     const byArea = new Map<string, string[]>();
     const hit = new Set<string>();
-    for (const area of Object.values(room.shared.areas)) {
+    for (const area of Object.values(visibleAreas)) {
       const names: string[] = [];
       for (const pawn of Object.values(tablePawns)) {
         if (area.fromSelf && Math.hypot(pawn.x - area.ox, pawn.z - area.oz) < 0.01) continue;
@@ -2217,7 +2248,10 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       byArea.set(area.id, names);
     }
     return { byArea, hit };
-  }, [room.shared.areas, tablePawns, metresPerFoot, cell, pawnShows]);
+  }, [visibleAreas, tablePawns, metresPerFoot, cell, pawnShows]);
+  // Who an area caught, kept after it goes so the spell's card still says.
+  const castHits = useRef(new Map<string, string[]>());
+  for (const [id, names] of areaHits.byArea) castHits.current.set(id, names);
   const pawnSpots = useMemo(() => Object.values(tablePawns).map((pawn) => ({
     name: pawnShows.get(pawn.id)?.name ?? pawn.ownerName, x: pawn.x, z: pawn.z, pad: (PAWN_SQUARES[pawn.kind] * cell) / 2 * 0.9,
   })), [tablePawns, pawnShows, cell]);
@@ -2339,7 +2373,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   };
   const sendArea = (op: AreaOp) => room.setShared("area", op);
   tableRef.current = {
-    cell, metresPerFoot, shows: pawnShows, hits: areaHits.hit, areaHits: areaHits.byArea, spots: pawnSpots,
+    cell, metresPerFoot, shows: pawnShows, hits: areaHits.hit, areaHits: areaHits.byArea, areas: visibleAreas, spots: pawnSpots,
     aiming: aiming?.preview ?? null,
     ruler: targeting ? { from: targeting.from, limit: rangeFeet(targeting.spell.range) || null }
       : held ? { from: { x: held.x, z: held.z }, limit: combat ? Math.max(0, speedOf(held) - movedFeet(held)) : null } : null,
@@ -2351,7 +2385,10 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       const reach = rangeFeet(spell.range);
       const far = Math.hypot(x - preview.ox, z - preview.oz) / metresPerFoot;
       const warning = !preview.fromSelf && reach !== null && far > reach + 2.5 ? `That point is about ${Math.round(far / 5) * 5} ft away; ${spell.name} reaches ${reach} ft.` : null;
-      sendArea({ op: "put", id, spell: spell.name, shape: preview.shape, size: preview.size, width: preview.width, fromSelf: preview.fromSelf, x, z, ox: preview.ox, oz: preview.oz, colour: preview.colour, note });
+      // Fireball and the like are a moment; Web or Spirit Guardians stay until taken off.
+      const fleeting = !spellLingers(spell);
+      sendArea({ op: "put", id, spell: spell.name, shape: preview.shape, size: preview.size, width: preview.width, fromSelf: preview.fromSelf, x, z, ox: preview.ox, oz: preview.oz, colour: preview.colour, note, ...(fleeting ? { fleeting: true } : {}) });
+      if (fleeting) window.setTimeout(() => sendArea({ op: "remove", id }), AREA_FLEETING_MS);
       fireSpell({
         spell: spell.name, from: { x: preview.ox, z: preview.oz }, to: { x, z }, count: 1,
         area: { shape: preview.shape, size: preview.size, width: preview.width, fromSelf: preview.fromSelf },
@@ -2377,6 +2414,13 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       if (/^(misty step|dimension door|thunder step)$/i.test(spell.name) && myHero && !pawn) {
         const spot = clampPawnSpot(to.x, to.z);
         sendPawn({ op: "put", id: myHero.id, kind: myHero.kind, colour: myHero.colour, x: spot.x, z: spot.z, facing: myHero.facing, label: myHero.label });
+      }
+      // Fly and Levitate lift whoever they touch: your own pawn, or any pawn for the game master.
+      const lift = /^fly$/i.test(spell.name) ? 30 : /^levitate$/i.test(spell.name) ? 10 : 0;
+      const lifted = lift ? pawn ?? myHero ?? undefined : undefined;
+      if (lifted) {
+        if (isGm || lifted.owner === myUserId) sendPawn({ op: "meta", id: lifted.id, elevation: Math.max(lifted.elevation ?? 0, lift) });
+        else flashHint(`${nameOf(lifted)} rises with the ↑ on their own pawn's card.`);
       }
       setCast({ spell, slotLevel, dice, areaId: null, warning, target: pawn ? nameOf(pawn) : null });
       setTargeting(null);
@@ -2848,6 +2892,10 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
             />
           );
         })()}
+        <TableAreaList
+          areas={Object.values(visibleAreas)} hits={areaHits.byArea} isGm={isGm} myUserId={myUserId}
+          onRemove={(id) => sendArea({ op: "remove", id })} onClear={() => sendArea({ op: "clear" })}
+        />
         {vampire ? (myVampire?.v5 ? (
           <V5HeroCard character={myVampire} onChange={updateVampire} onEdit={() => setPanel("character")} onCommand={onCommand} />
         ) : !isGm && panel !== "character" ? (
@@ -2857,7 +2905,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
             character={myCharacterNow} onChange={setMine} onEdit={() => setPanel("character")}
             onCast={castSpell} onStopAiming={() => { setAimingState(null); setTargeting(null); }}
             aiming={aiming ? { name: aiming.spell.name, what: "click the map where it goes" } : targeting ? { name: targeting.spell.name, what: /^(misty step|dimension door|thunder step)$/i.test(targeting.spell.name) ? "click where you go" : "click a pawn or a spot" } : null}
-            cast={cast ? { ...cast, areaId: cast.areaId && room.shared.areas[cast.areaId] ? cast.areaId : null, inIt: cast.areaId ? areaHits.byArea.get(cast.areaId) : undefined } : null}
+            cast={cast ? { ...cast, areaId: cast.areaId && visibleAreas[cast.areaId] ? cast.areaId : null, inIt: cast.areaId ? areaHits.byArea.get(cast.areaId) ?? castHits.current.get(cast.areaId) : undefined } : null}
             onRoll={(dice) => onCommand?.(`/roll ${dice}`)} onCommand={onCommand} onOpenCompanion={(route) => void openDndCompanion(route, serverId)} edition={dndEdition}
             onTakeOff={(id) => sendArea({ op: "remove", id })} onDismissCast={() => setCast(null)}
           />
@@ -3194,6 +3242,14 @@ const LIVING_ROOM_CSS = `
 .lr-spells li { gap: 6px; }
 .lr-spells li small { opacity: 0.7; white-space: nowrap; }
 .lr-cast { display: grid; gap: 6px; padding: 7px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); }
+.lr-areas ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.lr-areas li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lr-areas li > i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.3); }
+.lr-areas li > span { flex: 1; min-width: 0; display: grid; }
+.lr-areas li b, .lr-areas li small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-areas li small { opacity: 0.75; }
+.lr-areas li button { flex: none; width: 24px; min-height: 24px !important; padding: 0 !important; }
+.lr-areas .lr-hero-head button { margin-left: auto; }
 .lr-aim { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .lr-aim button { flex: none; }
 .lr-hero-make { justify-self: end; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--lr-ink); background: var(--lr-panel); border: 1px solid var(--lr-edge); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); z-index: 2; }
