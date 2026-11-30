@@ -2,6 +2,7 @@
 //! unread messages lands on the first of them, with "N new messages since …" stuck to the top of
 //! the list until the newest message is in view or "Mark as read" is pressed.
 
+use crate::i18n::t;
 use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb};
 
 use super::Shell;
@@ -103,7 +104,7 @@ impl Shell {
                         cx.notify();
                     }
                 })))
-                .child(button("unread-dismiss").opacity(0.85).child("Mark as read").on_click(cx.listener(|this, _, _, cx| {
+                .child(button("unread-dismiss").opacity(0.85).child(t("railMenu.markServerRead")).on_click(cx.listener(|this, _, _, cx| {
                     this.unread_bar = None;
                     cx.notify();
                 })))

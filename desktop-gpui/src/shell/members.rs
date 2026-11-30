@@ -218,7 +218,7 @@ impl Shell {
                     .text_color(Theme::badge())
                     .cursor_pointer()
                     .hover(|s| s.bg(Theme::hover()))
-                    .child("Sign out")
+                    .child(t("auth.signOut"))
                     .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
             )
             .into_any_element()

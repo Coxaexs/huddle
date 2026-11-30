@@ -38,7 +38,7 @@ impl Shell {
         }
         let name = self.channel_by_id(&channel_id).map(|c| c.name.clone()).unwrap_or_default();
         let composer = cx.new(|cx| {
-            TextArea::new(format!("Message {name}"), cx).text(14., 21.).max_lines(6).placeholder_color(rgb(0x5a5275))
+            TextArea::new(tv("composer.messageAria", &[("channel", &(name).to_string())]), cx).text(14., 21.).max_lines(6).placeholder_color(rgb(0x5a5275))
         });
         let id = channel_id.clone();
         let sub = cx.subscribe_in(&composer, window, move |this, composer, event, _window, cx| match event {
@@ -518,8 +518,8 @@ impl Shell {
                     .line_height(px(18.))
                     .font_weight(FontWeight::BOLD)
                     .text_color(gpui::white())
-                    .child(div().px(px(6.)).py(px(2.)).rounded(px(4.)).bg(red).text_size(px(10.)).line_height(px(10.)).font_weight(FontWeight::BLACK).child("LIVE"))
-                    .child(div().max_w(px(200.)).truncate().child(format!("{name}'s Screen")))
+                    .child(div().px(px(6.)).py(px(2.)).rounded(px(4.)).bg(red).text_size(px(10.)).line_height(px(10.)).font_weight(FontWeight::BLACK).child(t("chat.renderer.live")))
+                    .child(div().max_w(px(200.)).truncate().child(tv("voiceStage.screenShare", &[("name", &(name).to_string())])))
                     .child(small_button("focus-viewers", "users"))
                     .child(small_button("focus-full", "maximize-2")),
             )
@@ -568,7 +568,7 @@ impl Shell {
                     .overflow_hidden()
                     .cursor_pointer()
                     .child(div().size_full().bg(gpui::black()).children(picture.map(|p| gpui::img(gpui::ImageSource::Render(p)).size_full().object_fit(gpui::ObjectFit::Cover))))
-                    .child(div().absolute().top(px(6.)).right(px(6.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(red).text_size(px(9.)).line_height(px(13.5)).font_weight(FontWeight::BLACK).text_color(gpui::white()).child("LIVE"))
+                    .child(div().absolute().top(px(6.)).right(px(6.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(red).text_size(px(9.)).line_height(px(13.5)).font_weight(FontWeight::BLACK).text_color(gpui::white()).child(t("chat.renderer.live")))
                     .child(
                         div()
                             .absolute()
@@ -841,7 +841,7 @@ impl Shell {
                             .font_weight(gpui::FontWeight::BOLD)
                             .underline()
                             .cursor_pointer()
-                            .child("Finish")
+                            .child(t("settings.studio.finish"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.hub.send(serde_json::json!({ "t": "voice-state", "important": false }));
                                 cx.notify();
@@ -1048,8 +1048,8 @@ impl Shell {
                     .text_size(px(13.))
                     .text_color(muted)
                     .child(ui::icon("message-circle", 32., muted))
-                    .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(format!("Welcome to the chat of {name}")))
-                    .child(div().text_center().child("Messages here stay with the voice channel, so anyone who joins later can read them.")),
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(tv("voice.chat.welcome", &[("channel", &(name).to_string())])))
+                    .child(div().text_center().child(t("voice.chat.welcomeHint"))),
             );
         }
         let mut previous: Option<&crate::model::Message> = None;

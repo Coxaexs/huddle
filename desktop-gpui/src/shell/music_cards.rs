@@ -1,6 +1,8 @@
 //! The music bot's cards (music-cards.tsx): room stats / Wrapped, the queue and the room settings.
 //! Their buttons run music commands in the card's voice room (`/api/music/command`).
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::Value;
@@ -303,7 +305,7 @@ impl Shell {
         let room = p.get("voiceChannelId").and_then(Value::as_str).map(str::to_string);
         let mut chart = div().relative().mt(px(18.)).flex().flex_col().child(Self::music_section_title("Top tracks").mb(px(10.)));
         if songs.is_empty() {
-            chart = chart.child(div().text_size(px(12.)).italic().text_color(muted).child("Play a few tracks and your top room history will appear here."));
+            chart = chart.child(div().text_size(px(12.)).italic().text_color(muted).child(t("music.card.statsEmpty")));
         }
         let button_w = 10. + 13. + 5. + f32::from(ui::text_width(window, "Play", FontWeight::EXTRA_BOLD, 11.)) + 10. + 2.;
         let info_w = inner - 12. - 28. - 40. - button_w - 30.;
@@ -354,7 +356,7 @@ impl Shell {
                             .cursor_pointer()
                             .hover(|s| s.bg(Theme::lavender()).text_color(gpui::white()))
                             .child(ui::icon("play", 13., ink))
-                            .child("Play")
+                            .child(t("lp.play"))
                             .on_click(cx.listener(move |this, _, _, cx| this.run_music_command(command.clone(), room.clone(), cx))),
                     ),
             );
@@ -367,7 +369,7 @@ impl Shell {
             .map(|a| a.iter().filter_map(|e| Some((e.get(0)?.as_str()?.to_string(), e.get(1)?.as_f64()?))).collect())
             .unwrap_or_default();
         if !listeners.is_empty() {
-            let chips: Vec<(String, String)> = listeners.iter().map(|(name, count)| (name.clone(), format!("{} plays", *count as i64))).collect();
+            let chips: Vec<(String, String)> = listeners.iter().map(|(name, count)| (name.clone(), tv("music.card.playsCount", &[("count", &(*count as i64).to_string())]))).collect();
             let widths: Vec<f32> = chips
                 .iter()
                 .map(|(name, plays)| 12. + 13. + 6. + f32::from(ui::text_width(window, &format!(" {name}"), FontWeight::BOLD, 12.)) + 6. + 6. + f32::from(ui::text_width(window, plays, FontWeight::BLACK, 12.)) + 12. + 2.)
@@ -450,7 +452,7 @@ impl Shell {
         let n = queue.len();
         let title = "Room Music Queue";
         let small = if n > 0 { format!("{n} track{} waiting in queue", if n == 1 { "" } else { "s" }) } else { "The queue is currently empty".into() };
-        let pill = if n > 0 { format!("{n} QUEUED") } else { "READY".into() };
+        let pill = if n > 0 { tv("music.card.queuedBadge", &[("count", &(n).to_string())]) } else { "READY".into() };
         let title_w = f32::from(ui::text_width(window, title, FontWeight::BOLD, 16.));
         let small_w = f32::from(ui::text_width(window, &small, FontWeight::NORMAL, 12.8));
         let pill_text = f32::from(ui::text_width(window, &pill, FontWeight::BLACK, 10.)) + pill.chars().count() as f32 * 0.8;
@@ -563,14 +565,14 @@ impl Shell {
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(lavender).child("NOW PLAYING"))
+                            .child(div().text_size(px(10.)).line_height(px(15.)).font_weight(FontWeight::EXTRA_BOLD).text_color(lavender).child(t("music.card.nowPlayingBadge")))
                             .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(ui::fit(window, &title, FontWeight::EXTRA_BOLD, 13., px(details_w))))
                             .when_some(artist, |d, a| d.child(div().text_size(px(11.)).line_height(px(16.5)).text_color(muted).child(a))),
                     )
                     .child(self.music_small_button(format!("mskip-{}", message.id), "skip-forward", "Skip", "/skip".into(), room.clone(), cx)),
             );
         }
-        let mut chart = div().relative().mt(px(18.)).flex().flex_col().child(Self::music_section_title(&format!("Up Next ({n})")).mb(px(10.)));
+        let mut chart = div().relative().mt(px(18.)).flex().flex_col().child(Self::music_section_title(&tv("music.card.upNext", &[("count", &(n).to_string())])).mb(px(10.)));
         if queue.is_empty() {
             // `p.music-empty` takes the message paragraph's 16px italic, with the command in mono.
             let (before, code, after) = ("The queue is empty. Use ", "/play song name", " to add tracks.");
@@ -786,7 +788,7 @@ impl Shell {
             }
             grid = grid.child(line);
         }
-        card = card.child(Self::music_label("Playback & AI Controls").relative().mb(px(8.))).child(grid);
+        card = card.child(Self::music_label(&t("music.card.playbackAi")).relative().mb(px(8.))).child(grid);
         // Mood radio, when the bot has stations with songs.
         let stations: Vec<Value> = settings.get("radio_stations").and_then(Value::as_array).map(|a| a.iter().filter(|s| s.get("songs").and_then(Value::as_f64).unwrap_or(0.) > 0.).cloned().collect()).unwrap_or_default();
         let radio = settings.get("radio").and_then(Value::as_str).map(str::to_string);
@@ -803,7 +805,7 @@ impl Shell {
             if radio.is_some() {
                 items.push(("/radio off".into(), "Off".into(), false));
             }
-            card = card.child(Self::music_label("Mood Radio").relative().mt(px(14.)).mb(px(8.))).child(self.music_filter_row(message, "mr", items, room.clone(), inner, window, cx));
+            card = card.child(Self::music_label(&t("music.card.moodRadio")).relative().mt(px(14.)).mb(px(8.))).child(self.music_filter_row(message, "mr", items, room.clone(), inner, window, cx));
         }
         // Crossfade: 0–10 s, in the first of two columns.
         let crossfade = settings.get("crossfade_seconds").and_then(Value::as_f64).unwrap_or(0.).clamp(0., 10.);
@@ -811,7 +813,7 @@ impl Shell {
         let fill = (crossfade / 10.) as f32;
         let (room2, card_id) = (room.clone(), message.id.clone());
         let spot = super::profile_card::spot();
-        card = card.child(Self::music_label("Mix & Transition Timings").relative().mt(px(14.)).mb(px(10.))).child(
+        card = card.child(Self::music_label(&t("music.card.mixTimings")).relative().mt(px(14.)).mb(px(10.))).child(
             div()
                 .relative()
                 .w(px(slider_w))
@@ -826,7 +828,7 @@ impl Shell {
                         .line_height(px(16.5))
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_color(muted)
-                        .child("Crossfade")
+                        .child(t("music.card.crossfade"))
                         .child(div().font_weight(FontWeight::BLACK).text_color(ink).child(format!("{}s", crossfade as i64))),
                 )
                 .child(
@@ -854,11 +856,11 @@ impl Shell {
         let filter = settings.get("audio_filter").and_then(Value::as_str).filter(|f| !f.is_empty()).unwrap_or("off").to_string();
         let presets = [("off", "Clean"), ("bassboost", "Bass Boost"), ("nightcore", "Nightcore"), ("slowed", "Slowed"), ("8d", "8D Spatial"), ("karaoke", "Karaoke")];
         let items: Vec<(String, String, bool)> = presets.iter().map(|(id, label)| (format!("/filter {id}"), label.to_string(), filter == *id)).collect();
-        card = card.child(Self::music_label("Audio Effects & Filters").relative().mt(px(14.)).mb(px(8.))).child(self.music_filter_row(message, "mf", items, room.clone(), inner, window, cx));
+        card = card.child(Self::music_label(&t("music.card.audioEffects")).relative().mt(px(14.)).mb(px(8.))).child(self.music_filter_row(message, "mf", items, room.clone(), inner, window, cx));
         // Your mic: the singing voice (autotune) is not in this app's voice chain yet.
         let hint = if filter == "karaoke" { "Sing along with autotune" } else { "Autotune on your mic" };
         let height = Self::toggle_height(window, "Singing voice", hint, cell);
-        card = card.child(Self::music_label("Your Mic").relative().mt(px(14.)).mb(px(8.))).child(
+        card = card.child(Self::music_label(&t("music.card.yourMic")).relative().mt(px(14.)).mb(px(8.))).child(
             div().relative().flex().child(
                 Self::music_toggle(format!("msing-{}", message.id), "Singing voice", hint, false, cell, height)
                     .on_click(cx.listener(|this, _, _, cx| this.set_notice("The singing voice is not in this app yet.", cx))),

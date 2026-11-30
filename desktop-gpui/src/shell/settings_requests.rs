@@ -1,6 +1,8 @@
 //! Settings → Ideas & Bug Reports (app/components/requests-tab.tsx): send kiwi and flo a feature
 //! request, bug report, improvement or anything else; see your own; the staff inbox for them.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use crate::i18n::Upper;
 use gpui::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde::Deserialize;
@@ -96,10 +98,10 @@ impl Shell {
                 TextInput::new(placeholder.to_string(), cx).look(Look { size, line_height: 20., height: 20., color: gpui::white().into(), placeholder: rgb(GRAY5).into() })
             })
         };
-        let title = field("e.g. Add custom soundboard, Discord server sync, Fix mic gate...", 14., cx);
-        let search = field("Search requests by title, text, or author...", 12., cx);
+        let title = field(&t("settings.requests.titlePlaceholder"), 14., cx);
+        let search = field(&t("settings.requests.searchPlaceholder"), 12., cx);
         let details = cx.new(|cx| {
-            TextArea::new("Explain your idea, what you'd like it to do, or any helpful context. The more details you share, the better!", cx)
+            TextArea::new(t("settings.requests.detailsPlaceholder"), cx)
                 .text(14., 20.)
                 .min_height(100.)
                 .max_lines(12)
@@ -108,7 +110,7 @@ impl Shell {
                 .placeholder_color(rgb(GRAY5))
         });
         let note = cx.new(|cx| {
-            TextArea::new("e.g. Added in current release! / Working on this right now.", cx).text(12., 16.).min_height(32.).max_lines(6).enter_newline().color(gpui::white()).placeholder_color(rgb(GRAY5))
+            TextArea::new(t("settings.requests.responseNotePlaceholder"), cx).text(12., 16.).min_height(32.).max_lines(6).enter_newline().color(gpui::white()).placeholder_color(rgb(GRAY5))
         });
         let subs = vec![
             cx.subscribe_in(&title, window, |this, input, event, window, cx| match event {
@@ -214,8 +216,8 @@ impl Shell {
                 match result {
                     Ok(v) => {
                         let to: Vec<String> = v.get("deliveredTo").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
-                        let recipients = if to.is_empty() { "Delivered to kiwi and flo via DM!".to_string() } else { format!("Delivered directly to {} via DM!", to.join(" and ")) };
-                        r.success = Some(format!("Your request was sent successfully! {recipients}"));
+                        let recipients = if to.is_empty() { "Delivered to kiwi and flo via DM!".to_string() } else { tv("settings.requests.deliveredTo", &[("names", &(to.join(" and ")).to_string())]) };
+                        r.success = Some(tv("settings.requests.sentSuccess", &[("recipient", &(recipients).to_string())]));
                         r.title.update(cx, |i, cx| i.set_text(String::new(), cx));
                         r.details.update(cx, |a, cx| a.set_value("", cx));
                         this.load_requests(cx);
@@ -325,7 +327,7 @@ impl Shell {
                                         .items_center()
                                         .gap(px(8.))
                                         .child(div().size(px(32.)).rounded(px(8.)).bg(Hsla::from(rgb(0x10b981)).opacity(0.2)).border_1().border_color(Hsla::from(rgb(0x10b981)).opacity(0.3)).flex().items_center().justify_center().child(ui::icon("sparkles", 18., rgb(0x34d399))))
-                                        .child(div().text_size(px(20.)).line_height(px(28.)).font_weight(FontWeight::BOLD).text_color(white).child("Make a Request")),
+                                        .child(div().text_size(px(20.)).line_height(px(28.)).font_weight(FontWeight::BOLD).text_color(white).child(t("settings.requests.heroTitle"))),
                                 )
                                 .child({
                                     // One paragraph, the two names bold and coloured inside it.
@@ -348,11 +350,11 @@ impl Shell {
                                 .flex_none()
                                 .flex()
                                 .gap(px(8.))
-                                .child(small_button("req-dm-kiwi".into(), None, "🥝 DM Kiwi".into()).tooltip(ui::tooltip("Open direct message with kiwi")).on_click(cx.listener(|this, _, window, cx| this.open_dm_from_settings(KIWI, window, cx))))
+                                .child(small_button("req-dm-kiwi".into(), None, "🥝 DM Kiwi".into()).tooltip(ui::tooltip(t("settings.requests.dmKiwiTitle"))).on_click(cx.listener(|this, _, window, cx| this.open_dm_from_settings(KIWI, window, cx))))
                                 .child(
                                     small_button("req-dm-flo".into(), None, "Flo (@..)".into())
                                         .child(ui::icon("message-circle", 13., rgb(0xc084fc)))
-                                        .tooltip(ui::tooltip("Open direct message with flo"))
+                                        .tooltip(ui::tooltip(t("settings.requests.dmFloTitle")))
                                         .on_click(cx.listener(|this, _, window, cx| this.open_dm_from_settings(FLO, window, cx))),
                                 ),
                         ),
@@ -398,7 +400,7 @@ impl Shell {
             "mine" => {
                 let mut list = div().flex().flex_col().gap(px(12.));
                 if r.loading {
-                    list = list.child(div().py(px(48.)).text_center().text_size(px(12.)).text_color(rgb(GRAY4)).child("Loading requests..."));
+                    list = list.child(div().py(px(48.)).text_center().text_size(px(12.)).text_color(rgb(GRAY4)).child(t("settings.requests.loading")));
                 } else if r.list.is_empty() {
                     list = list.child(
                         div()
@@ -413,8 +415,8 @@ impl Shell {
                             .flex_col()
                             .items_center()
                             .child(div().mb(px(8.)).child(ui::icon("lightbulb", 32., rgb(GRAY5))))
-                            .child(div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(GRAY3)).child("No requests submitted yet"))
-                            .child(div().mt(px(4.)).max_w(px(384.)).text_center().text_size(px(12.)).line_height(px(16.)).text_color(rgb(GRAY5)).child("Got a suggestion or found an issue? Use the New Request tab to send a direct note to kiwi and flo."))
+                            .child(div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(GRAY3)).child(t("settings.requests.emptyTitle")))
+                            .child(div().mt(px(4.)).max_w(px(384.)).text_center().text_size(px(12.)).line_height(px(16.)).text_color(rgb(GRAY5)).child(t("settings.requests.emptySub")))
                             .child(
                                 div()
                                     .id("req-create")
@@ -429,7 +431,7 @@ impl Shell {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(white)
                                     .cursor_pointer()
-                                    .child("Create Request")
+                                    .child(t("settings.requests.createBtn"))
                                     .on_click(cx.listener(|this, _, _, cx| this.requests_subtab("submit", cx))),
                             ),
                     );
@@ -459,7 +461,7 @@ impl Shell {
                                                     .id(SharedString::from(format!("req-del-{id}")))
                                                     .p(px(4.))
                                                     .cursor_pointer()
-                                                    .tooltip(ui::tooltip("Delete this request"))
+                                                    .tooltip(ui::tooltip(t("settings.requests.deleteTitle")))
                                                     .child(ui::icon("trash-2", 13., rgb(GRAY5)))
                                                     .on_click(cx.listener(move |this, _, _, cx| this.change_request(id.clone(), None, cx))),
                                             )
@@ -483,7 +485,7 @@ impl Shell {
                                             .text_size(px(12.))
                                             .line_height(px(16.))
                                             .text_color(rgb(0xe9d5ff))
-                                            .child(div().mb(px(4.)).flex().items_center().gap(px(6.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xd8b4fe)).child(ui::icon("message-square", 12., rgb(0xd8b4fe))).child("Note from Kiwi & Flo:"))
+                                            .child(div().mb(px(4.)).flex().items_center().gap(px(6.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xd8b4fe)).child(ui::icon("message-square", 12., rgb(0xd8b4fe))).child(t("settings.requests.noteFromStaff")))
                                             .child(note),
                                     )
                                 }),
@@ -571,7 +573,7 @@ impl Shell {
                             .flex()
                             .flex_col()
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(ok.clone()))
-                            .child(div().id("req-view-mine").mt(px(8.)).underline().cursor_pointer().child("View in My Requests →").on_click(cx.listener(|this, _, _, cx| this.requests_subtab("mine", cx)))),
+                            .child(div().id("req-view-mine").mt(px(8.)).underline().cursor_pointer().child(t("settings.requests.viewInMine")).on_click(cx.listener(|this, _, _, cx| this.requests_subtab("mine", cx)))),
                     ),
             );
         }
@@ -596,7 +598,7 @@ impl Shell {
             div()
                 .flex()
                 .flex_col()
-                .child(div().mb(px(8.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(GRAY3)).child("Request Type"))
+                .child(div().mb(px(8.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(GRAY3)).child(t("settings.requests.requestType")))
                 .child(cats),
         )
         .child(div().flex().flex_col().child(field_head("Title / Summary", format!("{title_len}/150"))).child(boxed(r.title.clone().into_any_element())))
@@ -614,7 +616,7 @@ impl Shell {
                         .text_size(px(11.))
                         .line_height(px(16.5))
                         .text_color(rgb(GRAY4))
-                        .child("Directly notified:")
+                        .child(t("settings.requests.directlyNotified"))
                         .child(div().font_weight(FontWeight::BOLD).child("kiwi"))
                         .child("&")
                         .child(div().font_weight(FontWeight::BOLD).child("flo")),
@@ -690,9 +692,9 @@ impl Shell {
         }
         let mut list = div().flex().flex_col().gap(px(12.));
         if r.loading {
-            list = list.child(div().py(px(48.)).text_center().text_size(px(12.)).text_color(rgb(GRAY4)).child("Loading requests..."));
+            list = list.child(div().py(px(48.)).text_center().text_size(px(12.)).text_color(rgb(GRAY4)).child(t("settings.requests.loading")));
         } else if shown.is_empty() {
-            list = list.child(div().py(px(48.)).rounded(px(12.)).border_1().border_dashed().border_color(line).text_center().text_size(px(12.)).text_color(rgb(GRAY5)).child("No matching requests found."));
+            list = list.child(div().py(px(48.)).rounded(px(12.)).border_1().border_dashed().border_color(line).text_center().text_size(px(12.)).text_color(rgb(GRAY5)).child(t("settings.requests.noMatch")));
         }
         for x in shown {
             let id = x.id.clone();
@@ -700,7 +702,7 @@ impl Shell {
             let author = x.user.clone();
             let (_, cat_label, cat_icon, _, cat_color) = CATEGORIES.iter().find(|c| c.0 == x.category).copied().unwrap_or(CATEGORIES[0]);
             let cc: Hsla = rgb(cat_color).into();
-            let mut statuses = div().flex().flex_wrap().items_center().gap(px(6.)).child(div().mr(px(4.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(rgb(GRAY4)).child("Set status:"));
+            let mut statuses = div().flex().flex_wrap().items_center().gap(px(6.)).child(div().mr(px(4.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(rgb(GRAY4)).child(t("settings.requests.setStatus")));
             for (st, label, _, base, text) in STATUSES {
                 let current = x.status == st;
                 let rid = id.clone();
@@ -781,7 +783,7 @@ impl Shell {
                                         .text_color(rgb(0xe5e7eb))
                                         .cursor_pointer()
                                         .child(ui::icon("message-circle", 12., rgb(0xe5e7eb)))
-                                        .child("DM Author")
+                                        .child(t("settings.requests.dmAuthor"))
                                         .on_click(cx.listener(move |this, _, window, cx| this.open_dm_from_settings(&who, window, cx)))
                                 }))
                                 .child({
@@ -840,20 +842,20 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .gap(px(8.))
-                        .child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xd8b4fe)).child("Response Note (sent to author via DM when updated):"))
+                        .child(div().text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xd8b4fe)).child(t("settings.requests.responseNoteLabel")))
                         .child(div().px(px(12.)).py(px(6.)).rounded(px(4.)).bg(gpui::black().opacity(0.5)).border_1().border_color(line).child(r.note.clone()))
                         .child(
                             div()
                                 .flex()
                                 .justify_end()
                                 .gap(px(8.))
-                                .child(div().id("req-note-cancel").px(px(10.)).py(px(4.)).text_size(px(12.)).text_color(rgb(GRAY4)).cursor_pointer().child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                                .child(div().id("req-note-cancel").px(px(10.)).py(px(4.)).text_size(px(12.)).text_color(rgb(GRAY4)).cursor_pointer().child(t("common.cancel")).on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(s) = this.settings.as_mut() {
                                         s.requests.editing_note = None;
                                         cx.notify();
                                     }
                                 })))
-                                .child(div().id("req-note-save").px(px(12.)).py(px(4.)).rounded(px(4.)).bg(rgb(0x9333ea)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(white).cursor_pointer().child("Save Note").on_click(cx.listener(move |this, _, _, cx| {
+                                .child(div().id("req-note-save").px(px(12.)).py(px(4.)).rounded(px(4.)).bg(rgb(0x9333ea)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(white).cursor_pointer().child(t("settings.requests.saveNote")).on_click(cx.listener(move |this, _, _, cx| {
                                     let draft = this.settings.as_ref().map(|s| s.requests.note.read(cx).value()).unwrap_or_default();
                                     let note = if draft.trim().is_empty() { Value::Null } else { json!(draft.trim()) };
                                     this.change_request(save.clone(), Some(json!({ "responseNote": note })), cx);

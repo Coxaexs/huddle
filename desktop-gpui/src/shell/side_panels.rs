@@ -2,6 +2,8 @@
 //! saved messages, mentions, and the search strip above the messages; and jumping to a message
 //! they point at (use-shell-history.ts jumpToMessage).
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use gpui::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Subscription, Window, div, prelude::*, px, rgb, rgba};
 use serde::Deserialize;
 
@@ -150,7 +152,7 @@ impl Shell {
     fn open_search_panel(&mut self, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let channel = self.channel().map(|c| c.name.clone()).unwrap_or_default();
         let input = cx.new(|cx| {
-            TextInput::new(format!("Search #{channel}'s server…"), cx).look(crate::input::Look {
+            TextInput::new(tv("chat.search.placeholder", &[("channel", &(channel).to_string())]), cx).look(crate::input::Look {
                 size: 16.,
                 line_height: 24.,
                 height: 24.,
@@ -324,9 +326,9 @@ impl Shell {
         match panel {
             Panel::Pins => {
                 let title = self.channel().map(|c| c.name.clone()).unwrap_or_default();
-                body = body.child(head(format!("Pinned in {title}"), "pins-close"));
+                body = body.child(head(tv("chat.pins.title", &[("channel", &(title).to_string())]), "pins-close"));
                 if self.panels.pins.is_empty() {
-                    body = body.child(empty("Nothing pinned yet. Hover a message and press the pin."));
+                    body = body.child(empty(&t("chat.pins.empty")));
                 }
                 let can_pin = self.can_pin();
                 for (n, pin) in self.panels.pins.iter().enumerate() {
@@ -365,7 +367,7 @@ impl Shell {
                                                 .text_size(px(12.))
                                                 .font_weight(FontWeight::MEDIUM)
                                                 .text_color(rgb(0xf87171))
-                                                .child("Unpin")
+                                                .child(t("chat.pins.unpin"))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     cx.stop_propagation();
                                                     this.unpin_from_panel(unpin.clone(), cx);
@@ -382,11 +384,11 @@ impl Shell {
                 }
             }
             Panel::Saved => {
-                body = body.child(head("Saved messages".into(), "saved-close"));
+                body = body.child(head(t("chat.saved.title").into(), "saved-close"));
                 match &self.panels.saved {
-                    None => body = body.child(empty("Loading…")),
+                    None => body = body.child(empty(&t("chat.saved.loading"))),
                     Some(list) if list.is_empty() => {
-                        body = body.child(empty("Nothing saved yet. Hover a message and press the bookmark to keep it here."))
+                        body = body.child(empty(&t("chat.saved.empty")))
                     }
                     Some(list) => {
                         for entry in list {
@@ -439,7 +441,7 @@ impl Shell {
                 }
             }
             Panel::Mentions => {
-                body = body.child(head("Mentions".into(), "mentions-close"));
+                body = body.child(head(t("chat.mentions.title").into(), "mentions-close"));
                 let unread = self.panels.mentions.as_ref().map(|l| l.iter().filter(|e| !e.read).count()).unwrap_or(0);
                 let tab = |id: &'static str, label: String, active: bool, unread_tab: bool| {
                     div()
@@ -471,7 +473,7 @@ impl Shell {
                         .child(tab("tab-unread", if unread > 0 { format!("Unread ({unread})") } else { "Unread".into() }, on_unread, true)),
                 );
                 match &self.panels.mentions {
-                    None => body = body.child(empty("Loading…")),
+                    None => body = body.child(empty(&t("chat.saved.loading"))),
                     Some(list) => {
                         let shown: Vec<_> = list.iter().filter(|e| !on_unread || !e.read).collect();
                         if shown.is_empty() {
@@ -586,7 +588,7 @@ impl Shell {
             );
         }
         if query.chars().count() >= 2 && self.panels.results.is_empty() {
-            results = results.child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child("Nothing matched that."));
+            results = results.child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(t("chat.search.empty")));
         }
         Some(
             div()

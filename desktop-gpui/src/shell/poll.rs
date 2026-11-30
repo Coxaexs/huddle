@@ -1,6 +1,7 @@
 //! PollCard (poll-card.tsx): the question with Public/Private, a bar per option (click to vote,
 //! again to take it back), who voted (public polls), and the totals. Tallies arrive over the hub.
 
+use crate::i18n::t;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb};
 use serde_json::Value;
 
@@ -181,7 +182,7 @@ impl Shell {
                                 .text_size(px(11.))
                                 .line_height(px(16.5))
                                 .text_color(rgb(0x9ca3af))
-                                .child(div().font_weight(FontWeight::MEDIUM).text_color(rgb(0xd1d5db)).child("Voted by:"))
+                                .child(div().font_weight(FontWeight::MEDIUM).text_color(rgb(0xd1d5db)).child(t("chat.poll.votedBy")))
                                 .child(names.join(", ")),
                         )
                     }),

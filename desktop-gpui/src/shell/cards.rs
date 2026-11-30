@@ -1,6 +1,7 @@
 //! Bot cards that take the place of a message's text: LyricsNow (components/lyrics-now.tsx) and
 //! the /ask answer (components/ai-answer-card.tsx).
 
+use crate::i18n::t;
 use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, Pixels, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::Value;
@@ -122,7 +123,7 @@ impl Shell {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child("Lyrics now"))
+                            .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(t("chat.renderer.musicLyrics")))
                             .when(!subtitle.is_empty(), |d| {
                                 d.child(
                                     div()
@@ -226,7 +227,7 @@ impl Shell {
                         .line_height(px(18.))
                         .text_color(Theme::lavender())
                         .child(ui::icon("message-square", 13., Theme::lavender()))
-                        .child("Ask a follow-up"),
+                        .child(t("chat.ai.askFollowUp")),
                 ),
             )
             .into_any_element()
@@ -422,7 +423,7 @@ impl Shell {
                             .id(SharedString::from(format!("roll-again-{key}")))
                             .cursor_pointer()
                             .hover(move |s| s.bg(accent.opacity(0.12)))
-                            .tooltip(ui::tooltip("Roll the same thing yourself"))
+                            .tooltip(ui::tooltip(t("dndExtra.rollAgainTitle")))
                             .on_click(cx.listener(move |this, _, _, cx| this.run_command(command.clone(), cx)))
                             .flex_none()
                             .h(px(31.4))
@@ -435,7 +436,7 @@ impl Shell {
                             .line_height(px(19.375))
                             .font_weight(FontWeight::BOLD)
                             .text_color(Theme::ink())
-                            .child("Roll again"),
+                            .child(t("dndExtra.rollAgain")),
                     )
                 })
                 .into_any_element()

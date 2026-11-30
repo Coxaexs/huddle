@@ -1,6 +1,7 @@
 //! MessageLinkCard (message-link-card.tsx): under a copied message link, who said it, where and
 //! what; clicking it opens the message. One the viewer cannot read gets an "unavailable" card.
 
+use crate::i18n::t;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px};
 use serde_json::Value;
 
@@ -118,7 +119,7 @@ impl Shell {
                 .cursor_pointer()
                 // color-mix(panel 75%, lavender 10%): the two normalised, at 85%.
                 .hover(|s| s.bg(crate::theme::mix(Theme::panel(), 0.75 / 0.85, Theme::lavender()).opacity(0.85)))
-                .tooltip(ui::tooltip("Jump to message"))
+                .tooltip(ui::tooltip(t("chat.linkCard.jumpTitle")))
                 .child(body)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Some(channel) = channel.clone() {

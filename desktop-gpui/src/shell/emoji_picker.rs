@@ -2,6 +2,8 @@
 //! emoji, the web's own emoji list by category, and the preview footer. Used for reactions (floating
 //! beside the message) and by the composer's emoji button.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use std::sync::OnceLock;
 
 use gpui::{
@@ -90,7 +92,7 @@ impl Focusable for EmojiPicker {
 impl EmojiPicker {
     pub fn new(custom: Vec<Emoji>, absolute: impl Fn(&str) -> String + 'static, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| {
-            TextInput::new("Search emojis...", cx).look(Look {
+            TextInput::new(t("chat.emoji.searchPlaceholder"), cx).look(Look {
                 size: 13.5,
                 line_height: 36.,
                 height: 36.,
@@ -278,7 +280,7 @@ impl Render for EmojiPicker {
             scroll = scroll.child(
                 div()
                     .flex_none()
-                    .child(Self::header("search", format!("Search Results ({count})")))
+                    .child(Self::header("search", tv("chat.emoji.searchResults", &[("count", &(count).to_string())])))
                     .child(self.grid("search", cells, empty)),
             );
         } else {
@@ -372,11 +374,11 @@ impl Render for EmojiPicker {
                             .flex()
                             .flex_col()
                             .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(gpui::white()).child(format!(":{name}:")))
-                            .child(div().text_size(px(10.5)).line_height(px(15.75)).text_color(rgb(0x949ba4)).child("Hold Alt to favorite")),
+                            .child(div().text_size(px(10.5)).line_height(px(15.75)).text_color(rgb(0x949ba4)).child(t("chat.emoji.holdAltTip"))),
                     )
                     .into_any_element()
             }
-            None => div().child("Select an emoji").into_any_element(),
+            None => div().child(t("chat.emoji.selectPlaceholder")).into_any_element(),
         };
 
         div()

@@ -4,6 +4,8 @@
 //! the pointer. Pictures come from AVFoundation (video_clip.rs) paced to a clock that starts with
 //! the sound, which is decoded and played like a voice message.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -498,7 +500,7 @@ impl Shell {
                     .cursor_pointer()
                     .hover(|s| s.bg(gpui::white().opacity(0.1)).text_color(gpui::white()))
                     .child(ui::icon("download", 13., white(0.5)))
-                    .child("Download")
+                    .child(t("common.download"))
                     .on_click({
                         let link = link.clone();
                         move |_, _, cx| cx.open_url(&link)
@@ -553,7 +555,7 @@ impl Shell {
                         .text_color(gpui::white())
                         .cursor_pointer()
                         .child(ui::icon("download", 13., gpui::white()))
-                        .child(format!("Download {clean}"))
+                        .child(tv("chat.file.downloadNamed", &[("name", &(clean).to_string())]))
                         .on_click(move |_, _, cx| cx.open_url(&link)),
                 )
                 .into_any_element(),

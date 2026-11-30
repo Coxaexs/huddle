@@ -1,6 +1,7 @@
 //! The composer's "More tools" popover (composer.tsx `.mobile-composer-menu-popover`) and the
 //! Create a Poll dialog (components/poll-dialog.tsx).
 
+use crate::i18n::tv;
 use crate::i18n::Upper;
 use gpui::{AnyElement, AppContext as _, Context, Entity, Focusable as _, FontWeight, Hsla, SharedString, Subscription, Window, div, prelude::*, px, relative, rgb, rgba};
 use serde_json::json;
@@ -104,8 +105,8 @@ impl Shell {
 
     pub(super) fn open_poll_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let look = || Look { size: 14., line_height: 21., height: 21., color: rgb(0xf2f3f5).into(), placeholder: Hsla::from(rgb(0xf2f3f5)).opacity(0.5) };
-        let question = cx.new(|cx| TextInput::new("Ask a question (e.g., What game should we play tonight?)", cx).look(look()));
-        let options = (1..=2).map(|n| cx.new(|cx| TextInput::new(format!("Option {n}"), cx).look(look()))).collect::<Vec<_>>();
+        let question = cx.new(|cx| TextInput::new(t("poll.questionPlaceholder"), cx).look(look()));
+        let options = (1..=2).map(|n| cx.new(|cx| TextInput::new(tv("poll.optionPlaceholder", &[("num", &(n).to_string())]), cx).look(look()))).collect::<Vec<_>>();
         let mut subs = vec![self.poll_sub(&question, window, cx)];
         for o in &options {
             subs.push(self.poll_sub(o, window, cx));
@@ -231,7 +232,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().flex().items_center().gap(px(8.)).child(ui::icon("vote", 20., rgb(0x7c86ff))).child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child("Create a Poll")))
+                    .child(div().flex().items_center().gap(px(8.)).child(ui::icon("vote", 20., rgb(0x7c86ff))).child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(t("poll.createTitle"))))
                     .child(div().id("poll-close").cursor_pointer().child(ui::icon("x", 18., rgb(0x949ba4))).on_click(cx.listener(|this, _, _, cx| {
                         this.poll_dialog = None;
                         cx.notify();
@@ -243,13 +244,13 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(16.))
-                    .child(div().flex().flex_col().gap(px(8.)).child(label("Poll Question")).child(field(&d.question)))
+                    .child(div().flex().flex_col().gap(px(8.)).child(label(&t("poll.questionLabel"))).child(field(&d.question)))
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(8.))
-                            .child(label("Options (Minimum 2)"))
+                            .child(label(&t("poll.optionsLabel")))
                             .child(options)
                             .when(d.options.len() < 10, |g| {
                                 g.child(
@@ -273,11 +274,11 @@ impl Shell {
                                             .text_color(rgb(0xdbdee1))
                                             .cursor_pointer()
                                             .child(ui::icon("plus", 16., rgb(0xdbdee1)))
-                                            .child("Add Option")
+                                            .child(t("poll.addOption"))
                                             .on_click(cx.listener(|this, _, window, cx| {
                                                 let n = this.poll_dialog.as_ref().map_or(0, |d| d.options.len()) + 1;
                                                 let look = Look { size: 14., line_height: 21., height: 21., color: rgb(0xf2f3f5).into(), placeholder: Hsla::from(rgb(0xf2f3f5)).opacity(0.5) };
-                                                let input = cx.new(|cx| TextInput::new(format!("Option {n}"), cx).look(look));
+                                                let input = cx.new(|cx| TextInput::new(tv("poll.optionPlaceholder", &[("num", &(n).to_string())]), cx).look(look));
                                                 let sub = this.poll_sub(&input, window, cx);
                                                 if let Some(d) = this.poll_dialog.as_mut() {
                                                     d.options.push(input);
@@ -421,7 +422,7 @@ impl Shell {
             (div().font_weight(FontWeight::BOLD).child("B").into_any_element(), ("**".to_string(), "**".to_string())),
             (div().italic().child("I").into_any_element(), ("*".into(), "*".into())),
             (div().underline().child("U").into_any_element(), ("__".into(), "__".into())),
-            (div().line_through().child("S").into_any_element(), ("~~".into(), "~~".into())),
+            (div().line_through().child(t("customize.size.small")).into_any_element(), ("~~".into(), "~~".into())),
             (text("▒"), ("||".into(), "||".into())),
             (div().font_family(crate::theme::MONO_FONT).child("</>").into_any_element(), ("`".into(), "`".into())),
             (div().text_size(px(10.8)).child("-#").into_any_element(), ("-# ".into(), String::new())),
@@ -519,12 +520,12 @@ impl Shell {
             .text_size(px(11.))
             .line_height(px(15.4))
             .text_color(muted)
-            .child("Or type them:")
+            .child(t("chat.textStyle.hintLead"))
             .child(code("[c=red]hi[/c]"))
             .child(code("[f=comic]hi[/f]"))
             .child(code("[c=pink]hi[/c=blue]"))
             .child(code("[wave]hi[/wave]"))
-            .child("— Messenger Plus! style.");
+            .child(t("chat.textStyle.hintTail"));
 
         Some(
             div()
@@ -541,19 +542,19 @@ impl Shell {
                 .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.35), offset: gpui::point(px(0.), px(24.)), blur_radius: px(60.), spread_radius: px(0.) }])
                 .text_size(px(13.))
                 .line_height(px(19.5))
-                .child(heading("Style", true))
+                .child(heading(&t("chat.textStyle.style"), true))
                 .child(style)
-                .child(heading("Colour", false))
+                .child(heading(&t("chat.textStyle.colour"), false))
                 .child(colours)
-                .child(heading("Gradient", false))
+                .child(heading(&t("chat.textStyle.gradient"), false))
                 .child(gradients)
-                .child(heading("Highlight", false))
+                .child(heading(&t("rec.highlight"), false))
                 .child(highlights)
-                .child(heading("Font", false))
+                .child(heading(&t("chat.textStyle.font"), false))
                 .child(fonts)
-                .child(heading("Size", false))
+                .child(heading(&t("chat.textStyle.size"), false))
                 .child(sizes)
-                .child(heading("Effects", false))
+                .child(heading(&t("chat.textStyle.effects"), false))
                 .child(effects)
                 .child(hint)
                 .into_any_element(),

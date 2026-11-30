@@ -2,6 +2,7 @@
 //! cosmetics.css): the rail of decoration tiles, the live preview card, the details tabs and the
 //! save bar. At this window size the details sit under the preview (cosmetics.css ≤1380px).
 
+use crate::i18n::t;
 use gpui::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::{Value, json};
 
@@ -166,7 +167,7 @@ impl Shell {
         let name = field(&me.username, me.display_name.clone(), cx);
         let pronouns = field("Add your pronouns", me.pronouns.clone(), cx);
         let tagline = field("Pixel artist, coffee addict…", me.tagline.clone(), cx);
-        let status = field("What's on your mind?", custom_status_text(&me.custom_status), cx);
+        let status = field(&t("status.custom.message"), custom_status_text(&me.custom_status), cx);
         let letters = cx.new(|cx| {
             let mut i = TextInput::new("", cx).look(look(14.5)).centered();
             i.set_text(me.avatar.clone(), cx);
@@ -470,7 +471,7 @@ impl Shell {
                 cx.notify();
             }
         };
-        let group = |title: &'static str| div().mt(px(26.)).flex().flex_col().child(div().mb(px(10.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child(title));
+        let group = |title: String| div().mt(px(26.)).flex().flex_col().child(div().mb(px(10.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child(title));
         let half = (281. - 12.) / 2.;
         let rail = div()
             .id("pe-rail")
@@ -488,7 +489,7 @@ impl Shell {
             .border_color(line)
             .flex()
             .flex_col()
-            .child(div().text_size(px(21.)).line_height(px(31.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child("Main Profile"))
+            .child(div().text_size(px(21.)).line_height(px(31.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(t("profileEditor.mainProfile")))
             .child(div().mt(px(4.)).text_size(px(12.5)).line_height(px(18.75)).text_color(muted).child("Changes show up on the right as you make them."))
             .child(
                 div().mt(px(14.)).flex().child(
@@ -505,7 +506,7 @@ impl Shell {
                         .items_center()
                         .gap(px(6.))
                         .cursor_pointer()
-                        .group("pe-looks")
+                        .group("pe-looks".to_string())
                         // background-size 200%: half the gradient shows, and hover slides to the other half.
                         // (gpui clips to rectangles, so each half is its own rounded picture)
                         .children(crate::cssbg::picture("linear-gradient(100deg, rgb(255, 122, 184), rgb(167, 139, 250))", 132., 34., 17., scale).map(|bg| gpui::img(gpui::ImageSource::Render(bg)).absolute().top_0().left_0().w(px(132.)).h(px(34.))))
@@ -516,7 +517,7 @@ impl Shell {
                         .on_click(cx.listener(not_here("Browsing looks"))),
                 ),
             )
-            .child(group("Display Name Style").child(
+            .child(group(t("settings.studio.title.name")).child(
                 tile("pe-style")
                     .h(px(84.))
                     .px(px(18.))
@@ -530,7 +531,7 @@ impl Shell {
                     .child(hover_label("pe-style", "pencil", "Add", true))
                     .on_click(cx.listener(not_here("Styling your name"))),
             ))
-            .child(group("Nameplate").child(
+            .child(group("Nameplate".to_string()).child(
                 tile("pe-nameplate")
                     .h(px(76.))
                     .px(px(16.))
@@ -543,7 +544,7 @@ impl Shell {
                     .child(hover_label("pe-nameplate", "pencil", "Add", false))
                     .on_click(cx.listener(not_here("Nameplates"))),
             ))
-            .child(group("Avatar & Decoration").child(
+            .child(group("Avatar & Decoration".to_string()).child(
                 div()
                     .flex()
                     .gap(px(12.))
@@ -569,7 +570,7 @@ impl Shell {
                             .on_click(cx.listener(not_here("Avatar decorations"))),
                     ),
             ))
-            .child(group("Theme & Banner").child(
+            .child(group("Theme & Banner".to_string()).child(
                 div()
                     .flex()
                     .gap(px(12.))
@@ -606,26 +607,26 @@ impl Shell {
                     ),
             ))
             .when(e.panel.is_some(), |d| d.child(self.render_profile_panel(e, cx)))
-            .child(group("Card Theme").child(
+            .child(group(t("settings.studio.title.card")).child(
                 tile("pe-card")
                     .h(px(84.))
                     .px(px(16.))
                     .flex()
                     .flex_col()
                     .justify_center()
-                    .child(div().text_size(px(13.5)).font_weight(FontWeight::BOLD).text_color(ink).child("No theme"))
+                    .child(div().text_size(px(13.5)).font_weight(FontWeight::BOLD).text_color(ink).child(t("settings.studio.noTheme")))
                     .child(div().text_size(px(12.)).text_color(muted).child("Two colours across your whole card"))
                     .child(hover_label("pe-card", "palette", "Add", true))
                     .on_click(cx.listener(not_here("Card themes"))),
             ))
-            .child(group("Profile Effect & Frame").child(
+            .child(group("Profile Effect & Frame".to_string()).child(
                 div()
                     .flex()
                     .gap(px(12.))
                     .child(tile("pe-effect").size(px(half)).child(plus()).child(hover_label("pe-effect", "pencil", "Add", false)).on_click(cx.listener(not_here("Profile effects"))))
                     .child(tile("pe-frame").size(px(half)).child(plus()).child(hover_label("pe-frame", "pencil", "Add", false)).on_click(cx.listener(not_here("Profile frames")))),
             ))
-            .child(group("Voice").child(
+            .child(group("Voice".to_string()).child(
                 tile("pe-voice")
                     .h(px(84.))
                     .px(px(16.))
@@ -727,7 +728,7 @@ impl Shell {
                     .gap(px(10.))
                     .child(div().when(dirty, |d| d.flex_1()).min_w_0().text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::SEMIBOLD).text_color(gpui::white()).child(text))
                     .when(dirty, |d| {
-                        d.child(div().id("pe-reset").h(px(38.)).px(px(12.)).flex().items_center().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(gpui::white()).cursor_pointer().hover(|s| s.underline()).child("Reset").on_click(cx.listener(|this, _, _, cx| this.reset_profile(cx))))
+                        d.child(div().id("pe-reset").h(px(38.)).px(px(12.)).flex().items_center().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(gpui::white()).cursor_pointer().hover(|s| s.underline()).child(t("buddy.reset")).on_click(cx.listener(|this, _, _, cx| this.reset_profile(cx))))
                             .child(
                                 div()
                                     .id("pe-save")
@@ -1002,11 +1003,11 @@ impl Shell {
                         }
                     }));
                 body = body
-                    .child(field("Display Name", Some(format!("{name_len}/40"))).child(input(e.name.clone().into_any_element(), false)).child(style_link))
-                    .child(field("Pronouns", None).child(input(e.pronouns.clone().into_any_element(), false)).child(chips))
-                    .child(field("Tagline", None).child(input(e.tagline.clone().into_any_element(), false)).child(hint("A short line under your name.")))
-                    .child(field("Custom Status", None).child(input(e.status.clone().into_any_element(), false)).child(emojis).child(hint("Shows as a bubble beside your avatar.")))
-                    .child(field("Avatar Letters", None).child(input(e.letters.clone().into_any_element(), true).font_weight(FontWeight::BOLD)).child(hint("Shown when you have no picture.")));
+                    .child(field(&t("profileEditor.displayName"), Some(format!("{name_len}/40"))).child(input(e.name.clone().into_any_element(), false)).child(style_link))
+                    .child(field(&t("profileEditor.pronouns"), None).child(input(e.pronouns.clone().into_any_element(), false)).child(chips))
+                    .child(field(&t("profileEditor.tagline"), None).child(input(e.tagline.clone().into_any_element(), false)).child(hint(&t("profileEditor.taglineHint"))))
+                    .child(field(&t("profileEditor.customStatus"), None).child(input(e.status.clone().into_any_element(), false)).child(emojis).child(hint(&t("profileEditor.customStatusHint"))))
+                    .child(field(&t("profileEditor.avatarLetters"), None).child(input(e.letters.clone().into_any_element(), true).font_weight(FontWeight::BOLD)).child(hint(&t("profileEditor.avatarLettersHint"))));
             }
             "about" => {
                 let bio_len = e.bio.read(cx).value().chars().count();
@@ -1052,8 +1053,8 @@ impl Shell {
                     );
                 }
                 body = body
-                    .child(field("About Me", Some(format!("{bio_len}/500"))).child(input(e.bio.clone().into_any_element(), false)))
-                    .child(field("Pride Badges", None).child(grid).child(hint("Optional, up to 4. These are public, so pick only what you want to share.")));
+                    .child(field(&t("profileEditor.aboutMe"), Some(format!("{bio_len}/500"))).child(input(e.bio.clone().into_any_element(), false)))
+                    .child(field(&t("profileEditor.prideBadges"), None).child(grid).child(hint(&t("profileEditor.prideBadgesHint"))));
             }
             _ => {
                 body = body.child(div().p(px(18.)).rounded(px(12.)).border_1().border_dashed().border_color(ink.opacity(0.15)).text_center().text_size(px(13.)).text_color(muted).child("Not in this app yet: edit this part of your profile on the web."));

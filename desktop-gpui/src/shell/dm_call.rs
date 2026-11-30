@@ -5,6 +5,8 @@
 //! and the call's buttons. Coming back to a call (another device, a restart) rebuilds it from the
 //! room. Video calls start as voice calls here: this app does not send a camera yet.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use std::time::{Duration, Instant};
 
 use gpui::{AnimationExt, AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, rgb};
@@ -299,8 +301,8 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(px(10.))
-                        .child(round("call-decline", 0xef4444, gpui::hsla(0., 0.84, 0.6, 0.45), "phone-off").tooltip(ui::tooltip("Decline Call")).on_click(cx.listener(|this, _, _, cx| this.decline_dm_call(cx))))
-                        .child(round("call-accept", 0x22c55e, gpui::hsla(142. / 360., 0.71, 0.45, 0.45), if incoming.video { "video" } else { "phone-call" }).tooltip(ui::tooltip("Accept Call")).on_click(cx.listener(|this, _, _, cx| this.accept_dm_call(cx)))),
+                        .child(round("call-decline", 0xef4444, gpui::hsla(0., 0.84, 0.6, 0.45), "phone-off").tooltip(ui::tooltip(t("chat.overlay.declineCall"))).on_click(cx.listener(|this, _, _, cx| this.decline_dm_call(cx))))
+                        .child(round("call-accept", 0x22c55e, gpui::hsla(142. / 360., 0.71, 0.45, 0.45), if incoming.video { "video" } else { "phone-call" }).tooltip(ui::tooltip(t("chat.overlay.acceptCall"))).on_click(cx.listener(|this, _, _, cx| this.accept_dm_call(cx)))),
                 )
                 .into_any_element(),
         )
@@ -324,12 +326,12 @@ impl Shell {
         }
         let joined = self.call.as_ref().is_some_and(|c| c.channel_id == channel) || placing.is_some();
         let status = match (&ringing, placing) {
-            (Some(p), _) => format!("Calling {}…", p.name),
+            (Some(p), _) => tv("voice.dmCall.calling", &[("name", &(p.name).to_string())]),
             (None, Some(c)) if joined => {
                 let s = c.start.elapsed().as_secs();
                 format!("{}:{:02}", s / 60, s % 60)
             }
-            _ => format!("{} in the call", people.len()),
+            _ => tv("voice.dmCall.inCall", &[("count", &(people.len()).to_string())]),
         };
         let connected = ringing.is_none();
         let speaking = self.call.as_ref().filter(|c| c.channel_id == channel).map(|c| c.speaking.clone()).unwrap_or_default();
@@ -406,9 +408,9 @@ impl Shell {
                 )
                 .child(
                     group()
-                        .child(ctrl("dmc-camera", "video-off", Theme::ink()).tooltip(ui::tooltip("Turn on camera")).on_click(cx.listener(|this, _, _, cx| this.set_notice("The camera is not in this app yet.", cx))))
-                        .child(ctrl("dmc-screen", "monitor", Theme::ink()).tooltip(ui::tooltip("Share screen")).on_click(cx.listener(|this, _, _, cx| this.set_notice("Sharing your screen is not in this app yet.", cx))))
-                        .child(ctrl("dmc-full", "maximize-2", Theme::ink()).tooltip(ui::tooltip("Open full call view")).on_click(cx.listener(move |this, _, window, cx| this.open_stage(room.clone(), window, cx)))),
+                        .child(ctrl("dmc-camera", "video-off", Theme::ink()).tooltip(ui::tooltip(t("voice.dmCall.cameraOn"))).on_click(cx.listener(|this, _, _, cx| this.set_notice("The camera is not in this app yet.", cx))))
+                        .child(ctrl("dmc-screen", "monitor", Theme::ink()).tooltip(ui::tooltip(t("members.shareScreen"))).on_click(cx.listener(|this, _, _, cx| this.set_notice("Sharing your screen is not in this app yet.", cx))))
+                        .child(ctrl("dmc-full", "maximize-2", Theme::ink()).tooltip(ui::tooltip(t("voice.dmCall.openFullView"))).on_click(cx.listener(move |this, _, window, cx| this.open_stage(room.clone(), window, cx)))),
                 )
                 .child(
                     div()
@@ -443,7 +445,7 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .child(ui::icon("phone", 18., gpui::white()))
-                    .child("Join call")
+                    .child(t("voice.dmCall.joinCall"))
                     .on_click(cx.listener(move |this, _, _, cx| this.join_dm_room(room.clone(), cx))),
             )
         };

@@ -9,6 +9,7 @@ use gpui::{
     SharedString, Subscription, Window, div, prelude::*, px,
 };
 
+use crate::i18n::t;
 use crate::api::{self, Client, LoginOutcome};
 use crate::input::{InputEvent, TextInput};
 use crate::model::User;
@@ -47,13 +48,13 @@ pub fn take_first_run() -> Option<String> {
 impl LoginView {
     pub fn new(base: String, username: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let user_input = cx.new(|cx| {
-            let mut input = TextInput::new("Username", cx);
+            let mut input = TextInput::new(t("account.username"), cx);
             if let Some(name) = &username {
                 input.set_text(name.clone(), cx);
             }
             input
         });
-        let password = cx.new(|cx| TextInput::new("Password", cx).masked());
+        let password = cx.new(|cx| TextInput::new(t("account.password"), cx).masked());
         let code = cx.new(|cx| TextInput::new("6-digit code or a recovery code", cx));
         let subs = vec![
             cx.subscribe_in(&user_input, window, |this, _, event, window, cx| {
@@ -245,7 +246,7 @@ impl Render for LoginView {
         }
         let second_step = self.ticket.is_some();
         let base = self.base.clone();
-        let label = |text: &'static str| div().text_size(px(12.)).text_color(Theme::muted()).mb_1().child(text);
+        let label = |text: String| div().text_size(px(12.)).text_color(Theme::muted()).mb_1().child(text);
 
         let mut card = div()
             .w(px(380.))
@@ -272,11 +273,11 @@ impl Render for LoginView {
             }));
 
         if second_step {
-            card = card.child(div().child(label("Code")).child(self.code.clone()));
+            card = card.child(div().child(label(t("gate.label.code"))).child(self.code.clone()));
         } else {
             card = card
-                .child(div().child(label("Username")).child(self.username.clone()))
-                .child(div().child(label("Password")).child(self.password.clone()));
+                .child(div().child(label(t("auth.username"))).child(self.username.clone()))
+                .child(div().child(label(t("auth.password"))).child(self.password.clone()));
         }
         if let Some(error) = &self.error {
             card = card.child(div().text_size(px(13.)).text_color(Theme::coral()).child(error.clone()));

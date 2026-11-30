@@ -2,6 +2,7 @@
 //! webhooks-settings, discord-bridge-settings, dnd-settings and game-server-settings): the app cards,
 //! Feeds, Webhooks, the Discord Bridge, Bots, Tabletop, the Minecraft server and the developer note.
 
+use crate::i18n::tv;
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -171,9 +172,9 @@ fn feed_ago(iso: Option<&str>) -> String {
     if minutes < 1 {
         "just now".into()
     } else if minutes < 60 {
-        format!("{minutes}m ago")
+        tv("intg.ago.minutes", &[("n", &(minutes).to_string())])
     } else if minutes < 48 * 60 {
-        format!("{}h ago", (minutes as f64 / 60.).round() as i64)
+        tv("intg.ago.hours", &[("n", &((minutes as f64 / 60.).round() as i64).to_string())])
     } else {
         local_date(at)
     }
@@ -188,11 +189,11 @@ fn bridge_ago(iso: Option<&str>) -> String {
     }
     let minutes = (seconds as f64 / 60.).round() as i64;
     if minutes < 60 {
-        return format!("{minutes} min ago");
+        return tv("intg.br.minAgo", &[("n", &(minutes).to_string())]);
     }
     let hours = (minutes as f64 / 60.).round() as i64;
     if hours < 48 {
-        return format!("{hours} h ago");
+        return tv("intg.br.hAgo", &[("n", &(hours).to_string())]);
     }
     local_date(at)
 }
@@ -520,7 +521,7 @@ impl Shell {
                     let input = i.feed_url.clone();
                     input.update(cx, |x, cx| x.clear(cx));
                 }
-                this.server_notice(format!("#{channel_name} now follows {title}."), cx);
+                this.server_notice(tv("intg.feeds.followed", &[("channel", &(channel_name).to_string()), ("title", &(title).to_string())]), cx);
             },
             |this, e, _| {
                 if let Some(i) = this.integ() {
@@ -547,7 +548,7 @@ impl Shell {
                         }
                     }
                 }
-                this.server_notice(format!("{title} now posts to #{name}."), cx);
+                this.server_notice(tv("intg.feeds.moved", &[("title", &(title).to_string()), ("channel", &(name).to_string())]), cx);
             },
             |this, e, cx| this.server_notice(if e.is_empty() { "Could not move the feed.".into() } else { e }, cx),
             cx,
@@ -582,7 +583,7 @@ impl Shell {
                     input.update(cx, |x, cx| x.clear(cx));
                 }
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                this.server_notice("Webhook created and its URL copied.".into(), cx);
+                this.server_notice(t("intg.hooks.created").into(), cx);
             },
             |this, e, cx| {
                 if let Some(i) = this.integ() {
@@ -632,7 +633,7 @@ impl Shell {
                         if let Some(list) = this.integ().and_then(|i| i.feeds.as_mut()).and_then(|d| d["feeds"].as_array_mut()) {
                             list.retain(|f| f["id"] != id.as_str());
                         }
-                        this.server_notice(format!("Stopped following {title}."), cx);
+                        this.server_notice(tv("intg.feeds.stopped", &[("title", &(title).to_string())]), cx);
                     },
                     |this, e, cx| this.server_notice(if e.is_empty() { "Could not remove the feed.".into() } else { e }, cx),
                     cx,
@@ -647,7 +648,7 @@ impl Shell {
                         if let Some(list) = this.integ().and_then(|i| i.hooks.as_mut()).and_then(|d| d["webhooks"].as_array_mut()) {
                             list.retain(|h| h["id"] != id.as_str());
                         }
-                        this.server_notice(format!("Deleted {name}. Its URL no longer works."), cx);
+                        this.server_notice(tv("intg.hooks.deleted", &[("name", &(name).to_string())]), cx);
                     },
                     |this, e, cx| this.server_notice(if e.is_empty() { "Could not delete the webhook.".into() } else { e }, cx),
                     cx,
@@ -783,7 +784,7 @@ impl Shell {
             }
         }
         if added == 0 {
-            self.server_notice("No more channels with the same name on both sides.".into(), cx);
+            self.server_notice(t("intg.br.noSameNames").into(), cx);
             return;
         }
         self.set_pairs(next, Some(format!("Paired {added} channel{} by name.", if added == 1 { "" } else { "s" })), cx);
@@ -837,7 +838,7 @@ impl Shell {
                 let list = if parsed.is_array() { parsed } else { json!([parsed]) };
                 self.save_dnd(json!({ "homebrew": list }), "Homebrew imported.".into(), cx);
             }
-            Err(_) => self.server_notice("That is not valid JSON.".into(), cx),
+            Err(_) => self.server_notice(t("intg.dnd.badJson").into(), cx),
         }
     }
 
@@ -1058,8 +1059,8 @@ impl Shell {
             div()
                 .flex()
                 .flex_col()
-                .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Integrations"))
-                .child(div().mt(px(4.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(format!("Bring the apps and sites {} already uses into its channels.", server.name))),
+                .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("intg.title")))
+                .child(div().mt(px(4.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(tv("intg.subtitle", &[("server", &(server.name).to_string())]))),
         );
 
         // The app cards: repeat(auto-fill, minmax(250px, 1fr)), gap 12.
@@ -1082,7 +1083,7 @@ impl Shell {
                 let enabled = !added && !i.creating_bot;
                 let which = *name;
                 let button = btn(SharedString::from(format!("app-{n}-{name}")), if added { "secondary" } else { "primary" }, 14., 7., enabled)
-                    .when(added, |d| d.child(ui::icon("check", 14., ink)).child("Added"))
+                    .when(added, |d| d.child(ui::icon("check", 14., ink)).child(t("intg.added")))
                     .when(!added, |d| d.child(*action))
                     .when(enabled, |d| {
                         d.on_click(cx.listener(move |this, _, window, cx| match which {
@@ -1173,7 +1174,7 @@ impl Shell {
                     .text_color(ink)
                     .cursor_pointer()
                     .child(ui::icon("terminal", 16., ink))
-                    .child("For developers: the Discord-compatible API")
+                    .child(t("intg.dev.summary"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(i) = this.integ() {
                             i.dev_open = !i.dev_open;
@@ -1186,7 +1187,7 @@ impl Shell {
                 "curl -X POST \"{origin}/hangout/api/v10/channels/<CHANNEL_ID>/messages\" \\\n  -H \"Authorization: Bot <YOUR_BOT_TOKEN>\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{{\"content\": \"Hello from my bot!\"}}'"
             );
             dev = dev
-                .child(div().mt(px(13.5)).child("Bots and scripts talk to Hoffle the way they talk to Discord. Send a message:"))
+                .child(div().mt(px(13.5)).child(t("intg.dev.send")))
                 .child(div().my(px(10.)).p(px(12.)).rounded(px(10.)).bg(Theme::paper()).font_family(MONO_FONT).text_size(px(12.)).line_height(px(18.)).text_color(ink).child(code))
                 .child(with_code(&[("Live events come over the gateway at ", false), ("/hangout/api/gateway", true), (", the same as on Discord.", false)], 13.5, 20.25, muted, Some(Theme::card().into())));
         }
@@ -1226,7 +1227,7 @@ impl Shell {
             section = section.child(div().flex().items_center().gap(px(6.)).text_size(px(13.)).text_color(Theme::coral()).child(ui::icon("triangle-alert", 14., Theme::coral())).child(i.feed_error.clone()));
         }
         if feeds.is_empty() {
-            let mut ex = div().flex().flex_wrap().items_center().gap(px(6.)).text_size(px(12.5)).line_height(px(18.75)).text_color(muted).child("Try");
+            let mut ex = div().flex().flex_wrap().items_center().gap(px(6.)).text_size(px(12.5)).line_height(px(18.75)).text_color(muted).child(t("intg.feeds.try"));
             for (label, value) in FEED_EXAMPLES {
                 ex = ex.child(
                     div()
@@ -1268,7 +1269,7 @@ impl Shell {
                 let status: AnyElement = if let Some(err) = feed["lastError"].as_str() {
                     div().flex().items_center().gap(px(4.)).text_color(Theme::coral()).child(ui::icon("triangle-alert", 12., Theme::coral())).child(err.to_string()).into_any_element()
                 } else {
-                    div().child(format!("last post {}", feed_ago(feed["lastPostAt"].as_str()))).into_any_element()
+                    div().child(tv("intg.feeds.lastPost", &[("when", &(feed_ago(feed["lastPostAt"].as_str())).to_string())])).into_any_element()
                 };
                 let source = s(&feed["sourceUrl"]);
                 let (sid, stitle) = (id.clone(), title.clone());
@@ -1290,7 +1291,7 @@ impl Shell {
                                         .text_size(px(12.5))
                                         .line_height(px(18.75))
                                         .text_color(muted)
-                                        .child("Posts to")
+                                        .child(t("intg.feeds.postsTo"))
                                         .child(self.integ_select(key.clone(), label, options, None, 20., 6., 6., 12.5, true, i.open.as_deref() == Some(key.as_str()), move |this, v, cx| {
                                             if !v.is_empty() {
                                                 this.move_feed(f2.clone(), v, cx);
@@ -1305,9 +1306,9 @@ impl Shell {
                                 .flex()
                                 .flex_none()
                                 .gap(px(6.))
-                                .child(btn(SharedString::from(format!("feed-open-{id}")), "secondary", 12., 7., true).child("Open").on_click(cx.listener(move |_, _, _, cx| cx.open_url(&source))))
+                                .child(btn(SharedString::from(format!("feed-open-{id}")), "secondary", 12., 7., true).child(t("chat.bot.open")).on_click(cx.listener(move |_, _, _, cx| cx.open_url(&source))))
                                 .child(btn(SharedString::from(format!("feed-del-{id}")), "danger", 12., 7., true).child(ui::icon("trash-2", 14., Theme::coral())).on_click(cx.listener(move |this, _, _, cx| {
-                                    this.integ_confirm(format!("Stop following {stitle}?"), "Nothing new will be posted. What it already posted stays.".into(), "Stop following", IntegAct::StopFeed(sid.clone(), stitle.clone()), cx)
+                                    this.integ_confirm(tv("intg.feeds.stopConfirmTitle", &[("title", &(stitle).to_string())]), "Nothing new will be posted. What it already posted stays.".into(), "Stop following", IntegAct::StopFeed(sid.clone(), stitle.clone()), cx)
                                 }))),
                         ),
                 );
@@ -1359,7 +1360,7 @@ impl Shell {
                             i.hook_channel = Some(v);
                         }
                     }, cx))
-                    .child(btn("hook-new", "primary", 18., 9.5, enabled).child("New webhook").when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.create_hook(cx))))),
+                    .child(btn("hook-new", "primary", 18., 9.5, enabled).child(t("intg.hooks.new")).when(enabled, |d| d.on_click(cx.listener(|this, _, _, cx| this.create_hook(cx))))),
             );
         }
         if !hooks.is_empty() {
@@ -1402,7 +1403,7 @@ impl Shell {
                                         .text_size(px(12.5))
                                         .line_height(px(18.75))
                                         .text_color(muted)
-                                        .child("Posts to")
+                                        .child(t("intg.feeds.postsTo"))
                                         .child(self.integ_select(key.clone(), label, options, None, 20., 6., 6., 12.5, true, i.open.as_deref() == Some(key.as_str()), move |this, v, cx| {
                                             if v.is_empty() {
                                                 return;
@@ -1419,16 +1420,16 @@ impl Shell {
                                 .flex()
                                 .flex_none()
                                 .gap(px(6.))
-                                .child(btn(SharedString::from(format!("hook-copy-{id}")), "secondary", 12., 7., true).child(ui::icon("copy", 14., ink)).child("Copy URL").on_click(cx.listener(move |this, _, _, cx| {
+                                .child(btn(SharedString::from(format!("hook-copy-{id}")), "secondary", 12., 7., true).child(ui::icon("copy", 14., ink)).child(t("intg.hooks.copyUrl")).on_click(cx.listener(move |this, _, _, cx| {
                                     let url = this.hook_url(&path);
                                     cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
-                                    this.server_notice("Webhook URL copied.".into(), cx);
+                                    this.server_notice(t("intg.hooks.copied").into(), cx);
                                 })))
                                 .child(btn(SharedString::from(format!("hook-rot-{id}")), "secondary", 12., 7., true).child(ui::icon("refresh-cw", 14., ink)).on_click(cx.listener(move |this, _, _, cx| {
                                     this.integ_confirm("Give this webhook a new URL?".into(), "The old URL stops working right away. Anything using it has to be given the new one.".into(), "New URL", IntegAct::RotateHook(id2.clone()), cx)
                                 })))
                                 .child(btn(SharedString::from(format!("hook-del-{id}")), "danger", 12., 7., true).child(ui::icon("trash-2", 14., Theme::coral())).on_click(cx.listener(move |this, _, _, cx| {
-                                    this.integ_confirm(format!("Delete {name3}?"), "Its URL stops working. Messages it already posted stay.".into(), "Delete", IntegAct::DeleteHook(id3.clone(), name3.clone()), cx)
+                                    this.integ_confirm(tv("intg.hooks.deleteTitle", &[("name", &(name3).to_string())]), "Its URL stops working. Messages it already posted stay.".into(), "Delete", IntegAct::DeleteHook(id3.clone(), name3.clone()), cx)
                                 }))),
                         ),
                 );
@@ -1455,12 +1456,12 @@ impl Shell {
         let pairs_missing = discord_channels.iter().any(|c| pairs.iter().any(|p| p["discordChannelId"] == c["id"]) && c["missing"].as_array().is_some_and(|m| !m.is_empty()));
         let (tone, light) = if service["online"] != true {
             ("off", match service["lastSeen"].as_str() {
-                Some(seen) => format!("Bridge service offline since {}", bridge_ago(Some(seen))),
+                Some(seen) => tv("intg.br.offlineSince", &[("when", &(bridge_ago(Some(seen))).to_string())]),
                 None => "Bridge service not running".into(),
             })
         } else if service["discordConnected"] != true {
             ("bad", match service["error"].as_str() {
-                Some(e) => format!("Can't reach Discord: {e}"),
+                Some(e) => tv("intg.br.cantReach", &[("error", &(e).to_string())]),
                 None => "Reconnecting to Discord…".into(),
             })
         } else if service["hoffleConnected"] != true {
@@ -1500,7 +1501,7 @@ impl Shell {
         let head_text = "Mirror channels with a Discord server, both ways: messages with each person's name and picture, replies, edits, deletes, reactions, files and threads. Handy while people move over, or to keep both going.";
         let mut section = self
             .integ_section("bridge", flash)
-            .child(Self::integ_head("Discord Bridge", linked.then(|| format!("{} paired", pairs.len())), head_text))
+            .child(Self::integ_head("Discord Bridge", linked.then(|| tv("intg.br.paired", &[("n", &(pairs.len()).to_string())])), head_text))
             .child(status);
         if service["online"] != true {
             section = section.child(Self::integ_empty(with_code(
@@ -1512,7 +1513,7 @@ impl Shell {
             )));
         }
         if bridge.is_null() {
-            section = section.child(div().flex().child(btn("bridge-setup", "primary", 18., 9., !busy).child("Set up the bridge").when(!busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.bridge_send("POST", None, None, cx))))));
+            section = section.child(div().flex().child(btn("bridge-setup", "primary", 18., 9., !busy).child(t("intg.br.setUp")).when(!busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.bridge_send("POST", None, None, cx))))));
         }
         let app_name = service["app"]["name"].as_str().map(String::from);
         let invite = service["inviteUrl"].as_str().map(String::from);
@@ -1534,16 +1535,16 @@ impl Shell {
                     .child(body.flex().flex_col().items_start().gap(px(6.)))
             };
             let strong = |text: &str| div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(ink).child(text.to_string());
-            let one = div().child(strong("Add the bot to your Discord server.")).child("You need Manage Server there.").child(match invite.clone() {
+            let one = div().child(strong(&t("intg.br.step1"))).child(t("intg.br.step1Need")).child(match invite.clone() {
                 Some(url) => btn("bridge-invite", "primary", 14., 7., true)
                     .child(ui::icon("external-link", 14., rgb(0x15121f)))
-                    .child(format!("Add {} to Discord", app_name.clone().unwrap_or_else(|| "the bot".into())))
+                    .child(tv("intg.br.addBotTo", &[("name", &(app_name.clone().unwrap_or_else(|| "the bot".into())).to_string())]))
                     .on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url)))
                     .into_any_element(),
-                None => div().text_color(coral).child("Waiting for the bridge service to start…").into_any_element(),
+                None => div().text_color(coral).child(t("intg.br.waitingService")).into_any_element(),
             });
             let code = bridge["code"].as_str().map(String::from);
-            let mut two = div().child(strong("In any channel of that Discord server, type:"));
+            let mut two = div().child(strong(&t("intg.br.step2")));
             two = match code.clone() {
                 Some(code) => {
                     let line = format!("/hoffle link {code}");
@@ -1555,13 +1556,13 @@ impl Shell {
                             .items_center()
                             .gap(px(8.))
                             .child(div().px(px(12.)).py(px(8.)).rounded(px(10.)).bg(Theme::paper()).border_1().border_color(Theme::line()).font_family(MONO_FONT).text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(ink).child(line))
-                            .child(btn("bridge-copy", "secondary", 18., 9., true).child(ui::icon("copy", 14., ink)).child("Copy").on_click(cx.listener(move |this, _, _, cx| {
+                            .child(btn("bridge-copy", "secondary", 18., 9., true).child(ui::icon("copy", 14., ink)).child(t("buddy.copy")).on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
-                                this.server_notice("Copied. Paste it into Discord.".into(), cx);
+                                this.server_notice(t("intg.br.copiedPaste").into(), cx);
                             }))),
                     )
                 }
-                None => two.child(div().text_color(coral).child("That code expired.")),
+                None => two.child(div().text_color(coral).child(t("intg.br.codeExpired"))),
             };
             let minutes = bridge["codeExpiresAt"].as_str().and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok()).map(|e| (((e.with_timezone(&chrono::Utc) - chrono::Utc::now()).num_seconds() as f64 / 60.).round() as i64).max(1));
             two = two.child(
@@ -1579,10 +1580,10 @@ impl Shell {
                             .text_color(Theme::lavender_light())
                             .when(!busy, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.bridge_send("POST", None, None, cx))))
                             .child(ui::icon("refresh-cw", 12., Theme::lavender_light()))
-                            .child("New code"),
+                            .child(t("intg.br.newCode")),
                     ),
             );
-            let three = div().child(strong("Pick the channels to mirror.")).child("This page updates by itself once Discord answers.");
+            let three = div().child(strong(&t("intg.br.step3"))).child(t("intg.br.step3Hint"));
             section = section.child(div().flex().flex_col().gap(px(10.)).child(step(1, one)).child(step(2, two)).child(step(3, three)));
         }
         if linked {
@@ -1628,11 +1629,11 @@ impl Shell {
             );
             if !missing.is_empty() {
                 let words: Vec<String> = missing.iter().map(|m| permission_words(m.as_str().unwrap_or_default())).collect();
-                section = section.child(div().text_size(px(16.)).text_color(coral).child(format!("On Discord the bot can't {}. Give its role those permissions, or add it again with the button below.", words.join(", "))));
+                section = section.child(div().text_size(px(16.)).text_color(coral).child(tv("intg.br.botCant", &[("perms", &(words.join(", ")).to_string())])));
             }
             for c in discord_channels.iter().filter(|c| pairs.iter().any(|p| p["discordChannelId"] == c["id"]) && c["missing"].as_array().is_some_and(|m| !m.is_empty())) {
                 let words: Vec<String> = arr(&c["missing"]).iter().map(|m| permission_words(m.as_str().unwrap_or_default())).collect();
-                section = section.child(div().text_size(px(16.)).text_color(coral).child(format!("In #{} the bot can't {}.", s(&c["name"]), words.join(", "))));
+                section = section.child(div().text_size(px(16.)).text_color(coral).child(tv("intg.br.botCantIn", &[("channel", &(s(&c["name"])).to_string()), ("perms", &(words.join(", ")).to_string())])));
             }
             let can_pair = !busy && !discord_channels.is_empty();
             section = section.child(
@@ -1640,8 +1641,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().mt(px(4.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child("Channels"))
-                    .child(btn("bridge-match", "secondary", 12., 7., can_pair).child(ui::icon("wand-sparkles", 14., ink)).child("Pair same names").when(can_pair, |d| d.on_click(cx.listener(|this, _, _, cx| this.match_by_name(cx))))),
+                    .child(div().mt(px(4.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child(t("intg.br.channels")))
+                    .child(btn("bridge-match", "secondary", 12., 7., can_pair).child(ui::icon("wand-sparkles", 14., ink)).child(t("intg.br.pairSame")).when(can_pair, |d| d.on_click(cx.listener(|this, _, _, cx| this.match_by_name(cx))))),
             );
             if discord.is_object() && discord_channels.is_empty() {
                 section = section.child(Self::integ_empty(if discord["present"] == true {
@@ -1687,9 +1688,9 @@ impl Shell {
                                             .font_weight(FontWeight::BOLD)
                                             .text_color(ink)
                                             .child(format!("{}{}", if voice_room { "🔊 " } else { "#" }, s(&channel["name"])))
-                                            .when(private, |d| d.child(div().flex().items_center().gap(px(3.)).px(px(7.)).py(px(1.)).rounded_full().bg(Theme::card()).text_size(px(11.)).line_height(px(16.5)).text_color(muted).child(ui::icon("lock", 10., muted)).child("private"))),
+                                            .when(private, |d| d.child(div().flex().items_center().gap(px(3.)).px(px(7.)).py(px(1.)).rounded_full().bg(Theme::card()).text_size(px(11.)).line_height(px(16.5)).text_color(muted).child(ui::icon("lock", 10., muted)).child(t("intg.br.private")))),
                                     )
-                                    .when(!paired.is_empty() && private, |d| d.child(div().mt(px(3.)).text_size(px(12.5)).text_color(coral).child("Everyone in the Discord channel will read this private channel."))),
+                                    .when(!paired.is_empty() && private, |d| d.child(div().mt(px(3.)).text_size(px(12.5)).text_color(coral).child(t("intg.br.privateWarn")))),
                             )
                             .child(div().flex_none().text_size(px(16.)).text_color(muted).child("⇄"))
                             .child(self.integ_select(key.clone(), label, options, Some(220.), 34., 10., 8., 13.5, !busy, i.open.as_deref() == Some(key.as_str()), move |this, v, cx| this.set_pair(id2.clone(), v, cx), cx)),
@@ -1697,7 +1698,7 @@ impl Shell {
                 }
                 section = section.child(list);
             }
-            section = section.child(div().mt(px(4.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child("What crosses over"));
+            section = section.child(div().mt(px(4.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child(t("intg.br.crosses")));
             let mut options = div().flex().flex_col().gap(px(6.));
             for (key, label, hint) in OPTIONS {
                 let on = bridge["settings"][key] == true;
@@ -1737,7 +1738,7 @@ impl Shell {
                     format!("; until one is added, everyone here is heard through {bot}.")
                 };
                 section = section
-                    .child(div().mt(px(4.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child("Voices on Discord"))
+                    .child(div().mt(px(4.)).text_size(px(14.5)).line_height(px(21.75)).font_weight(FontWeight::BOLD).text_color(ink).child(t("intg.br.voices")))
                     .child(Self::integ_empty(format!(
                         "Each person in a voice room here can show up on Discord on their own, with their name and picture, through a voice helper bot. {inside} of {} helper{} in {guild}{tail}",
                         helpers.len(),
@@ -1748,23 +1749,23 @@ impl Shell {
                     let mut row = div().flex().flex_wrap().gap(px(8.));
                     for h in missing_helpers {
                         let url = s(&h["inviteUrl"]);
-                        row = row.child(btn(SharedString::from(format!("helper-{}", s(&h["id"]))), "secondary", 12., 9., true).child(ui::icon("external-link", 14., ink)).child(format!("Add {}", s(&h["name"]))).on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))));
+                        row = row.child(btn(SharedString::from(format!("helper-{}", s(&h["id"]))), "secondary", 12., 9., true).child(ui::icon("external-link", 14., ink)).child(tv("intg.br.addNamed", &[("name", &(s(&h["name"])).to_string())])).on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))));
                     }
                     section = section.child(row);
                 }
             }
             let mut actions = div().flex().flex_wrap().gap(px(8.));
             if let Some(url) = invite.clone() {
-                actions = actions.child(btn("bridge-readd", "secondary", 12., 9., true).child(ui::icon("external-link", 14., ink)).child("Add the bot again (fixes permissions)").on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))));
+                actions = actions.child(btn("bridge-readd", "secondary", 12., 9., true).child(ui::icon("external-link", 14., ink)).child(t("intg.br.addAgain")).on_click(cx.listener(move |_, _, _, cx| cx.open_url(&url))));
             }
             let (sname, gname) = (server.name.clone(), if guild_name.is_empty() { "Discord".to_string() } else { guild_name.clone() });
             actions = actions
-                .child(btn("bridge-relink", "secondary", 12., 9., !busy).child(ui::icon("refresh-cw", 14., ink)).child("Link a different Discord server").when(!busy, |d| {
+                .child(btn("bridge-relink", "secondary", 12., 9., !busy).child(ui::icon("refresh-cw", 14., ink)).child(t("intg.br.linkOther")).when(!busy, |d| {
                     d.on_click(cx.listener(|this, _, _, cx| this.bridge_send("POST", None, Some("New link code made. Run /hoffle link in the other Discord server.".into()), cx)))
                 }))
-                .child(btn("bridge-off", "danger", 12., 9., !busy).child(ui::icon("unlink", 14., coral)).child("Turn off").when(!busy, |d| {
+                .child(btn("bridge-off", "danger", 12., 9., !busy).child(ui::icon("unlink", 14., coral)).child(t("intg.bots.turnOff")).when(!busy, |d| {
                     d.on_click(cx.listener(move |this, _, _, cx| {
-                        this.integ_confirm("Turn off the Discord bridge?".into(), format!("Messages stop crossing between {sname} and {gname}. Nothing already sent is deleted on either side."), "Turn off", IntegAct::BridgeOff, cx)
+                        this.integ_confirm("Turn off the Discord bridge?".into(), tv("intg.br.offBody", &[("a", &(sname).to_string()), ("b", &(gname).to_string())]), "Turn off", IntegAct::BridgeOff, cx)
                     }))
                 }));
             section = section.child(actions);
@@ -1778,7 +1779,7 @@ impl Shell {
                         .text_size(px(16.))
                         .text_color(Theme::lavender_light())
                         .when(!busy, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.bridge_send("DELETE", None, Some("Cancelled.".into()), cx))))
-                        .child("Cancel setup"),
+                        .child(t("intg.br.cancelSetup")),
                 ),
             );
         }
@@ -1786,7 +1787,7 @@ impl Shell {
             section = section.child(div().text_size(px(13.)).text_color(coral).child(i.bridge_error.clone()));
         }
         if busy {
-            section = section.child(div().text_size(px(12.)).text_color(muted).child("Saving…"));
+            section = section.child(div().text_size(px(12.)).text_color(muted).child(t("chat.forum.saving")));
         }
         let _ = window;
         Some(section.into_any_element())
@@ -1796,7 +1797,7 @@ impl Shell {
         let ink: Hsla = Theme::ink().into();
         let muted: Hsla = Theme::muted().into();
         let bots = i.bots.clone();
-        let mut section = self.integ_section("bots", false).child(Self::integ_head("Bots", Some(bots.as_ref().map(|b| b.len()).unwrap_or(0).to_string()), format!("Bots added to {}. A token is a password for the bot: keep it secret.", server.name)));
+        let mut section = self.integ_section("bots", false).child(Self::integ_head("Bots", Some(bots.as_ref().map(|b| b.len()).unwrap_or(0).to_string()), tv("intg.bots.desc", &[("server", &(server.name).to_string())])));
         match bots {
             None => section = section.child(Self::integ_empty("Loading bots…")),
             Some(list) if list.is_empty() => section = section.child(Self::integ_empty("No bots yet. Add one with its invite link.")),
@@ -1810,7 +1811,7 @@ impl Shell {
                     let token = s(&bot["token"]);
                     let shown = i.revealed.contains(&id);
                     let detail: AnyElement = if bot["applicationId"].as_str().is_some_and(|a| !a.is_empty()) {
-                        div().mt(px(3.)).text_size(px(12.5)).line_height(px(18.75)).text_color(muted).child("Added with an invite link").into_any_element()
+                        div().mt(px(3.)).text_size(px(12.5)).line_height(px(18.75)).text_color(muted).child(t("intg.bots.viaInvite")).into_any_element()
                     } else {
                         let masked = if shown { token.clone() } else { format!("{}••••••••••••", token.chars().take(10).collect::<String>()) };
                         let (id1, tok, name1) = (id.clone(), token.clone(), name.clone());
@@ -1834,7 +1835,7 @@ impl Shell {
                             })))
                             .child(icon_btn(format!("bot-copy-{id}"), "copy").on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(tok.clone()));
-                                this.server_notice(format!("Copied the token for {name1}."), cx);
+                                this.server_notice(tv("intg.bots.copiedToken", &[("name", &(name1).to_string())]), cx);
                             })))
                             .into_any_element()
                     };
@@ -1865,8 +1866,8 @@ impl Shell {
                                                     .rounded_full()
                                                     .text_size(px(11.))
                                                     .line_height(px(16.5))
-                                                    .when(enabled, |d| d.bg(Hsla::from(Theme::mint()).opacity(0.18)).text_color(Theme::mint()).child("On"))
-                                                    .when(!enabled, |d| d.bg(Theme::card()).text_color(muted).child("Off")),
+                                                    .when(enabled, |d| d.bg(Hsla::from(Theme::mint()).opacity(0.18)).text_color(Theme::mint()).child(t("intg.bots.on")))
+                                                    .when(!enabled, |d| d.bg(Theme::card()).text_color(muted).child(t("intg.bots.off"))),
                                             ),
                                     )
                                     .child(detail),
@@ -1928,7 +1929,7 @@ impl Shell {
         let music_ok = !saving && changed;
         let section = self
             .integ_section("dnd", false)
-            .child(div().text_size(px(17.)).line_height(px(25.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child("Tabletop"))
+            .child(div().text_size(px(17.)).line_height(px(25.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(t("intg.dnd.title")))
             .child(
                 Self::dnd_row(false)
                     .child(Self::dnd_text(Some("Game system"), "Which sheet \"My character\" opens, what the screens show, and who answers rolls (the D&D Bot or the Storyteller). /v and /rouse work either way.".into()).flex_1())
@@ -1961,7 +1962,7 @@ impl Shell {
                     ))
                     .child(Self::dnd_label("Combat".into(), &i.combat, None))
                     .child(Self::dnd_label("Exploration".into(), &i.explore, None))
-                    .child(div().flex().child(btn("dnd-music", "primary", 18., 9., music_ok).child("Save music").when(music_ok, |b| {
+                    .child(div().flex().child(btn("dnd-music", "primary", 18., 9., music_ok).child(t("intg.dnd.saveMusic")).when(music_ok, |b| {
                         b.on_click(cx.listener(|this, _, _, cx| {
                             let Some(i) = this.integ() else { return };
                             let (c, e) = (i.combat.read(cx).text(), i.explore.read(cx).text());
@@ -1983,7 +1984,7 @@ impl Shell {
                             .flex()
                             .flex_none()
                             .gap(px(6.))
-                            .child(btn("dnd-import", "secondary", 18., 9., !saving).child("Import JSON").when(!saving, |b| {
+                            .child(btn("dnd-import", "secondary", 18., 9., !saving).child(t("intg.dnd.importJson")).when(!saving, |b| {
                                 b.on_click(cx.listener(|this, _, window, cx| {
                                     this.open_prompt(
                                         super::channel_tools::PromptKind::Homebrew,
@@ -2011,7 +2012,7 @@ impl Shell {
         let saving = i.gs_saving;
         let ok = !saving && !i.gs_host.read(cx).text().trim().is_empty();
         let w = Some(744.);
-        let section = self.integ_section("game", false).child(div().text_size(px(17.)).line_height(px(25.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child("Minecraft server")).child(
+        let section = self.integ_section("game", false).child(div().text_size(px(17.)).line_height(px(25.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(t("intg.mc.title"))).child(
             Self::dnd_row(true)
                 .child(Self::dnd_text(None, "Who is playing shows above the voice controls in the channel list. RCON lets people with Manage Server run commands from there.".into()))
                 .child(Self::dnd_label("Address".into(), &i.gs_host, w))
@@ -2022,8 +2023,8 @@ impl Shell {
                     div()
                         .flex()
                         .gap(px(6.))
-                        .child(btn("gs-save", "primary", 18., 9., ok).child("Save").when(ok, |b| b.on_click(cx.listener(|this, _, _, cx| this.save_game_server(false, cx)))))
-                        .when(configured, |d| d.child(btn("gs-remove", "secondary", 18., 9., !saving).child("Remove").when(!saving, |b| b.on_click(cx.listener(|this, _, _, cx| this.save_game_server(true, cx)))))),
+                        .child(btn("gs-save", "primary", 18., 9., ok).child(t("channelPerms.save")).when(ok, |b| b.on_click(cx.listener(|this, _, _, cx| this.save_game_server(false, cx)))))
+                        .when(configured, |d| d.child(btn("gs-remove", "secondary", 18., 9., !saving).child(t("channelPerms.remove")).when(!saving, |b| b.on_click(cx.listener(|this, _, _, cx| this.save_game_server(true, cx)))))),
                 ),
         );
         Some(section.into_any_element())

@@ -1,6 +1,7 @@
 //! What the user menu does to people (use-shell-actions.ts): nicknames, server pictures, server
 //! mute, moving and disconnecting voice seats, timeouts, kick / ban / unban, invite permission.
 
+use crate::i18n::tv;
 use gpui::{Context, Window};
 use serde_json::{Value, json};
 
@@ -200,7 +201,7 @@ impl Shell {
         self.confirm = Some(Confirm {
             title: format!("{verb} Member?"),
             text: if action == "unban" { "They will be able to read and post here again.".into() } else { format!("Are you sure you want to {action} this member from the server?") },
-            ok: format!("{verb} Member"),
+            ok: tv("sidebar.groupMembers.one", &[("count", &(verb).to_string())]),
             cancel: t("common.cancel"),
             action: ConfirmAction::MenuModerate(server, user_id, action),
         });

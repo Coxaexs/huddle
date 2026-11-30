@@ -3,6 +3,7 @@
 //! roll (V5RollCard: successes, verdict, Hunger dice in red, Willpower rerolls for the roller) and
 //! the Rouse check (RouseCheckCard).
 
+use crate::i18n::tv;
 use crate::i18n::Upper;
 use std::collections::HashMap;
 
@@ -350,10 +351,10 @@ impl Shell {
         }
         let mut detail = format!("{pool} {}", if pool == 1 { "die" } else { "dice" });
         if !hunger.is_empty() {
-            detail.push_str(&format!(" · {} Hunger", hunger.len()));
+            detail.push_str(&tv("v5.hungerCount", &[("count", &(hunger.len()).to_string())]));
         }
         if let Some(d) = difficulty {
-            detail.push_str(&format!(" · Difficulty {d}"));
+            detail.push_str(&tv("v5.difficulty", &[("val", &(d).to_string())]));
         }
         let note = |text: String, error: bool| div().text_size(px(12.)).line_height(px(18.6)).text_color(if error { rgb(0xe0182f).into() } else { Hsla::from(Theme::muted()) }).child(text);
         let mut body = div()
@@ -371,7 +372,7 @@ impl Shell {
             let text = if busy {
                 "Rerolling…".to_string()
             } else if n > 0 {
-                format!("Willpower: reroll {n} {}", if n == 1 { "die" } else { "dice" })
+                tv("v5.willpowerReroll", &[("count", &(n).to_string()), ("unit", &(if n == 1 { "die" } else { "dice" }).to_string())])
             } else {
                 "Willpower: pick dice".to_string()
             };
@@ -390,11 +391,11 @@ impl Shell {
                             .when(n == 0 || busy, |d| d.opacity(0.5))
                             .when(n > 0 && !busy, |d| d.on_click(cx.listener(move |this, _, _, cx| this.spend_willpower(k.clone(), picks2.clone(), cx)))),
                     )
-                    .child(note(format!("Pick up to {WILLPOWER_DICE}; Hunger dice stay."), false)),
+                    .child(note(tv("v5.pickUpTo", &[("max", &(WILLPOWER_DICE).to_string())]), false)),
             );
         }
         if !rerolled.is_empty() {
-            body = body.child(note(format!("Willpower spent: {} rerolled.", rerolled.len()), false));
+            body = body.child(note(tv("v5.willpowerSpent", &[("count", &(rerolled.len()).to_string())]), false));
         }
         if let Some(e) = self.willpower.error.get(key) {
             body = body.child(note(e.clone(), true));
@@ -490,7 +491,7 @@ impl Shell {
         }
         again.extend(label);
         let command = again.join(" ");
-        let tip = hunger_after.map(|h| format!("Rouse again at Hunger {h}")).unwrap_or_else(|| "Rouse again".into());
+        let tip = hunger_after.map(|h| tv("v5.rouseAgainAt", &[("hunger", &(h).to_string())])).unwrap_or_else(|| "Rouse again".into());
         let button = again_button(format!("rouse-again-{key}"), "Rouse again", tip, accent).on_click(cx.listener(move |this, _, _, cx| this.run_command(command.clone(), cx))).into_any_element();
         roll_frame(accent, "droplet", best.to_string(), Some("rouse"), body, Some(button))
     }

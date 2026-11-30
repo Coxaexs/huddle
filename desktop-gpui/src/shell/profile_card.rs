@@ -844,7 +844,7 @@ impl Shell {
                     .w_full()
                     .flex()
                     .gap(px(6.))
-                    .child(tile(div().flex().items_center().gap(px(10.)).child(ui::icon("pencil", 15., muted)).child("Edit Profile").into_any_element()))
+                    .child(tile(div().flex().items_center().gap(px(10.)).child(ui::icon("pencil", 15., muted)).child(t("status.editProfile")).into_any_element()))
                     .child(tile(
                         div().flex().items_center().gap(px(10.)).child(div().size(px(12.)).rounded_full().bg(status_color)).child(status_label).into_any_element(),
                     )),

@@ -2,6 +2,8 @@
 //! replies live in the thread it opens. Tag filters, tags for the next post, the tag list editor for
 //! people who manage the channel, and retagging a post.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use gpui::{AnyElement, AppContext as _, Context, Entity, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb};
 use serde_json::{Value, json};
 
@@ -171,7 +173,7 @@ impl Shell {
             i
         });
         let n = cx.new(|cx| {
-            let mut i = TextInput::new("Tag name", cx).look(look());
+            let mut i = TextInput::new(t("chat.forum.tagNamePlaceholder"), cx).look(look());
             i.set_text(name, cx);
             i
         });
@@ -269,7 +271,7 @@ impl Shell {
             actions = actions.child(quiet_button("forum-edit-tags").child(ui::icon("tag", 13., muted)).child(if tags.is_empty() { "Add tags" } else { "Edit tags" }).on_click(cx.listener(|this, _, window, cx| this.start_tag_list(window, cx))));
         }
         if can_post {
-            actions = actions.child(accent_button("forum-new-post").child(ui::icon("plus", 14., rgb(0x15121f))).child("New post").on_click(cx.listener(|this, _, window, cx| {
+            actions = actions.child(accent_button("forum-new-post").child(ui::icon("plus", 14., rgb(0x15121f))).child(t("chat.forum.newPost")).on_click(cx.listener(|this, _, window, cx| {
                 window.focus(&gpui::Focusable::focus_handle(this.composer.read(cx), cx));
             })));
         }
@@ -322,7 +324,7 @@ impl Shell {
                                 .text_color(muted)
                                 .cursor_pointer()
                                 .child(div().size(px(13.)).rounded(px(2.)).when(moderated, |d| d.bg(lavender).flex().items_center().justify_center().child(ui::icon("check", 10., rgb(0x15121f)))).when(!moderated, |d| d.bg(rgb(0x3b3b3b)).border_1().border_color(rgb(0x858585))))
-                                .child("Moderated")
+                                .child(t("chat.forum.moderated"))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(row) = this.forum.editing_list.as_mut().and_then(|r| r.get_mut(n)) {
                                         row.moderated = !row.moderated;
@@ -353,14 +355,14 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(format!("Up to {MAX_FORUM_TAGS} tags; a post can wear {MAX_POST_TAGS}. Moderated tags can only be put on or taken off by moderators.")))
+                    .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(tv("chat.forum.tagEditorHint", &[("maxForum", &(MAX_FORUM_TAGS).to_string()), ("maxPost", &(MAX_POST_TAGS).to_string())])))
                     .when(!rows.is_empty(), |d| d.child(list))
                     .child(
                         div()
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .child(quiet_button("tag-add").when(full, |d| d.opacity(0.45)).child(ui::icon("plus", 13., muted)).child("Add tag").when(!full, |d| {
+                            .child(quiet_button("tag-add").when(full, |d| d.opacity(0.45)).child(ui::icon("plus", 13., muted)).child(t("chat.forum.addTag")).when(!full, |d| {
                                 d.on_click(cx.listener(|this, _, _, cx| {
                                     let id = format!("new{}{}", chrono::Utc::now().timestamp_millis(), this.forum.editing_list.as_ref().map_or(0, |r| r.len()));
                                     let row = this.tag_row(id, "", "", false, cx);
@@ -371,7 +373,7 @@ impl Shell {
                                 }))
                             }))
                             .child(div().flex_1())
-                            .child(quiet_button("tag-cancel").child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                            .child(quiet_button("tag-cancel").child(t("common.cancel")).on_click(cx.listener(|this, _, _, cx| {
                                 this.forum.editing_list = None;
                                 cx.notify();
                             })))
@@ -396,7 +398,7 @@ impl Shell {
                 })));
             }
             if !filter.is_empty() {
-                bar = bar.child(quiet_button("ftag-clear").child("Show all").on_click(cx.listener(|this, _, _, cx| {
+                bar = bar.child(quiet_button("ftag-clear").child(t("chat.forum.showAll")).on_click(cx.listener(|this, _, _, cx| {
                     this.forum.filter.clear();
                     cx.notify();
                 })));
@@ -405,7 +407,7 @@ impl Shell {
         }
         let pickable: Vec<&Value> = tags.iter().filter(|t| can_moderate || t["moderated"] != true).collect();
         if !editing_list && can_post && !pickable.is_empty() {
-            let mut bar = div().flex_none().mb(px(12.)).flex().flex_wrap().items_center().gap(px(6.)).child(div().mr(px(2.)).text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(muted).child("Your next post:"));
+            let mut bar = div().flex_none().mb(px(12.)).flex().flex_wrap().items_center().gap(px(6.)).child(div().mr(px(2.)).text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(muted).child(t("chat.forum.nextPostLabel")));
             for tag in pickable {
                 let id = tag["id"].as_str().unwrap_or_default().to_string();
                 let on = draft.contains(&id);
@@ -522,7 +524,7 @@ impl Shell {
                 let editing_this = self.forum.editing_post.as_ref().is_some_and(|(p, _)| *p == post.id);
                 if may_retag && !editing_this {
                     let current = post_tags(post);
-                    cell = cell.child(div().mt(px(4.)).flex().child(quiet_button(SharedString::from(format!("retag-{pid}"))).child(ui::icon("tag", 12., muted)).child("Tags").on_click(cx.listener(move |this, _, _, cx| {
+                    cell = cell.child(div().mt(px(4.)).flex().child(quiet_button(SharedString::from(format!("retag-{pid}"))).child(ui::icon("tag", 12., muted)).child(t("chat.forum.tags")).on_click(cx.listener(move |this, _, _, cx| {
                         this.forum.editing_post = Some((pid.clone(), current.clone()));
                         cx.notify();
                     }))));
@@ -565,7 +567,7 @@ impl Shell {
                                     .items_center()
                                     .gap(px(6.))
                                     .child(div().flex_1())
-                                    .child(quiet_button("retag-cancel").child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                                    .child(quiet_button("retag-cancel").child(t("common.cancel")).on_click(cx.listener(|this, _, _, cx| {
                                         this.forum.editing_post = None;
                                         cx.notify();
                                     })))

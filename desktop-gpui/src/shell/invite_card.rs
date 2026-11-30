@@ -1,6 +1,8 @@
 //! ServerInviteCard (components/server-invite-card.tsx): a Hoffle invite link in a message shows the
 //! server it leads to, with Join Server (or Joined, which opens it).
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, rgb};
 use serde_json::{Value, json};
@@ -166,7 +168,7 @@ impl Shell {
                 .items_center()
                 .gap(px(10.))
                 .child(div().text_size(px(20.)).child("⚠️"))
-                .child(div().flex().flex_col().child(div().font_weight(FontWeight::BOLD).text_size(px(14.)).child("Invalid Invite")).child(div().text_size(px(11.)).text_color(rgb(0x949ba4)).child(invite["error"].as_str().unwrap_or("This invite may be expired or invalid.").to_string())))
+                .child(div().flex().flex_col().child(div().font_weight(FontWeight::BOLD).text_size(px(14.)).child(t("chat.invite.invalidTitle"))).child(div().text_size(px(11.)).text_color(rgb(0x949ba4)).child(invite["error"].as_str().unwrap_or("This invite may be expired or invalid.").to_string())))
                 .into_any_element();
         }
         let server = &invite["server"];
@@ -174,7 +176,7 @@ impl Shell {
             // An account invite: the code to copy.
             let code_text = code.to_string();
             return card()
-                .child(div().px(px(16.)).pt(px(12.)).child(eyebrow_line(invite["inviter"]["displayName"].as_str().map(|n| format!("{n} shared an account invite")).unwrap_or_else(|| "Account registration invite".into()), muted)))
+                .child(div().px(px(16.)).pt(px(12.)).child(eyebrow_line(invite["inviter"]["displayName"].as_str().map(|n| tv("chat.invite.sharedAccount", &[("name", &(n).to_string())])).unwrap_or_else(|| "Account registration invite".into()), muted)))
                 .child(
                     div()
                         .px(px(16.))
@@ -184,15 +186,15 @@ impl Shell {
                         .items_center()
                         .gap(px(12.))
                         .child(div().flex_none().size(px(56.)).rounded(px(16.)).bg(Theme::lavender()).flex().items_center().justify_center().text_size(px(22.)).child("✉️"))
-                        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3.)).child(div().font_family(DISPLAY_FONT).text_size(px(16.)).font_weight(FontWeight::BOLD).child("Account Invite")).child(div().font_family(crate::theme::MONO_FONT).text_size(px(12.)).text_color(rgb(0x949ba4)).child(format!("Code: {code_text}"))))
-                        .child(div().id(SharedString::from(format!("inv-copy-{code_text}"))).px(px(18.)).py(px(9.)).rounded(px(10.)).bg(accent).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(gpui::white()).cursor_pointer().child("Copy Code").on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(code_text.clone())))),
+                        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3.)).child(div().font_family(DISPLAY_FONT).text_size(px(16.)).font_weight(FontWeight::BOLD).child(t("chat.invite.accountTitle"))).child(div().font_family(crate::theme::MONO_FONT).text_size(px(12.)).text_color(rgb(0x949ba4)).child(tv("chat.invite.codeLabel", &[("code", &(code_text).to_string())]))))
+                        .child(div().id(SharedString::from(format!("inv-copy-{code_text}"))).px(px(18.)).py(px(9.)).rounded(px(10.)).bg(accent).text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(gpui::white()).cursor_pointer().child(t("chat.invite.copyCode")).on_click(move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(code_text.clone())))),
                 )
                 .into_any_element();
         };
         let member = self.servers.iter().any(|s| s.id == server_id);
         let name = server["name"].as_str().unwrap_or_default().to_string();
         let color = server["color"].as_str().and_then(crate::theme::css_color).unwrap_or(rgb(0x5865f2).into());
-        let eyebrow = invite["inviter"]["displayName"].as_str().map(|n| format!("{n} invited you to join")).unwrap_or_else(|| "You've been invited to join a server".into());
+        let eyebrow = invite["inviter"]["displayName"].as_str().map(|n| tv("chat.invite.invitedBy", &[("name", &(n).to_string())])).unwrap_or_else(|| "You've been invited to join a server".into());
         // shownCounts(): members from 10, online (from 3) only beside them.
         let members = server["memberCount"].as_i64().unwrap_or(0);
         let online = server["onlineCount"].as_i64().unwrap_or(0);
@@ -283,8 +285,8 @@ impl Shell {
                             .line_height(px(19.5))
                             .font_weight(FontWeight::SEMIBOLD)
                             .cursor_pointer()
-                            .when(member, |d| d.border_1().px(px(17.)).py(px(8.)).border_color(accent.opacity(0.4)).text_color(muted).child(ui::icon("check", 14., muted)).child("Joined"))
-                            .when(!member, |d| d.bg(accent).text_color(gpui::white()).shadow(vec![gpui::BoxShadow { color: accent.opacity(0.4), offset: gpui::point(px(0.), px(2.)), blur_radius: px(10.), spread_radius: px(0.) }]).child("Join Server"))
+                            .when(member, |d| d.border_1().px(px(17.)).py(px(8.)).border_color(accent.opacity(0.4)).text_color(muted).child(ui::icon("check", 14., muted)).child(t("inviteModal.member")))
+                            .when(!member, |d| d.bg(accent).text_color(gpui::white()).shadow(vec![gpui::BoxShadow { color: accent.opacity(0.4), offset: gpui::point(px(0.), px(2.)), blur_radius: px(10.), spread_radius: px(0.) }]).child(t("chat.invite.joinServer")))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if member {
                                     this.open_server(sid.clone(), cx);

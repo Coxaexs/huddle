@@ -1,6 +1,7 @@
 //! Who reacted (overlays.tsx ReactionViewerLayer): right-click a reaction pill for the people
 //! behind it; a click on one opens their profile card.
 
+use crate::i18n::t;
 use gpui::{AnyElement, Context, FontWeight, Hsla, ObjectFit, Pixels, SharedString, Window, div, prelude::*, px, rgba};
 
 use super::Shell;
@@ -44,7 +45,7 @@ impl Shell {
         let muted: Hsla = Theme::muted().into();
         let mut list = div().p(px(6.)).flex().flex_col();
         if users.is_empty() {
-            list = list.child(div().p(px(8.)).text_size(px(13.)).text_color(muted).child("No one has reacted yet."));
+            list = list.child(div().p(px(8.)).text_size(px(13.)).text_color(muted).child(t("chat.overlay.noReactions")));
         }
         for user in &users {
             let id = user.id.clone();
@@ -64,7 +65,7 @@ impl Shell {
                     .child(ui::avatar(picture, &user.avatar, &user.color, user.name(), 28.))
                     .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::SEMIBOLD).child(user.name().to_string()))
                     .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(format!("@{}", user.username)))
-                    .when(user.id == self.me.id, |d| d.child(div().text_size(px(11.)).text_color(Theme::lavender()).child("You")))
+                    .when(user.id == self.me.id, |d| d.child(div().text_size(px(11.)).text_color(Theme::lavender()).child(t("chat.overlay.you"))))
                     .child(super::profile_card::track(&self.viewer_spot))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.reaction_viewer = None;

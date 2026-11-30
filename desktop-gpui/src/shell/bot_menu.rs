@@ -1,6 +1,7 @@
 //! A bot's right-click menu (app/components/bot-menu.tsx, chat-shell-renderers.tsx): Music + Watch
 //! and the D&D Bot have their own; a bot that registered one (lib/bot-menus.ts) shows its items.
 
+use crate::i18n::tv;
 use std::collections::HashMap;
 
 use gpui::{AnyElement, Context, Focusable, FontWeight, Hsla, Pixels, Point, SharedString, Window, div, prelude::*, px, rgb};
@@ -203,7 +204,7 @@ impl Shell {
                     let result = cx.background_executor().spawn(async move { client.settings_post("/api/commands", body) }).await;
                     let ok = result.ok().is_some_and(|v| v.get("ok").and_then(Value::as_bool).unwrap_or(false) || matches!(v.get("reason").and_then(Value::as_str), Some("usage" | "offline")));
                     if !ok {
-                        this.update(cx, |this, cx| this.set_notice(format!("{bot_name} can't run that right now."), cx)).ok();
+                        this.update(cx, |this, cx| this.set_notice(tv("chat.renderer.botCantRun", &[("bot", &(bot_name).to_string())]), cx)).ok();
                     }
                 })
                 .detach();

@@ -330,7 +330,7 @@ impl Shell {
             }
             cx.notify();
         })];
-        let member_search = cx.new(|cx| TextInput::new("Search Members, Roles, or Invites", cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
+        let member_search = cx.new(|cx| TextInput::new(t("serverMembers.searchPlaceholder"), cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
         let mut subs = subs;
         subs.push(cx.subscribe_in(&member_search, window, |this, _, event, _, cx| {
             if matches!(event, InputEvent::Escape) {
@@ -338,7 +338,7 @@ impl Shell {
             }
             cx.notify();
         }));
-        let role_search = cx.new(|cx| TextInput::new("Search Roles", cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
+        let role_search = cx.new(|cx| TextInput::new(t("serverRoles.search"), cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
         let role_emoji = cx.new(|cx| TextInput::new(t("roleIcon.emoji"), cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
         for input in [&role_search, &role_emoji] {
             subs.push(cx.subscribe_in(input, window, |this, _, event, _, cx| {
@@ -376,7 +376,7 @@ impl Shell {
         }
         subs.push(cx.subscribe(&tpl_json, |_, _, _, cx| cx.notify()));
         let description = cx.new(|cx| {
-            let mut i = TextInput::new("What is this server about? (e.g. Cozy gaming nights, D&D campaigns, and music)", cx).look(Look { size: 16., line_height: 24., height: 24., color: Theme::ink().into(), placeholder: Theme::muted().into() });
+            let mut i = TextInput::new(t("serverSettings.access.descPlaceholder"), cx).look(Look { size: 16., line_height: 24., height: 24., color: Theme::ink().into(), placeholder: Theme::muted().into() });
             i.set_text(server.description.clone().unwrap_or_default(), cx);
             i
         });
@@ -400,8 +400,8 @@ impl Shell {
             i.set_text(server.vanity_code.clone().unwrap_or_default(), cx);
             i
         });
-        let ban_search = cx.new(|cx| TextInput::new("Search Bans by User Id or Username", cx).look(look()));
-        let audit_query = cx.new(|cx| TextInput::new("Filter by moderator, target, or action…", cx).look(Look { size: 12., line_height: 16., height: 16., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
+        let ban_search = cx.new(|cx| TextInput::new(t("serverSettings.bans.searchPlaceholder"), cx).look(look()));
+        let audit_query = cx.new(|cx| TextInput::new(t("serverSettings.audit.filterPlaceholder"), cx).look(Look { size: 12., line_height: 16., height: 16., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
         for input in [&vanity, &ban_search, &audit_query] {
             subs.push(cx.subscribe_in(input, window, |this, input, event, _, cx| {
                 if matches!(event, InputEvent::Escape) {
@@ -689,7 +689,7 @@ impl Shell {
                         .child(ui::icon("trash-2", 16., red))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.confirm = Some(Confirm {
-                                title: format!("Delete '{sname}'?"),
+                                title: tv("sidebar.menu.deleteTitle", &[("name", &(sname).to_string())]),
                                 text: "Are you sure you want to delete this server? This action cannot be undone.".into(),
                                 ok: "Delete Server".into(),
                                 cancel: t("common.cancel"),
@@ -870,7 +870,7 @@ impl Shell {
                     .text_size(px(13.))
                     .text_color(muted)
                     .child(ui::icon("info", 16., muted))
-                    .child("Viewing server overview in read-only mode. You need the Manage Server permission to edit server details."),
+                    .child(t("serverProfile.readOnly")),
             );
         }
         left = left
@@ -878,10 +878,10 @@ impl Shell {
                 div()
                     .flex()
                     .flex_col()
-                    .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Server Profile"))
-                    .child(div().mt(px(28.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child("Customize how your server appears in invite links and, if enabled, in Server Discovery and Announcement Channel messages")),
+                    .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverSettings.tab.profile")))
+                    .child(div().mt(px(28.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(t("serverProfile.subtitle"))),
             )
-            .child(field().child(label("Name")).child(div().h(px(43.)).px(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(s.name.clone())))
+            .child(field().child(label(&t("dev.nameLabel"))).child(div().h(px(43.)).px(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(s.name.clone())))
             .child(
                 field()
                     .child(label("Server Icon (Photo)"))
@@ -904,8 +904,8 @@ impl Shell {
             )
             .child(
                 field()
-                    .child(label("Server Banner Image"))
-                    .child(hint("Upload a custom header banner image for your server sidebar."))
+                    .child(label(&t("serverProfile.banner")))
+                    .child(hint(&t("serverProfile.bannerHint")))
                     .child(
                         div()
                             .flex()
@@ -922,8 +922,8 @@ impl Shell {
                             }),
                     ),
             )
-            .child(field().child(label("Or Pick Banner Gradient")).child(swatches))
-            .child(field().child(label("Traits")).child(hint("Add up to 5 traits to show off your server's interests and personality.")).child(traits));
+            .child(field().child(label(&t("serverProfile.bannerGradient"))).child(swatches))
+            .child(field().child(label(&t("serverProfile.traits"))).child(hint(&t("serverProfile.traitsHint"))).child(traits));
         if can.manage_server {
             left = left.child(div().flex().child(primary("ss-save", "Save Changes").on_click(cx.listener(|this, _, _, cx| this.save_server_profile(cx)))));
         }
@@ -987,9 +987,9 @@ impl Shell {
                             .line_height(px(18.))
                             .text_color(rgb(0xb5bac1))
                             .child(div().size(px(8.)).rounded_full().bg(rgb(0x23a55a)))
-                            .child(format!("{online} Online"))
+                            .child(tv("serverProfile.online", &[("count", &(online).to_string())]))
                             .child(div().ml(px(6.)).size(px(8.)).rounded_full().bg(rgb(0x80848e)))
-                            .child(format!("{} Members", if members > 0 { members } else { 12 })),
+                            .child(tv("serverProfile.members", &[("count", &(if members > 0 { members } else { 12 }).to_string())])),
                     )
                     .child(div().mt(px(10.)).text_size(px(11.)).line_height(px(16.5)).text_color(muted).child("Est. Jun 2026")),
             );
@@ -1111,7 +1111,7 @@ impl Shell {
                     )
                     .children(j.creator_username.clone().or(j.creator_name.clone()).map(|by| div().text_size(px(11.)).text_color(grey).child(format!("by @{by}"))))
                     .into_any_element(),
-                (None, true) => div().flex().items_center().gap(px(4.)).text_size(px(11.)).italic().text_color(rgb(0x80848e)).child(ui::icon("crown", 12., rgb(0x80848e))).child("Server Owner").into_any_element(),
+                (None, true) => div().flex().items_center().gap(px(4.)).text_size(px(11.)).italic().text_color(rgb(0x80848e)).child(ui::icon("crown", 12., rgb(0x80848e))).child(t("serverMembers.owner")).into_any_element(),
                 (None, false) => div().text_size(px(11.)).italic().text_color(rgb(0x80848e)).child("Direct / Default").into_any_element(),
             };
             let mut role_col = div().w(px(140.)).flex_none().flex().flex_wrap().items_center().gap(px(4.));
@@ -1162,7 +1162,7 @@ impl Shell {
                         .justify_center()
                         .cursor_pointer()
                         .hover(|s| s.bg(gpui::white().opacity(0.12)))
-                        .tooltip(ui::tooltip("Add Role".to_string()))
+                        .tooltip(ui::tooltip(t("serverMembers.addRole").to_string()))
                         .child(ui::icon("plus", 14., rgb(0xb5bac1)))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if let Some(s) = this.server_settings.as_mut() {
@@ -1290,7 +1290,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(24.))
-            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Server Members"))
+            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("dev.intent.guildMembers")))
             .child(div().mt(px(-4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(format!("{} {} in {}. Manage their server roles, view invite sources, and moderate members here.", shown.len(), if shown.len() == 1 { "member" } else { "members" }, server.name)))
             .child(div().relative().h(px(43.)).pl(px(36.)).pr(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(div().absolute().left(px(12.)).top(px(14.)).opacity(0.6).child(ui::icon("search", 14., ink))).child(div().flex_1().child(s.member_search.clone())))
             .child(
@@ -1302,8 +1302,8 @@ impl Shell {
                     .border_color(Theme::divider())
                     .flex()
                     .flex_col()
-                    .child(div().flex().child(head("MEMBER", 280.)).child(head("JOINED VIA", mid_w)).child(head("ROLES", 140.)))
-                    .child(div().w(px(280.)).flex().justify_end().child(head("ACTIONS", 60.).flex().justify_end())),
+                    .child(div().flex().child(head(&t("serverMembers.colMember"), 280.)).child(head(&t("serverMembers.colJoinedVia"), mid_w)).child(head(&t("serverMembers.colRoles"), 140.)))
+                    .child(div().w(px(280.)).flex().justify_end().child(head(&t("serverMembers.colActions"), 60.).flex().justify_end())),
             )
             .child(list.mt(px(-8.)))
             .into_any_element()
@@ -1431,8 +1431,8 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(24.))
-            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Roles"))
-            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child("Use roles to group your server members and assign permissions."))
+            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("chat.profileCard.roles")))
+            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(t("serverRoles.subtitle")))
             .child(
                 div()
                     .id("ss-everyone")
@@ -1446,7 +1446,7 @@ impl Shell {
                     .items_center()
                     .justify_between()
                     .cursor_pointer()
-                    .child(div().flex().flex_col().gap(px(6.)).child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(ink).child("Default Permissions")).child(div().text_size(px(12.)).line_height(px(15.)).text_color(grey).child("@everyone · applies to all server members")))
+                    .child(div().flex().flex_col().gap(px(6.)).child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("serverRoles.defaultPerms"))).child(div().text_size(px(12.)).line_height(px(15.)).text_color(grey).child(t("serverRoles.defaultPermsDesc"))))
                     .child(div().text_size(px(20.)).line_height(px(30.)).text_color(grey).child("›"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(s) = this.server_settings.as_mut() {
@@ -1463,12 +1463,12 @@ impl Shell {
                     .gap(px(16.))
                     .child(div().flex_1().relative().h(px(43.)).pl(px(36.)).pr(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(div().absolute().left(px(12.)).top(px(14.)).opacity(0.6).child(ui::icon("search", 14., ink))).child(div().flex_1().child(s.role_search.clone())))
                     .when(can.roles, |d| {
-                        d.child(div().id("ss-create-role").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child("Create Role").on_click(cx.listener(|this, _, window, cx| {
+                        d.child(div().id("ss-create-role").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("serverRoles.createRole")).on_click(cx.listener(|this, _, window, cx| {
                             this.open_prompt(super::channel_tools::PromptKind::CreateRole, "Create Role".into(), "Enter a name for the new role:".into(), String::new(), "e.g. Moderator", "Create Role", None, window, cx);
                         })))
                     }),
             )
-            .child(div().pt(px(12.)).px(px(10.)).pb(px(4.)).flex().justify_between().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(grey).child(format!("ROLES - {}", roles.len())).child("MEMBERS"));
+            .child(div().pt(px(12.)).px(px(10.)).pb(px(4.)).flex().justify_between().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(grey).child(tv("serverRoles.tableRoles", &[("count", &(roles.len()).to_string())])).child(t("serverRoles.tableMembers")));
         let mut list = div().flex().flex_col().gap(px(4.));
         for r in &roles {
             let selected = active.as_deref() == Some(r.id.as_str());
@@ -1558,9 +1558,9 @@ impl Shell {
                         ),
                 );
             }
-            editor = editor.child(div().mb(px(8.)).text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(format!("Edit Permissions for {rname}")));
+            editor = editor.child(div().mb(px(8.)).text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(tv("serverRoles.editPermsFor", &[("name", &(rname).to_string())])));
             if rid == EVERYONE {
-                editor = editor.child(div().mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child("Every member has these, whatever roles they hold."));
+                editor = editor.child(div().mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(t("serverRoles.everyoneHint")));
             }
             for (flag, label, desc, _) in PERMISSIONS.iter() {
                 let on = perms & flag == *flag;
@@ -1846,7 +1846,7 @@ impl Shell {
                                     .gap(px(8.))
                                     .child(Self::ss_button(SharedString::from(format!("inv-link-{code}")), "Copy Link", "plain").on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("https://hoffle.online/i/{}", c1.to_uppercase())));
-                                        this.server_notice("Invite link copied to clipboard.".into(), cx);
+                                        this.server_notice(t("settings.invites.linkCopied").into(), cx);
                                     })))
                                     .child(Self::ss_button(SharedString::from(format!("inv-code-{code}")), "Copy Code", "secondary").on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(gpui::ClipboardItem::new_string(c2.clone()));
@@ -1881,17 +1881,17 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(24.))
-            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Server Ban List"))
-            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child("A ban applies to the account: it removes them from the server and stops that account rejoining. Someone could still come back with a new account, so a verification level in Safety Setup helps keep throwaway accounts out."))
+            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverSettings.bans.title")))
+            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(t("serverSettings.bans.subtitle")))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .child(div().relative().h(px(43.)).pl(px(36.)).pr(px(14.)).rounded(px(6.)).bg(Theme::panel()).border_1().border_color(Theme::line()).flex().items_center().child(div().absolute().left(px(12.)).top(px(14.)).opacity(0.6).child(ui::icon("search", 14., ink))).child(div().flex_1().child(s.ban_search.clone())))
-                    .child(div().flex().child(div().id("ss-bans-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child("Refresh").on_click(cx.listener(|this, _, _, cx| this.ss_refresh("bans", cx))))),
+                    .child(div().flex().child(div().id("ss-bans-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("bans", cx))))),
             );
         match &s.bans {
-            None => page = page.child(div().text_size(px(13.5)).text_color(muted).child("Loading the ban list…")),
+            None => page = page.child(div().text_size(px(13.5)).text_color(muted).child(t("serverSettings.bans.loading"))),
             Some(list) if list.is_empty() => {
                 page = page.child(
                     div()
@@ -1906,8 +1906,8 @@ impl Shell {
                         .flex_col()
                         .items_center()
                         .child(div().size(px(120.)).rounded_full().bg(ink.opacity(0.06)).flex().flex_col().items_center().justify_center().child(ui::icon("hammer", 26., ink)).child(ui::icon("zap", 26., ink)))
-                        .child(div().mt(px(12.)).text_size(px(18.)).line_height(px(27.)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child("NO BANS"))
-                        .child(div().mt(px(12.)).text_size(px(14.)).line_height(px(21.)).text_color(muted).child("You haven't banned anybody... but if and when you must, do not hesitate!")),
+                        .child(div().mt(px(12.)).text_size(px(18.)).line_height(px(27.)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(t("serverSettings.bans.emptyTitle")))
+                        .child(div().mt(px(12.)).text_size(px(14.)).line_height(px(21.)).text_color(muted).child(t("serverSettings.bans.emptySubtitle"))),
                 )
             }
             Some(list) => {
@@ -1916,14 +1916,14 @@ impl Shell {
                     .filter(|b| term.is_empty() || ["username", "displayName", "userId"].iter().any(|k| b[*k].as_str().unwrap_or_default().to_lowercase().contains(&term)))
                     .collect();
                 if shown.is_empty() {
-                    page = page.child(div().text_size(px(13.5)).text_color(muted).child("Nobody matched that search."));
+                    page = page.child(div().text_size(px(13.5)).text_color(muted).child(t("serverSettings.bans.noMatch")));
                 } else {
                     let mut ul = div().mt(px(14.)).flex().flex_col().gap(px(8.));
                     for b in shown {
                         let (uid, name) = (b["userId"].as_str().unwrap_or_default().to_string(), b["displayName"].as_str().unwrap_or_default().to_string());
                         let mut sub = format!("@{}", b["username"].as_str().unwrap_or_default());
                         if let Some(by) = b["bannedBy"].as_str() {
-                            sub.push_str(&format!(" · banned by {by}"));
+                            sub.push_str(&tv("serverSettings.bans.bannedBy", &[("name", &(by).to_string())]));
                         }
                         if let Some(at) = b["bannedAt"].as_str().and_then(crate::model::parse_time) {
                             sub.push_str(&format!(" · {}", at.with_timezone(&chrono::Local).format("%-m/%-d/%Y")));
@@ -1945,7 +1945,7 @@ impl Shell {
                                 .child(div().flex_1().flex().flex_col().child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).text_color(ink).child(name.clone())).child(div().text_size(px(12.)).text_color(muted).child(sub)))
                                 .child(Self::ss_button(SharedString::from(format!("unban-{uid}")), "Unban", "plain").on_click(cx.listener(move |this, _, _, cx| {
                                     this.confirm = Some(Confirm {
-                                        title: format!("Unban {name}?"),
+                                        title: tv("serverSettings.bans.unbanTitle", &[("name", &(name).to_string())]),
                                         text: "They will be able to read and post here again.".into(),
                                         ok: "Unban".into(),
                                         cancel: t("common.cancel"),
@@ -2007,13 +2007,13 @@ impl Shell {
                 div()
                     .flex()
                     .flex_col()
-                    .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Audit Log"))
-                    .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(format!("Who did what in {}, newest first.", server.name)))
-                    .child(div().flex().child(div().id("ss-audit-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child("Refresh").on_click(cx.listener(|this, _, _, cx| this.ss_refresh("audit", cx))))),
+                    .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverAudit.title")))
+                    .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(tv("serverSettings.audit.subtitle", &[("server", &(server.name).to_string())])))
+                    .child(div().flex().child(div().id("ss-audit-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("audit", cx))))),
             )
             .child(chips);
         match &s.audit {
-            None => page = page.child(div().text_size(px(13.5)).text_color(muted).child("Loading the audit log…")),
+            None => page = page.child(div().text_size(px(13.5)).text_color(muted).child(t("serverSettings.audit.loading"))),
             Some(all) => {
                 let shown: Vec<&Value> = all
                     .iter()
@@ -2268,9 +2268,9 @@ impl Shell {
             .line_height(px(16.5))
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(0x949ba4))
-            .child(div().w(px(72.)).child("EMOJI"))
-            .child(div().flex_1().child("NAME"))
-            .child("ACTIONS")
+            .child(div().w(px(72.)).child(t("serverSettings.emoji.colEmoji")))
+            .child(div().flex_1().child(t("serverSettings.emoji.colName")))
+            .child(t("serverSettings.emoji.colActions"))
     }
 
     fn table_button_icon(id: SharedString, label: &str, icon: &'static str) -> gpui::Stateful<gpui::Div> {
@@ -2351,10 +2351,10 @@ impl Shell {
         let manage = can.manage_server || can.owner;
         let button = manage.then(|| Self::upload_button("ss-emoji-up", if s.uploading { "Uploading..." } else { "Upload Emoji" }, s.uploading).on_click(cx.listener(|this, _, window, cx| this.pick_emoji(window, cx))));
         // `.emoji-pane`: the title and the line are the pane's own children, 24px apart.
-        let mut page = Self::expr_header("", String::new(), None, "").child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(Theme::ink()).child("Emoji")).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(Theme::muted()).child("Add up to 50 custom emoji that anyone can use in this server. Animated GIF emoji may be used by members with Discord Nitro.")).children(button.map(|b| div().flex().flex_col().gap(px(12.)).child(div().flex().child(b)).child(div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(0x949ba4)).child("If you want to upload multiple emojis or skip the editor, drag and drop the file(s) onto this page."))));
+        let mut page = Self::expr_header("", String::new(), None, "").child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(Theme::ink()).child("Emoji")).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(Theme::muted()).child(t("serverSettings.emoji.subtitle"))).children(button.map(|b| div().flex().flex_col().gap(px(12.)).child(div().flex().child(b)).child(div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(0x949ba4)).child(t("serverSettings.emoji.dragNote")))));
         let _unused = Self::expr_header("Emoji", "Add up to 50 custom emoji that anyone can use in this server. Animated GIF emoji may be used by members with Discord Nitro.".into(), None, "");
         match &s.emojis {
-            None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child("Loading emojis...")),
+            None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child(t("serverSettings.emoji.loading"))),
             Some(list) if list.is_empty() => page = page.child(Self::empty_box(vec!["crown", "smile", "ellipsis", "skull"], "NO EMOJI", "Get the party started by uploading an emoji")),
             Some(list) => {
                 let mut table = div().rounded(px(12.)).border_1().border_color(Theme::divider()).overflow_hidden().flex().flex_col().child(Self::expr_table_head());
@@ -2401,7 +2401,7 @@ impl Shell {
         let button = manage.then(|| Self::upload_button("ss-sticker-up", if s.uploading { "Uploading…" } else { "Upload Stickers" }, s.uploading).on_click(cx.listener(|this, _, _, cx| this.upload_expressions("stickers", cx))));
         let mut page = Self::expr_header("Stickers", "Stickers anyone in this server can send from the sticker picker. PNG, GIF and WebP images up to 8 MB work best.".into(), button, "You can pick several images at once.");
         match &s.stickers {
-            None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child("Loading stickers…")),
+            None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child(t("settings.expr.loadingStickers"))),
             Some(list) if list.is_empty() => page = page.child(Self::empty_box(vec!["sticker"], "NO STICKERS", if manage { "Upload an image to make the first one." } else { "Nobody has added any yet." })),
             Some(list) => {
                 let main_w = f32::from(window.viewport_size().width) - 240. - 120.;
@@ -2502,7 +2502,7 @@ impl Shell {
                                 let bytes = cx.background_executor().spawn(async move { client.fetch(&url).map(|(_, b)| b) }).await;
                                 this.update(cx, |this, cx| match bytes {
                                     Ok(b) => crate::sounds::play_clip(b, &ext),
-                                    Err(_) => this.server_notice("That clip could not be played.".into(), cx),
+                                    Err(_) => this.server_notice(t("settings.expr.clipPlayError").into(), cx),
                                 })
                                 .ok();
                             })
@@ -2524,7 +2524,7 @@ impl Shell {
                 )
         };
         match &s.sounds {
-            None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child("Loading sounds…")),
+            None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child(t("settings.expr.loadingSounds"))),
             Some(list) => {
                 let shared: Vec<&Value> = list.iter().filter(|x| !x["personal"].as_bool().unwrap_or(false)).collect();
                 let personal: Vec<&Value> = list.iter().filter(|x| x["personal"].as_bool().unwrap_or(false)).collect();
@@ -2546,8 +2546,8 @@ impl Shell {
                         div()
                             .flex()
                             .flex_col()
-                            .child(div().text_size(px(18.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child("Your personal pack"))
-                            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).text_color(Theme::muted()).child("Only you can play these. They follow you to every server."))
+                            .child(div().text_size(px(18.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(t("settings.expr.personalPackTitle")))
+                            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).text_color(Theme::muted()).child(t("settings.expr.personalPackSub")))
                             .child(table),
                     );
                 }
@@ -2574,7 +2574,7 @@ impl Shell {
                 s.saving_access = false;
             }
             this.load_servers(cx);
-            this.server_notice("Server access and feature modules updated.".into(), cx);
+            this.server_notice(t("serverSettings.access.updated").into(), cx);
         }, cx);
         cx.notify();
     }
@@ -2604,7 +2604,7 @@ impl Shell {
                     .items_start()
                     .justify_between()
                     .gap(px(16.))
-                    .child(div().flex_1().min_w_0().child(h3(if is_public { "globe" } else { "lock" }, if is_public { rgb(0x34d399).into() } else { rgb(0xfbbf24).into() }, 1., "Public Server Directory".into())).child(small(format!("When enabled, {} appears in the Public Servers directory so new users without an invite code can discover and join it after the tutorial.", server.name))))
+                    .child(div().flex_1().min_w_0().child(h3(if is_public { "globe" } else { "lock" }, if is_public { rgb(0x34d399).into() } else { rgb(0xfbbf24).into() }, 1., "Public Server Directory".into())).child(small(tv("serverSettings.access.publicDesc", &[("server", &(server.name).to_string())]))))
                     .child(checkbox(is_public, false))
                     .when(manage, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.save_access(!is_public, d0.clone(), cx)))),
             )
@@ -2703,14 +2703,14 @@ impl Shell {
         }
         let bottom = box_()
             .gap(px(12.))
-            .child(div().child(h3("layers", rgb(0x818cf8).into(), 1., "Server Feature Modules (\u{201c}Simple by default, deep when you want it\u{201d})".into())).child(small(format!("Switch off optional modules your community doesn't use to keep slash commands and toolbars clean for everyone in {}.", server.name))))
+            .child(div().child(h3("layers", rgb(0x818cf8).into(), 1., "Server Feature Modules (\u{201c}Simple by default, deep when you want it\u{201d})".into())).child(small(tv("serverSettings.access.modulesDesc", &[("server", &(server.name).to_string())]))))
             .child(modules);
         div()
             .flex()
             .flex_col()
             .gap(px(24.))
-            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Access, Community & Feature Modules"))
-            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(format!("Control whether anyone on this Hoffle can discover and join {}, and choose which feature modules are active here.", server.name)))
+            .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverSettings.access.title")))
+            .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(tv("serverSettings.access.subtitle", &[("server", &(server.name).to_string())])))
             .child(top.mt(px(24.)))
             .child(bottom.mt(px(24.)))
             .into_any_element()
@@ -2718,7 +2718,7 @@ impl Shell {
 
     fn welcome_field(&self, id: String, label: String, kind: &'static str, required: bool, cx: &mut Context<Self>) -> WelcomeField {
         let input = cx.new(|cx| {
-            let mut i = TextInput::new("Question, e.g. What should we call you?", cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() });
+            let mut i = TextInput::new(t("welcome.questionPlaceholder"), cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() });
             i.set_text(label, cx);
             i
         });
@@ -2803,7 +2803,7 @@ impl Shell {
                         if let Some(w) = v.get("welcome").cloned() {
                             this.set_welcome(&w, cx);
                         }
-                        this.server_notice("Welcome screen saved.".into(), cx);
+                        this.server_notice(t("welcome.saved").into(), cx);
                     }
                     Err(e) => {
                         if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
@@ -2828,13 +2828,13 @@ impl Shell {
                 this.update(cx, |this, cx| this.load_welcome(cx)).ok();
             })
             .detach();
-            return div().text_size(px(14.)).text_color(muted).child("Loading…").into_any_element();
+            return div().text_size(px(14.)).text_color(muted).child(t("chat.saved.loading")).into_any_element();
         };
         let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.upper());
         let hint = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(text.to_string());
         let secondary = |id: SharedString| div().id(id).h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(Theme::card()).border_1().border_color(Theme::line()).flex().items_center().gap(px(6.)).text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer();
         let enabled = w.enabled;
-        let mut form = div().flex().flex_col().gap(px(8.)).child(label("Intro form (optional)")).child(hint("Questions newcomers answer before they start. Leave empty for rules only."));
+        let mut form = div().flex().flex_col().gap(px(8.)).child(label(&t("welcome.introForm"))).child(hint(&t("welcome.introFormHint")));
         for (n, f) in w.fields.iter().enumerate() {
             let kind_label = WELCOME_TYPES.iter().find(|t| t.0 == f.kind).map(|t| t.1).unwrap_or("Short answer");
             let open = w.type_open == Some(n);
@@ -2895,7 +2895,7 @@ impl Shell {
                             .text_size(px(16.))
                             .text_color(ink)
                             .child(checkbox(required, false))
-                            .child("Required")
+                            .child(t("welcome.required"))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
                                     w.fields[n].required = !required;
@@ -2927,9 +2927,9 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(12.))
-                    .child(secondary("wf-add".into()).child(ui::icon("plus", 14., ink)).child("Add question").on_click(cx.listener(|this, _, _, cx| this.add_welcome_field("", "text", cx))))
+                    .child(secondary("wf-add".into()).child(ui::icon("plus", 14., ink)).child(t("welcome.addQuestion")).on_click(cx.listener(|this, _, _, cx| this.add_welcome_field("", "text", cx))))
                     .when(empty, |d| {
-                        d.child(secondary("wf-preset".into()).child("Name + birthdate + about").on_click(cx.listener(|this, _, _, cx| {
+                        d.child(secondary("wf-preset".into()).child(t("welcome.preset")).on_click(cx.listener(|this, _, _, cx| {
                             this.add_welcome_field("Name", "text", cx);
                             this.add_welcome_field("Birthdate", "date", cx);
                             this.add_welcome_field("Tell us a bit about yourself", "long", cx);
@@ -2942,7 +2942,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(24.))
-            .child(div().flex().flex_col().child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("Welcome Screen")).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child("Show people who join the server your rules, and optionally a short form to introduce themselves. Only people who join after you switch it on are asked.")))
+            .child(div().flex().flex_col().child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverSettings.tab.welcome"))).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child("Show people who join the server your rules, and optionally a short form to introduce themselves. Only people who join after you switch it on are asked.")))
             .child(
                 div()
                     .id("wf-enabled")
@@ -2957,7 +2957,7 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(ink)
                     .child(checkbox(enabled, false))
-                    .child("Show the welcome screen to new members")
+                    .child(t("welcome.enable"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
                             w.enabled = !enabled;
@@ -2970,8 +2970,8 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(label("Rules"))
-                    .child(hint("One rule per line works well. Markdown-style text is shown as written."))
+                    .child(label(&t("welcome.rules")))
+                    .child(hint(&t("welcome.rulesHint")))
                     .child(div().min_h(px(169.)).px(px(14.)).py(px(10.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).child(w.rules.clone())),
             )
             .child(form)
@@ -3139,21 +3139,21 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(16.))
-                .child(div().flex_1().min_w_0().flex().flex_col().child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("AutoMod")).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(format!("Every message posted in {} is checked against these rules before it appears.", server.name))))
+                .child(div().flex_1().min_w_0().flex().flex_col().child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child("AutoMod")).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(tv("automod.subtitle", &[("server", &(server.name).to_string())]))))
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap(px(12.))
-                        .child(secondary("am-refresh".into()).child("Refresh").on_click(cx.listener(|this, _, _, cx| this.ss_refresh("automod", cx))))
-                        .when(manage && s.automod_draft.is_none(), |d| d.child(primary("am-create".into()).child(ui::icon("plus", 16., on_accent)).child(div().ml(px(6.)).child("Create Rule")).on_click(cx.listener(|this, _, _, cx| this.start_automod_draft(None, cx))))),
+                        .child(secondary("am-refresh".into()).child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("automod", cx))))
+                        .when(manage && s.automod_draft.is_none(), |d| d.child(primary("am-create".into()).child(ui::icon("plus", 16., on_accent)).child(div().ml(px(6.)).child(t("automod.createRule"))).on_click(cx.listener(|this, _, _, cx| this.start_automod_draft(None, cx))))),
                 ),
         );
         if let Some(n) = &s.automod_notice {
             page = page.child(div().text_size(px(13.5)).line_height(px(18.9)).text_color(rgb(0xf0b232)).child(n.clone()));
         }
         if !manage {
-            page = page.child(div().text_size(px(13.5)).text_color(muted).child("You can read these rules, but only members with Manage Server can change them."));
+            page = page.child(div().text_size(px(13.5)).text_color(muted).child(t("automod.readOnly")));
         }
         if let (true, Some(d)) = (manage, s.automod_draft.as_ref()) {
             let label = |text: String| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.upper());
@@ -3224,13 +3224,13 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(px(16.))
-                .child(field().child(label("Rule type".into())).child(select("am-kind", kind_info.1, d.kind_open, d.editing == "new", AUTOMOD_KINDS.iter().map(|k| (k.0, k.1)).collect(), "kind", cx)).child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(kind_info.2)));
+                .child(field().child(label(t("automod.ruleType").into())).child(select("am-kind", kind_info.1, d.kind_open, d.editing == "new", AUTOMOD_KINDS.iter().map(|k| (k.0, k.1)).collect(), "kind", cx)).child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(kind_info.2)));
             match d.kind {
                 "keyword" => {
                     let regex = d.regex;
                     form = form.child(
                         field()
-                            .child(label("Words or phrases".into()))
+                            .child(label(t("automod.wordsLabel").into()))
                             .child(input_box(d.words.clone().into_any_element()))
                             .child(
                                 div()
@@ -3254,12 +3254,12 @@ impl Shell {
                     )
                 }
                 "mention_limit" => form = form.child(number(0, "Most mentions allowed in one message".into())),
-                "link" => form = form.child(field().child(label("Allowed sites".into())).child(input_box(d.allow.clone().into_any_element()))),
+                "link" => form = form.child(field().child(label(t("automod.allowLabel").into())).child(input_box(d.allow.clone().into_any_element()))),
                 "caps" => form = form.child(number(1, "Refuse when more than this % of letters are capitals".into())).child(number(2, "Only check messages with at least this many letters".into())),
                 _ => form = form.child(number(3, "Identical messages allowed within 10 minutes".into())),
             }
             let action_label = AUTOMOD_ACTIONS.iter().find(|a| a.0 == d.action).map(|a| a.1).unwrap_or("Refuse the message");
-            form = form.child(field().child(label("When it matches".into())).child(select("am-action", action_label, d.action_open, true, AUTOMOD_ACTIONS.to_vec(), "action", cx)));
+            form = form.child(field().child(label(t("automod.whenMatches").into())).child(select("am-action", action_label, d.action_open, true, AUTOMOD_ACTIONS.to_vec(), "action", cx)));
             if d.action == "timeout" {
                 let minutes = d.numbers[4].read(cx).text().trim().parse::<i64>().unwrap_or(0);
                 form = form.child(number(4, format!("Timeout length in minutes ({})", format_minutes(minutes))));
@@ -3271,7 +3271,7 @@ impl Shell {
                     .flex()
                     .justify_end()
                     .gap(px(12.))
-                    .child(secondary("am-cancel".into()).child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                    .child(secondary("am-cancel".into()).child(t("common.cancel")).on_click(cx.listener(|this, _, _, cx| {
                         if let Some(s) = this.server_settings.as_mut() {
                             s.automod_draft = None;
                         }
@@ -3282,7 +3282,7 @@ impl Shell {
             page = page.child(form);
         }
         match &s.automod {
-            None => page = page.child(div().text_size(px(13.5)).text_color(muted).child("Loading automod rules…")),
+            None => page = page.child(div().text_size(px(13.5)).text_color(muted).child(t("automod.loading"))),
             Some(rules) if rules.is_empty() => {
                 page = page.child(
                     div()
@@ -3297,9 +3297,9 @@ impl Shell {
                         .flex_col()
                         .items_center()
                         .child(div().size(px(120.)).rounded_full().bg(ink.opacity(0.06)).flex().items_center().justify_center().child(ui::icon("shield", 42., ink)))
-                        .child(div().mt(px(12.)).text_size(px(18.)).line_height(px(27.)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child("NO AUTOMOD RULES"))
-                        .child(div().mt(px(12.)).text_size(px(14.)).line_height(px(21.)).text_color(muted).child("AutoMod reads each message as it is posted and either refuses it, or refuses it and times the author out."))
-                        .child(div().mt(px(12.)).text_size(px(14.)).line_height(px(21.)).text_color(muted).child("Moderators are never subject to these rules, and direct messages between two people are never filtered.")),
+                        .child(div().mt(px(12.)).text_size(px(18.)).line_height(px(27.)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(t("automod.emptyTitle")))
+                        .child(div().mt(px(12.)).text_size(px(14.)).line_height(px(21.)).text_color(muted).child(t("automod.emptyBody1")))
+                        .child(div().mt(px(12.)).text_size(px(14.)).line_height(px(21.)).text_color(muted).child(t("automod.emptyBody2"))),
                 )
             }
             Some(rules) => {
@@ -3336,7 +3336,7 @@ impl Shell {
                                     .child(if enabled { "Enabled" } else { "Disabled" }),
                             )
                             .when(manage, |d| {
-                                d.child(secondary(SharedString::from(format!("am-edit-{id}"))).child(ui::icon("pencil", 14., ink)).child("Edit").on_click(cx.listener(move |this, _, _, cx| this.start_automod_draft(Some(rule.clone()), cx))))
+                                d.child(secondary(SharedString::from(format!("am-edit-{id}"))).child(ui::icon("pencil", 14., ink)).child(t("automod.edit")).on_click(cx.listener(move |this, _, _, cx| this.start_automod_draft(Some(rule.clone()), cx))))
                                     .child(Self::ss_button(SharedString::from(format!("am-del-{id}")), "", "danger").child(ui::icon("trash-2", 14., Theme::coral())).on_click(cx.listener(move |this, _, _, cx| {
                                         this.confirm = Some(Confirm {
                                             title: format!("Delete the {dkind} rule?"),
@@ -3549,7 +3549,7 @@ impl Shell {
                     .items_center()
                     .justify_between()
                     .child(div().child(h3("flag", rgb(0x818cf8).into(), "Member Message Reports".into(), ink)).child(div().opacity(0.75).text_size(px(12.)).line_height(px(16.)).text_color(ink).child("Messages flagged by members via \u{201c}Report message\u{201d} in the message menu.")))
-                    .child(div().id("ss-reports-refresh").h(px(36.)).px(px(18.)).rounded(px(8.)).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child("Refresh").on_click(cx.listener(|this, _, _, cx| this.ss_refresh("reports", cx)))),
+                    .child(div().id("ss-reports-refresh").h(px(36.)).px(px(18.)).rounded(px(8.)).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("reports", cx)))),
             );
         match &s.reports {
             None => reports = reports.child(div().opacity(0.7).text_size(px(12.)).text_color(ink).child("Loading reports…")),
@@ -3597,7 +3597,7 @@ impl Shell {
                                         .flex()
                                         .gap(px(8.))
                                         .child(div().id(SharedString::from(format!("rep-del-{id}"))).h(px(26.)).px(px(10.)).rounded(px(8.)).flex().items_center().gap(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(ui::icon("circle-check-big", 13., ink)).child("Delete Message & Resolve").on_click(cx.listener(move |this, _, _, cx| resolve(this, id1.clone(), "resolved", true, cx))))
-                                        .child(div().id(SharedString::from(format!("rep-dis-{id}"))).h(px(26.)).px(px(10.)).rounded(px(8.)).flex().items_center().gap(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(ui::icon("circle-x", 13., ink)).child("Dismiss").on_click(cx.listener(move |this, _, _, cx| resolve(this, id2.clone(), "dismissed", false, cx)))),
+                                        .child(div().id(SharedString::from(format!("rep-dis-{id}"))).h(px(26.)).px(px(10.)).rounded(px(8.)).flex().items_center().gap(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.06))).child(ui::icon("circle-x", 13., ink)).child(t("buddy.dismiss")).on_click(cx.listener(move |this, _, _, cx| resolve(this, id2.clone(), "dismissed", false, cx)))),
                                 )
                             }),
                     );

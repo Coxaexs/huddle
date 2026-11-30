@@ -1,6 +1,7 @@
 //! The far-left rail (app/components/chat/rail.tsx): Hoffle home with the DM badge, servers with
 //! their active pill, unread pill, mention count and voice badge, add and explore, then up to four DMs.
 
+use crate::i18n::tv;
 use gpui::{AnyElement, Context, FontWeight, IntoElement, ObjectFit, SharedString, div, img, prelude::*, px, rgb};
 
 use super::Shell;
@@ -101,7 +102,7 @@ impl Shell {
             let status = self.presence_of(&dm.user.id);
             let in_call = self.rooms.get(&dm.channel_id).is_some_and(|r| !r.is_empty());
             let open = dm.channel_id.clone();
-            let title = if count > 0 { format!("{} · {count} new", dm.user.name()) } else { dm.user.name().to_string() };
+            let title = if count > 0 { tv("chat.rail.dmNewTitle", &[("name", &(dm.user.name()).to_string()), ("count", &(count).to_string())]) } else { dm.user.name().to_string() };
             let active = self.home && self.channel_id.as_deref() == Some(dm.channel_id.as_str());
             let group = dm.group.is_some();
             rail = rail.child(rail_item(

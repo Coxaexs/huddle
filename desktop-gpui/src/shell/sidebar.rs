@@ -1,6 +1,7 @@
 //! The channel sidebar (app/components/chat/shell/panels.tsx, full mode) and the user card
 //! (`.discord-user-footer`) that sits over the bottom of the rail and the sidebar.
 
+use crate::i18n::tv;
 use crate::i18n::Upper;
 use gpui::{AnyElement, AppContext as _, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
 
@@ -383,7 +384,7 @@ impl Shell {
                         .opacity(0.)
                         .group_hover("channel-row", |s| s.opacity(0.55))
                         .hover(|s| s.opacity(1.))
-                        .tooltip(ui::tooltip("Create invite".to_string()))
+                        .tooltip(ui::tooltip(t("chat.renderer.createInvite").to_string()))
                         .child(icon("user-plus", 14., Theme::muted()))
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
@@ -454,7 +455,7 @@ impl Shell {
                         .font_weight(FontWeight::BOLD)
                         .flex()
                         .items_center()
-                        .child(if people.is_empty() { "connected".to_string() } else { format!("{} active", people.len()) }),
+                        .child(if people.is_empty() { "connected".to_string() } else { tv("chat.renderer.activeCount", &[("count", &(people.len()).to_string())]) }),
                 )
             })
             .when(!connected && !people.is_empty(), |d| {
@@ -515,7 +516,7 @@ impl Shell {
                         .text_size(px(10.))
                         .line_height(px(15.))
                         .text_color(gpui::rgb(0x34d399))
-                        .child(format!("{} active", people.len().max(1))),
+                        .child(tv("chat.renderer.activeCount", &[("count", &(people.len().max(1)).to_string())])),
                 )
                 .on_click({
                     let id = channel.id.clone();
@@ -598,7 +599,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .child(crate::names::styled_name(&shown, style.as_ref(), 12., FontWeight::SEMIBOLD, if speaking { Theme::ink().into() } else { Theme::quiet().into() }, window, cx))
-                    .when(speaking, |d| d.child(" (speaking)"))
+                    .when(speaking, |d| d.child(t("chat.renderer.speakingSuffix")))
             })
             .child(
                 div()
@@ -620,7 +621,7 @@ impl Shell {
                         .font_weight(FontWeight::BLACK)
                         .flex()
                         .items_center()
-                        .child("LIVE"),
+                        .child(t("chat.renderer.live")),
                 )
             })
             .when(person.bot, |d| d.child(icon("audio-lines", 14., Theme::mint())))

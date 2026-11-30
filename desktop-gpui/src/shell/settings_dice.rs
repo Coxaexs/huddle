@@ -1,6 +1,7 @@
 //! Settings → Dice & Tabletop (app/components/settings/dice-tab.tsx): your dice style, colour,
 //! material and texture, kept on this computer and sent with every /roll.
 
+use crate::i18n::t;
 use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 
@@ -151,8 +152,8 @@ impl Shell {
 
         out.push(
             section(false)
-                .child(div().mb(px(4.)).text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(ink).child("3D Dice & Sound Physics"))
-                .child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child("Customize your personal 3D polyhedral dice visual style, physical materials, tactile bump textures, and multi-dice collision audio."))
+                .child(div().mb(px(4.)).text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("settings.dice.title")))
+                .child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(t("settings.dice.desc")))
                 .into_any_element(),
         );
 
@@ -184,7 +185,7 @@ impl Shell {
                     .into_any_element()
             })
             .collect();
-        let mut style_section = section(true).child(label("3D Dice Style")).child(div().mt(px(6.)).child(grid(styles, 4)));
+        let mut style_section = section(true).child(label(&t("settings.dice.style"))).child(div().mt(px(6.)).child(grid(styles, 4)));
         if prefs.theme == "default" {
             let mut colors = div().mt(px(6.)).flex().gap(px(8.));
             for c in COLORS {
@@ -221,7 +222,7 @@ impl Shell {
                     .child(div().w(px(22.)).h(px(16.)).rounded(px(2.)).bg(current))
                     .on_click(cx.listener(|this, _, _, cx| this.settings_note("Picking your own colour is not in this app yet.", cx))),
             );
-            style_section = style_section.child(div().mt(px(12.)).child(label("Dice Base Colour"))).child(colors);
+            style_section = style_section.child(div().mt(px(12.)).child(label(&t("settings.dice.baseColor")))).child(colors);
         }
         out.push(style_section.into_any_element());
 
@@ -239,8 +240,8 @@ impl Shell {
             .collect();
         out.push(
             section(true)
-                .child(label("Dice Material"))
-                .child(small("Controls 3D specular shine, physical reflectivity, and realistic collision acoustic timbre."))
+                .child(label(&t("settings.dice.material")))
+                .child(small(&t("settings.dice.materialDesc")))
                 .child(grid(materials, 5))
                 .into_any_element(),
         );
@@ -258,8 +259,8 @@ impl Shell {
             .collect();
         out.push(
             section(true)
-                .child(label("Dice Surface Texture"))
-                .child(small("Binds tactile bump maps and procedural surface details onto the 3D dice."))
+                .child(label(&t("settings.dice.texture")))
+                .child(small(&t("settings.dice.textureDesc")))
                 .child(grid(textures, 6))
                 .into_any_element(),
         );
@@ -285,8 +286,8 @@ impl Shell {
         let white: Hsla = gpui::white().into();
         out.push(
             section(true)
-                .child(label("Sound Physics & Multi-Dice Voices"))
-                .child(small("Acoustics dynamically choreograph up to 50 individual dice collisions, bounces, and cascading chorus impacts matched to material acoustics."))
+                .child(label(&t("settings.dice.soundPhysics")))
+                .child(small(&t("settings.dice.soundPhysicsDesc")))
                 .child(
                     div()
                         .mt(px(2.))
@@ -302,8 +303,8 @@ impl Shell {
         );
         out.push(
             section(true)
-                .child(label("Critical Rolls: Nat 1 Disasters & Nat 20 Triumphs"))
-                .child(small("Nat 1: glass shatters, metal breaks the screen, plastic melts, wood splits in half. Nat 20: glass throws prism light, metal slams down in sparks, plastic pops like a firework, wood grows into bloom. Pick a material above to test each one."))
+                .child(label(&t("settings.dice.critsTitle")))
+                .child(small(&t("settings.dice.critsDesc")))
                 .child(
                     div()
                         .mt(px(2.))
@@ -334,8 +335,8 @@ impl Shell {
                 .line_height(px(18.))
                 .text_color(muted)
                 .child("💡")
-                .child(div().font_weight(FontWeight::BOLD).text_color(ink).child("Channel Shortcuts:"))
-                .child("You can override your dice style anytime directly in chat rolls:")
+                .child(div().font_weight(FontWeight::BOLD).text_color(ink).child(t("settings.dice.shortcutsLead")))
+                .child(t("settings.dice.shortcutsBody"))
                 .child(code("/roll 2d20 metal skulls"))
                 .child(",")
                 .child(code("/roll 4d6 wood"))

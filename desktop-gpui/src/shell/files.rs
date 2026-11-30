@@ -2,6 +2,8 @@
 //! lib/upload-sniff.ts) and the staged attachments row above the composer, with the upload that
 //! sends them (use-shell-messaging.ts sendMessage, lib/shrink-image.ts).
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use std::path::PathBuf;
 
 use gpui::{AnyElement, Context, FontWeight, Hsla, ObjectFit, SharedString, Window, div, prelude::*, px, rgb, rgba};
@@ -254,9 +256,9 @@ impl Shell {
                         .flex_col()
                         .gap(px(3.))
                         .child(div().truncate().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(rgb(0xfde68a)).child(if video { "Spoiler Video" } else if audio { "Spoiler Audio" } else { "Spoiler Attachment" }))
-                        .child(div().truncate().text_size(px(12.8)).line_height(px(19.2)).text_color(muted).child(format!("Hidden content · click to reveal {clean}"))),
+                        .child(div().truncate().text_size(px(12.8)).line_height(px(19.2)).text_color(muted).child(tv("chat.file.hiddenClickReveal", &[("name", &(clean).to_string())]))),
                 )
-                .child(div().flex_none().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(rgb(0xfcd34d)).child("Reveal"))
+                .child(div().flex_none().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(rgb(0xfcd34d)).child(t("chat.file.reveal")))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.revealed.insert(key.clone());
                     cx.notify();
@@ -675,7 +677,7 @@ impl Shell {
                 .font_weight(gpui::FontWeight::MEDIUM)
                 .text_color(gpui::white())
                 .cursor_pointer()
-                .child("Open original ↗")
+                .child(t("chat.overlay.openOriginal"))
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, _, cx| cx.open_url(&open)),
         );

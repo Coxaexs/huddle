@@ -2,6 +2,7 @@
 //! web's own viewer (pages, thumbnails, search, zoom, filling in forms, download, "send a copy"),
 //! running in a web view over the whole window (resources/web/pdf.html, tools/export-pdf.sh).
 
+use crate::i18n::tv;
 use base64::Engine;
 use gpui::{Context, Window};
 use serde_json::Value;
@@ -101,7 +102,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let Some(path) = picked.await.ok().and_then(|r| r.ok()).flatten() else { return };
             let ok = std::fs::write(&path, &bytes).is_ok();
-            this.update(cx, |this, cx| this.set_notice(if ok { format!("Saved {}", path.display()) } else { "Could not save the file.".into() }, cx)).ok();
+            this.update(cx, |this, cx| this.set_notice(if ok { tv("pdf.savedCopy", &[("copy", &(path.display()).to_string())]) } else { "Could not save the file.".into() }, cx)).ok();
         })
         .detach();
     }

@@ -293,10 +293,10 @@ impl Shell {
     /// startDraft(): a blank one starting at the next whole hour, or an event to edit.
     fn start_draft(&mut self, event: Option<Value>, window: &mut Window, cx: &mut Context<Self>) {
         let look = |size: f32| Look { size, line_height: 24., height: 24., color: Theme::ink().into(), placeholder: Hsla::from(Theme::ink()).opacity(0.5) };
-        let title = cx.new(|cx| TextInput::new("Game night", cx).look(look(16.)));
+        let title = cx.new(|cx| TextInput::new(t("events.namePlaceholder"), cx).look(look(16.)));
         let starts = cx.new(|cx| TextInput::new("mm/dd/yyyy, --:-- --", cx).look(look(16.)));
         let ends = cx.new(|cx| TextInput::new("mm/dd/yyyy, --:-- --", cx).look(look(16.)));
-        let details = cx.new(|cx| TextArea::new("What are we playing? Bring snacks?", cx).text(16., 24.).min_height(72.).enter_newline().placeholder_color(Hsla::from(Theme::ink()).opacity(0.5)));
+        let details = cx.new(|cx| TextArea::new(t("events.detailsPlaceholder"), cx).text(16., 24.).min_height(72.).enter_newline().placeholder_color(Hsla::from(Theme::ink()).opacity(0.5)));
         let channel = match &event {
             Some(e) => e["channelId"].as_str().unwrap_or_default().to_string(),
             None => self.voice_channels().first().map(|c| c.0.clone()).unwrap_or_default(),
@@ -510,8 +510,8 @@ impl Shell {
         let mut head_actions = div().flex().items_center().gap(px(8.));
         if p.draft.is_none() {
             head_actions = head_actions
-                .child(ev_button("ev-subscribe", if p.subscribing { "chosen" } else { "secondary" }).child(ui::icon("calendar-plus", 14., ink)).child("Subscribe").on_click(cx.listener(|this, _, _, cx| this.toggle_subscribe(cx))))
-                .child(ev_button("ev-new", "primary").child(ui::icon("plus", 14., rgb(0x15121f))).child("New event").on_click(cx.listener(|this, _, window, cx| this.start_draft(None, window, cx))));
+                .child(ev_button("ev-subscribe", if p.subscribing { "chosen" } else { "secondary" }).child(ui::icon("calendar-plus", 14., ink)).child(t("events.subscribe")).on_click(cx.listener(|this, _, _, cx| this.toggle_subscribe(cx))))
+                .child(ev_button("ev-new", "primary").child(ui::icon("plus", 14., rgb(0x15121f))).child(t("events.newEvent")).on_click(cx.listener(|this, _, window, cx| this.start_draft(None, window, cx))));
         }
         head_actions = head_actions.child(icon_btn("ev-close", "x", 16., false).on_click(cx.listener(|this, _, _, cx| this.close_events(cx))));
         let head = div()
@@ -524,7 +524,7 @@ impl Shell {
             .py(px(14.))
             .border_b_1()
             .border_color(Theme::line())
-            .child(div().flex().items_center().gap(px(8.)).text_size(px(16.)).line_height(px(24.)).text_color(ink).child(ui::icon("calendar-days", 18., ink)).child("Events"))
+            .child(div().flex().items_center().gap(px(8.)).text_size(px(16.)).line_height(px(24.)).text_color(ink).child(ui::icon("calendar-days", 18., ink)).child(t("events.title")))
             .child(head_actions);
 
         let mut panel = div()
@@ -691,7 +691,7 @@ impl Shell {
                     .pt(px(6.))
                     .pb(px(18.))
                     .overflow_y_scroll()
-                    .child(label("Name"))
+                    .child(label(&t("dev.nameLabel")))
                     .child(field(&d.title, focused(&d.title)))
                     .child(
                         div()
@@ -700,9 +700,9 @@ impl Shell {
                             .child(div().flex_1().min_w_0().child(inline_label("Starts")).child(date_field(&d.starts)))
                             .child(div().flex_1().min_w_0().child(inline_label("Ends (optional)")).child(date_field(&d.ends))),
                     )
-                    .child(label("Voice channel"))
+                    .child(label(&t("events.voiceChannel")))
                     .child(select)
-                    .child(label("Details (optional)"))
+                    .child(label(&t("events.details")))
                     .child(div().px(px(12.)).py(px(9.)).rounded(px(10.)).bg(rgb(0x120f1c)).border_1().border_color(Theme::line()).child(d.details.clone()))
                     .child(
                         div()
@@ -710,7 +710,7 @@ impl Shell {
                             .flex()
                             .justify_end()
                             .gap(px(8.))
-                            .child(ev_button("ev-cancel", "secondary").child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                            .child(ev_button("ev-cancel", "secondary").child(t("common.cancel")).on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(p) = this.events_panel.as_mut() {
                                     p.draft = None;
                                 }
@@ -735,8 +735,8 @@ impl Shell {
                     .py(px(40.))
                     .text_color(muted)
                     .child(ui::icon("calendar-days", 36., muted))
-                    .child(div().text_size(px(16.)).line_height(px(24.)).child("Nothing planned yet."))
-                    .child(div().text_center().text_size(px(12.)).line_height(px(18.)).child("Schedule a game night and everyone who says they're going gets a reminder 15 minutes before.")),
+                    .child(div().text_size(px(16.)).line_height(px(24.)).child(t("events.emptyTitle")))
+                    .child(div().text_center().text_size(px(12.)).line_height(px(18.)).child(t("events.emptyBody"))),
             );
         } else {
             let mut list = div().id("events-list").flex().flex_col().gap(px(12.)).px(px(18.)).pt(px(12.)).pb(px(18.)).overflow_y_scroll();
@@ -849,7 +849,7 @@ impl Shell {
                     );
                 }
                 if open && let Some((room_id, _)) = room {
-                    actions = actions.child(div().flex_1()).child(ev_button(SharedString::from(format!("ev-join-{id}")), "primary").child(ui::icon("volume-2", 13., rgb(0x15121f))).child("Join voice").on_click(cx.listener(move |this, _, window, cx| {
+                    actions = actions.child(div().flex_1()).child(ev_button(SharedString::from(format!("ev-join-{id}")), "primary").child(ui::icon("volume-2", 13., rgb(0x15121f))).child(t("lp.joinVoice")).on_click(cx.listener(move |this, _, window, cx| {
                         this.events_panel = None;
                         this.open_stage(room_id.clone(), window, cx);
                     })));

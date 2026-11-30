@@ -119,7 +119,7 @@ impl Shell {
                                 .text_size(px(16.))
                                 .line_height(px(24.))
                                 .font_weight(gpui::FontWeight::BOLD)
-                                .child("Drop to attach · images and PDFs"),
+                                .child(t("chat.main.dropToAttach")),
                         ),
                 )
             }))
@@ -799,7 +799,7 @@ impl Shell {
                     .shadow(vec![gpui::BoxShadow { color: gpui::Hsla::from(Theme::lavender()).opacity(0.32), offset: gpui::point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(3.) }])
                     .child(editor),
             );
-            body = body.child(div().mt(px(3.)).text_size(px(11.)).line_height(px(16.5)).text_color(Theme::muted()).child("Enter to save · Esc to cancel"));
+            body = body.child(div().mt(px(3.)).text_size(px(11.)).line_height(px(16.5)).text_color(Theme::muted()).child(t("chat.edit.hint")));
         } else if let Some(card) = self.render_forwarded(message, self.text_column_width(window), window, cx) {
             body = body.child(card);
         } else if !message.text.is_empty()
@@ -1326,7 +1326,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .cursor_pointer()
-                .tooltip(ui::tooltip("Add reaction · Shift-click to add to quick reactions"))
+                .tooltip(ui::tooltip(t("chat.reactions.addQuickHint")))
                 .child(icon("smile-plus", 14., Theme::muted()))
                 .relative()
                 .child(super::profile_card::track(&add_spot))
@@ -1472,8 +1472,8 @@ impl Shell {
             .and_then(|c| self.typing.get(c))
             .filter(|l| !l.is_empty())
             .map(|l| match l.as_slice() {
-                [one] => format!("{} is typing…", one.1),
-                [a, b] => format!("{} and {} are typing…", a.1, b.1),
+                [one] => tv("chat.typing", &[("name", &(one.1).to_string())]),
+                [a, b] => tv("composer.typingTwo", &[("name1", &(a.1).to_string()), ("name2", &(b.1).to_string())]),
                 _ => "Several people are typing…".to_string(),
             });
         let note = typing.or(self.status.as_ref().map(|s| s.to_string())).unwrap_or_default();
@@ -1507,7 +1507,7 @@ impl Shell {
                 .text_size(px(13.))
                 .line_height(px(24.))
                 .text_color(Theme::ink())
-                .child(format!("Replying to {author}"))
+                .child(tv("composer.replyingTo", &[("author", &(author).to_string())]))
                 .child(
                     div()
                         .id("cancel-reply")

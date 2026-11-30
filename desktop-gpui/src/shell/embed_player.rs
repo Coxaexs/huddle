@@ -5,6 +5,8 @@
 //! list; a player that is no longer drawn (scrolled away, another channel) is taken down, as the
 //! web unmounts its iframe.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -412,7 +414,7 @@ impl Shell {
         let inner = width - 4. - 12. - 14.;
         let key = format!("{}-{n}", message.id);
         let playing = self.is_playing(&key);
-        let title = preview.as_ref().map(|p| p.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| format!("{} link", player.site));
+        let title = preview.as_ref().map(|p| p.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| tv("chat.link.siteLinkFallback", &[("site", &(player.site).to_string())]));
         let open_title = url.to_string();
         let color: Hsla = rgb(player.color).into();
         let group = SharedString::from(format!("player-{key}"));
@@ -475,7 +477,7 @@ impl Shell {
                                 .cursor_pointer()
                                 .hover(|s| s.opacity(0.92).top(px(-1.)))
                                 .child(ui::icon("play-filled", 14., gpui::white()))
-                                .child("Play here")
+                                .child(t("chat.link.playHere"))
                                 .on_click(start),
                         ),
                 )

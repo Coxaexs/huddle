@@ -2,6 +2,7 @@
 //! editor, copy / clear / save. There is no CSS engine here: the colour variables in `:root` (and
 //! --ui-corners) are what this app applies, and the page says so.
 
+use crate::i18n::t;
 use std::sync::LazyLock;
 
 use gpui::{AnyElement, ClipboardItem, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, rgb};
@@ -121,8 +122,8 @@ impl Shell {
                             div()
                                 .flex()
                                 .flex_col()
-                                .child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(white).child("Enable Client UI Custom CSS"))
-                                .child(div().mt(px(2.)).text_size(px(12.)).line_height(px(16.)).text_color(grey4).child("Injects your personal custom CSS rules across your entire client interface (client-side only).")),
+                                .child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(white).child(t("settings.css.enable")))
+                                .child(div().mt(px(2.)).text_size(px(12.)).line_height(px(16.)).text_color(grey4).child(t("settings.css.enableDesc"))),
                         )
                         .child(toggle),
                 )
@@ -130,7 +131,7 @@ impl Shell {
                     div()
                         .flex()
                         .flex_col()
-                        .child(div().mb(px(8.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(grey3).child("Quick Presets:"))
+                        .child(div().mb(px(8.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(grey3).child(t("settings.css.presets")))
                         .child(presets),
                 )
                 .child(
@@ -144,7 +145,7 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .justify_between()
-                                .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(grey3).child("CSS Code Editor:"))
+                                .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(grey3).child(t("settings.css.editor")))
                                 .child(
                                     div()
                                         .flex()
@@ -186,7 +187,7 @@ impl Shell {
                                         .text_size(px(11.))
                                         .line_height(px(16.5))
                                         .text_color(grey4)
-                                        .child("Target selectors:")
+                                        .child(t("settings.css.targetSelectors"))
                                         .child(code(".sidebar"))
                                         .child(",")
                                         .child(code(".chat-panel"))
@@ -211,7 +212,7 @@ impl Shell {
                                         .font_weight(FontWeight::EXTRA_BOLD)
                                         .text_color(rgb(0x15121f))
                                         .cursor_pointer()
-                                        .child("Save & Apply")
+                                        .child(t("settings.css.saveApply"))
                                         .on_click(cx.listener(|this, _, window, cx| {
                                             let css = crate::theme::load_client_css().css;
                                             this.save_client_css(css, true, window, cx);

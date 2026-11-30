@@ -3,6 +3,7 @@
 //! dice and to-hit bonuses roll when clicked, folding past 1100 characters, the source) and
 //! SuggestCard's "did you mean" buttons. Rolls go through the slash commands, as the web's do.
 
+use crate::i18n::tv;
 use crate::i18n::Upper;
 use std::ops::Range;
 
@@ -342,7 +343,7 @@ impl Shell {
                             .gap(px(1.))
                             .cursor_pointer()
                             .hover(move |st| st.bg(accent.opacity(0.18)))
-                            .tooltip(ui::tooltip(format!("Roll a {label} check (d20{m})")))
+                            .tooltip(ui::tooltip(tv("dndCard.rollAbilityTitle", &[("label", &(label).to_string()), ("mod", &(m).to_string())])))
                             .child(div().text_size(px(11.)).line_height(px(17.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(label.clone()))
                             .child(div().text_size(px(17.)).line_height(px(18.7)).font_weight(FontWeight::BOLD).text_color(ink).child(score))
                             .child(div().text_size(px(12.5)).line_height(px(19.4)).font_weight(FontWeight::BOLD).text_color(muted).child(m))
@@ -414,7 +415,7 @@ impl Shell {
             }
             if show_fold {
                 let id = message.id.clone();
-                let label = if expanded { "Show less".to_string() } else if !hidden.is_empty() { format!("Show {}", hidden.join(", ").to_lowercase()) } else { "Show the full entry".to_string() };
+                let label = if expanded { "Show less".to_string() } else if !hidden.is_empty() { tv("dndCard.showTitles", &[("titles", &(hidden.join(", ").to_lowercase()).to_string())]) } else { "Show the full entry".to_string() };
                 card = card.child(
                     div()
                         .id(SharedString::from(format!("{key}-fold")))
@@ -461,7 +462,7 @@ impl Shell {
                         .line_height(px(18.6))
                         .text_color(muted)
                         .children(source)
-                        .when(!others.is_empty(), |d| d.child(format!("Also in {}", others.join(", ")))),
+                        .when(!others.is_empty(), |d| d.child(tv("dndCard.alsoIn", &[("sources", &(others.join(", ")).to_string())]))),
                 );
             }
         }

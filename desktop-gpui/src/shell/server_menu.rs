@@ -102,7 +102,7 @@ impl Shell {
             let result = cx.background_executor().spawn(async move { client.leave_server(&server_id) }).await;
             this.update(cx, |this, cx| match result {
                 Ok(()) => {
-                    this.set_notice("You left the server.", cx);
+                    this.set_notice(t("serverAction.left"), cx);
                     this.load_servers(cx);
                     this.open_home(cx);
                 }

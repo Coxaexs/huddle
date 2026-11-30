@@ -1,6 +1,7 @@
 //! VoiceMessagePlayer (components/voice-message.tsx): play / pause, the seekable waveform, the time,
 //! 1× / 1.5× / 2×, and CC (transcribed on the server). One voice message plays at a time.
 
+use crate::i18n::t;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
@@ -279,7 +280,7 @@ impl Shell {
                             .p(px(4.))
                             .rounded(px(4.))
                             .cursor_pointer()
-                            .tooltip(ui::tooltip("Download audio"))
+                            .tooltip(ui::tooltip(t("chat.file.downloadAudio")))
                             .child(ui::icon("download", 14., white(0.5)))
                             .on_click(move |_, _, cx| cx.open_url(&link)),
                     ),

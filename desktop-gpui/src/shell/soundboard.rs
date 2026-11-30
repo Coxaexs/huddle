@@ -3,6 +3,8 @@
 //! previewed for you alone; the volume; search; uploading a clip (optionally to your own pack) and
 //! deleting one. Sounds anyone plays in your room arrive on the hub and play at that volume.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use std::sync::LazyLock;
 
 use gpui::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb};
@@ -47,7 +49,7 @@ pub(super) struct Board {
 impl Board {
     pub fn new(cx: &mut Context<Shell>) -> Self {
         let search = cx.new(|cx| {
-            TextInput::new("Search sounds...", cx).look(crate::input::Look { size: 12., line_height: 16., height: 16., color: Theme::ink().into(), placeholder: Hsla::from(Theme::muted()).opacity(0.7) })
+            TextInput::new(t("voice.soundboard.searchPlaceholder"), cx).look(crate::input::Look { size: 12., line_height: 16., height: 16., color: Theme::ink().into(), placeholder: Hsla::from(Theme::muted()).opacity(0.7) })
         });
         Board {
             open: false,
@@ -330,11 +332,11 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .child(tab("sb-tab-presets", format!("Instant Presets ({})", PRESETS.len()), b.tab == "presets").on_click(cx.listener(|this, _, _, cx| {
+                    .child(tab("sb-tab-presets", tv("voice.soundboard.presets", &[("count", &(PRESETS.len()).to_string())]), b.tab == "presets").on_click(cx.listener(|this, _, _, cx| {
                         this.soundboard.tab = "presets";
                         cx.notify();
                     })))
-                    .child(tab("sb-tab-server", format!("Server Clips ({})", b.sounds.len()), b.tab == "server").on_click(cx.listener(|this, _, _, cx| {
+                    .child(tab("sb-tab-server", tv("voice.soundboard.serverClips", &[("count", &(b.sounds.len()).to_string())]), b.tab == "server").on_click(cx.listener(|this, _, _, cx| {
                         this.soundboard.tab = "server";
                         cx.notify();
                     }))),
@@ -350,7 +352,7 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .tooltip(ui::tooltip(format!("Soundboard Volume: {}%", (volume * 100.).round())))
+                            .tooltip(ui::tooltip(tv("voice.soundboard.volumeTitle", &[("percent", &((volume * 100.).round()).to_string())])))
                             .child(ui::icon(if volume == 0. { "volume-x" } else if volume < 0.5 { "volume-1" } else { "volume-2" }, 14., muted))
                             // A range like Chrome's: the lavender part, the track, the thumb.
                             .child(
@@ -431,7 +433,7 @@ impl Shell {
                 .group_hover(group, |s| s.opacity(1.))
                 .hover(|s| s.bg(Theme::lavender()))
                 .cursor_pointer()
-                .tooltip(ui::tooltip("Preview for only you"))
+                .tooltip(ui::tooltip(t("voice.soundboard.previewOnlyYou")))
                 .child(ui::icon("play", 10., muted))
         };
         let played = b.played.as_ref().filter(|(_, at)| at.elapsed().as_millis() < 600).map(|(id, _)| id.clone());
@@ -496,7 +498,7 @@ impl Shell {
                                     .text_color(Theme::coral())
                                     .cursor_pointer()
                                     .hover(|s| s.bg(Theme::coral()).border_color(Theme::coral()).text_color(gpui::white()))
-                                    .tooltip(ui::tooltip(format!("Delete {name}")))
+                                    .tooltip(ui::tooltip(tv("voice.soundboard.deleteTitle", &[("name", &(name).to_string())])))
                                     .child("×")
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
@@ -523,10 +525,10 @@ impl Shell {
                     .gap(px(2.))
                     .when(!b.uploading, |d| d.cursor_pointer().hover(|s| s.border_color(Theme::lavender())).on_click(cx.listener(|this, _, _, cx| this.soundboard_upload(cx))))
                     .child(div().text_size(px(22.)).line_height(px(22.)).text_color(Theme::ink()).child(if b.uploading { "…" } else { "＋" }))
-                    .child(div().text_size(px(11.)).line_height(px(16.5)).text_color(muted).child("Upload")),
+                    .child(div().text_size(px(11.)).line_height(px(16.5)).text_color(muted).child(t("common.upload"))),
             );
             if sounds.is_empty() && b.sounds.is_empty() {
-                grid = grid.child(empty("No custom sounds yet. Click upload to add audio clips!".into()));
+                grid = grid.child(empty(t("voice.soundboard.empty").into()));
             }
             if let Some(e) = &b.error {
                 grid = grid.child(empty(e.clone()));
@@ -548,7 +550,7 @@ impl Shell {
                     .text_color(muted)
                     .cursor_pointer()
                     .child(div().size(px(13.)).rounded(px(3.)).border_1().border_color(if personal { lavender } else { Hsla::from(rgb(0x767676)) }).when(personal, |d| d.bg(lavender)).flex().items_center().justify_center().when(personal, |d| d.child(ui::icon("check", 10., gpui::white()))))
-                    .child("Add to my personal pack")
+                    .child(t("voice.soundboard.personalPack"))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.soundboard.personal = !this.soundboard.personal;
                         cx.notify();

@@ -2,6 +2,8 @@
 //! kept current by hub "qa" events; the panel to ask, upvote, and (hosts) pin, mark answered or
 //! hide; the "Now answering" banner on stage; "Q&A (n)" in the call's ⋯ menu.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use std::collections::HashSet;
 
 use gpui::{AnyElement, Context, Entity, FontWeight, Hsla, SharedString, Subscription, Window, div, prelude::*, px};
@@ -125,7 +127,7 @@ impl Shell {
         if self.qa.open && self.qa.input.is_none() {
             // The page's 16px text (inputs and buttons inherit it here).
             let input = cx.new(|cx| {
-                TextInput::new("Ask the hosts a question…", cx).look(crate::input::Look {
+                TextInput::new(t("voice.qa.placeholder"), cx).look(crate::input::Look {
                     size: 16.,
                     line_height: 24.,
                     height: 24.,
@@ -340,7 +342,7 @@ impl Shell {
             );
         }
         if self.qa.loaded && self.qa.questions.is_empty() {
-            list = list.child(div().p(px(16.)).text_center().text_size(px(12.8)).text_color(muted).child("No questions yet. Ask the first one!"));
+            list = list.child(div().p(px(16.)).text_center().text_size(px(12.8)).text_color(muted).child(t("voice.qa.empty")));
         }
         Some(
             div()
@@ -368,14 +370,14 @@ impl Shell {
                         .py(px(10.))
                         .border_b_1()
                         .border_color(Theme::line())
-                        .child(div().flex_none().mr(px(2.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child("Q&A"))
-                        .child(div().text_size(px(12.)).text_color(muted).child(format!("{} open", self.qa_open_count())))
+                        .child(div().flex_none().mr(px(2.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(t("voice.qa.title")))
+                        .child(div().text_size(px(12.)).text_color(muted).child(tv("voice.qa.openCount", &[("count", &(self.qa_open_count()).to_string())])))
                         .child(
                             div()
                                 .id("qa-close")
                                 .ml_auto()
                                 .cursor_pointer()
-                                .tooltip(ui::tooltip("Close Q&A"))
+                                .tooltip(ui::tooltip(t("voice.qa.closeAria")))
                                 .child(ui::icon("x", 16., muted))
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.qa.open = false;
@@ -419,7 +421,7 @@ impl Shell {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .when(!can_send, |d| d.opacity(0.5))
                                 .when(can_send, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.qa_ask(cx))))
-                                .child("Ask"),
+                                .child(t("voice.qa.ask")),
                         ),
                 )
                 .when_some(self.qa.error.clone(), |d, e| d.child(div().mx(px(12.)).mb(px(6.)).text_size(px(12.)).text_color(coral).child(e)))

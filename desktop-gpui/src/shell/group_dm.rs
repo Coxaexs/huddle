@@ -205,7 +205,7 @@ impl Shell {
         let Some(dm) = self.dm(&channel) else { return };
         let who = dm.group.as_ref().and_then(|g| g.members.iter().find(|m| m.id == user_id)).map(|m| m.name().to_string()).unwrap_or_default();
         self.confirm = Some(Confirm {
-            title: format!("Remove {who}"),
+            title: tv("accounts.remove", &[("name", &(who).to_string())]),
             text: format!("Remove {who} from {}? They will lose access to its messages.", dm.user.name()),
             ok: "Remove".into(),
             cancel: t("common.cancel"),

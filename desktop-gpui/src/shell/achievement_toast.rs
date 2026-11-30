@@ -3,6 +3,8 @@
 //! "+N more"; each shows for a while and leaves on its own. Every theme gets the medal that pops
 //! and unrolls into a pill, except Vampire, where bats carry the card down. Each has its jingle.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use crate::i18n::Upper;
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -456,7 +458,7 @@ impl Shell {
                         .line_height(px(14.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(gpui::white())
-                        .child(format!("+{more} more")),
+                        .child(tv("widget.music.more", &[("count", &(more).to_string())])),
                 )
             });
         if t >= 0.5 {
@@ -594,7 +596,7 @@ impl Shell {
                         .text_size(px(10.))
                         .font_weight(FontWeight::BOLD)
                         .text_color(gpui::white())
-                        .child(format!("+{more} more")),
+                        .child(tv("widget.music.more", &[("count", &(more).to_string())])),
                 )
             })
             .child(self.toast_close(rgb(0xf3e6e6).into(), cx));
@@ -654,7 +656,7 @@ impl Shell {
                 .line_height(px(14.))
                 .font_weight(FontWeight::BOLD)
                 .text_color(fg)
-                .child(format!("+{more} more"))
+                .child(tv("widget.music.more", &[("count", &(more).to_string())]))
         };
         let open = cx.listener(|this, _, _, cx| Self::toast_open(this, cx));
         let at_top = |top: f32, width: f32, card: AnyElement| div().absolute().top(px(top)).left_0().right_0().flex().justify_center().child(div().relative().w(px(width.min(vw - 32.))).child(card)).into_any_element();
@@ -1202,7 +1204,7 @@ impl Shell {
                             .pt(px(4.))
                             .px(px(12.))
                             .pb(px(10.))
-                            .when(more > 0, |d| d.child(div().mr_auto().text_color(rgb(0x404040)).child(format!("+{more} more"))))
+                            .when(more > 0, |d| d.child(div().mr_auto().text_color(rgb(0x404040)).child(tv("widget.music.more", &[("count", &(more).to_string())]))))
                             .child(
                                 bevel(div())
                                     .id("ach-retro-ok")
@@ -1211,7 +1213,7 @@ impl Shell {
                                     .flex()
                                     .justify_center()
                                     .cursor_pointer()
-                                    .child("OK")
+                                    .child(crate::i18n::t("dialog.ok"))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         cx.stop_propagation();
                                         this.toast_leave(cx);

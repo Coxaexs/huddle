@@ -3,6 +3,7 @@
 //! slowmode, voice bitrate and region, rename the server), the switches (age restriction,
 //! soundboard, kind) and the delete confirms. Every change answers with the servers, reloaded here.
 
+use crate::i18n::tv;
 use gpui::{AppContext as _, Context, Window};
 use serde_json::{Value, json};
 
@@ -197,7 +198,7 @@ impl Shell {
             }
             "delete" => {
                 self.confirm = Some(Confirm {
-                    title: format!("Delete '{}'?", c.name),
+                    title: tv("sidebar.menu.deleteTitle", &[("name", &(c.name).to_string())]),
                     text: "Are you sure? All messages in this channel will be permanently removed.".into(),
                     ok: "Delete Channel".into(),
                     cancel: t("common.cancel"),

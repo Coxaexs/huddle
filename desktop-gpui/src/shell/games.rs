@@ -2,6 +2,8 @@
 //! and the card a game lives in: Tic-Tac-Toe, Four in a Row, Rock Paper Scissors, Minesweeper Flags
 //! and Rota. Moves go to /api/games; the new state comes back as an edit of the message.
 
+use crate::i18n::tv;
+use crate::i18n::t;
 use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px, rgb, rgba};
 use serde_json::{Value, json};
 
@@ -161,7 +163,7 @@ impl Shell {
                             .font_weight(FontWeight::SEMIBOLD)
                             .cursor_pointer()
                             .hover(move |s| s.border_color(lavender.opacity(0.5)))
-                            .child("Play alone")
+                            .child(t("games.picker.solo"))
                             .on_click(cx.listener(move |this, _, _, cx| this.start_game(kind, true, cx))),
                     );
                 }
@@ -192,13 +194,13 @@ impl Shell {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(div().font_weight(FontWeight::BOLD).child("Games"))
+                        .child(div().font_weight(FontWeight::BOLD).child(t("composer.gamesAria")))
                         .child(div().id("games-close").text_size(px(18.)).text_color(muted).cursor_pointer().child("×").on_click(cx.listener(|this, _, _, cx| {
                             this.games_open = false;
                             cx.notify();
                         }))),
                 )
-                .child(div().mt(px(4.)).mb(px(8.)).text_color(muted).child("Invite everyone in this conversation to play:"))
+                .child(div().mt(px(4.)).mb(px(8.)).text_color(muted).child(t("games.picker.invite")))
                 .child(list)
                 .child(
                     div()
@@ -258,15 +260,15 @@ impl Shell {
                 if seat == Some(0) {
                     "Waiting for someone to accept…".to_string()
                 } else {
-                    format!("{} has invited you to play {name}.", name_of(0))
+                    tv("games.status.invited", &[("name", &(name_of(0)).to_string()), ("game", &(name).to_string())])
                 }
             }
             "declined" => "The invitation was declined.".into(),
             "cancelled" => {
                 if solo {
-                    format!("{} gave up.", name_of(0))
+                    tv("games.status.gaveUp", &[("name", &(name_of(0)).to_string())])
                 } else {
-                    format!("{} cancelled the invitation.", name_of(0))
+                    tv("games.status.cancelled", &[("name", &(name_of(0)).to_string())])
                 }
             }
             "draw" => (if solo { "Out of guesses!" } else { "It's a draw!" }).into(),
@@ -274,29 +276,29 @@ impl Shell {
                 if winner == seat && seat.is_some() {
                     "You won! 🎉".into()
                 } else {
-                    format!("{} won!", name_of(winner.unwrap_or(0)))
+                    tv("games.status.won", &[("name", &(name_of(winner.unwrap_or(0))).to_string())])
                 }
             }
             _ if solo => {
                 if seat == Some(0) {
                     "Name a country.".into()
                 } else {
-                    format!("{} is playing solo.", name_of(0))
+                    tv("games.status.playingSolo", &[("name", &(name_of(0)).to_string())])
                 }
             }
             _ if kind == "rps" => {
                 let round = rps["round"].as_i64().unwrap_or(1);
                 match seat {
-                    Some(s) if rps["thrown"][s] == true => format!("Waiting for {} to throw…", name_of(1 - s)),
-                    Some(_) => format!("Round {round}: pick your throw."),
-                    None => format!("Round {round}"),
+                    Some(s) if rps["thrown"][s] == true => tv("games.status.waitingThrow", &[("name", &(name_of(1 - s)).to_string())]),
+                    Some(_) => tv("games.status.pickThrow", &[("round", &(round).to_string())]),
+                    None => tv("games.status.round", &[("round", &(round).to_string())]),
                 }
             }
             _ => {
                 if my_turn {
                     "Your turn.".into()
                 } else {
-                    format!("{}'s turn.", name_of(turn))
+                    tv("games.status.turnOf", &[("name", &(name_of(turn)).to_string())])
                 }
             }
         };
@@ -333,7 +335,7 @@ impl Shell {
             let won = over && winner == Some(i);
             let piece = pieces(&kind)[i];
             let label: AnyElement = if i == 1 && guest.is_none() {
-                div().italic().child("Open seat").into_any_element()
+                div().italic().child(t("games.openSeat")).into_any_element()
             } else {
                 div().child(name_of(i)).into_any_element()
             };
