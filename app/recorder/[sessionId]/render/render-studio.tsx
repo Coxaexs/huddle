@@ -372,15 +372,7 @@ export function RenderStudio() {
           })),
         );
       const gmSeat = seats.find((seat) => seat.id === GM_SEAT_ID);
-      if (gm && gmSeat) {
-        place(gm.connectionId, gmSeat);
-        const card = state.presentations.find((c) => c.userId === gm.id);
-        flushSync(() =>
-          window.dispatchEvent(new CustomEvent("huddle-lounge", {
-            detail: { t: "lounge-shared", channelId: e.room, key: "gm", value: { connectionId: gm.connectionId, name: card?.characterName || gm.displayName } },
-          })),
-        );
-      }
+      if (gm && gmSeat) place(gm.connectionId, gmSeat);
       players.forEach((player, index) => {
         const seat = playerSeats[Math.min(playerSeats.length - 1, Math.floor(((index + 0.5) * playerSeats.length) / Math.max(1, players.length)))];
         if (seat) place(player.connectionId, seat);
@@ -390,6 +382,16 @@ export function RenderStudio() {
         if (msg.t === "lounge" || msg.t === "lounge-state" || msg.t === "lounge-shared") {
           flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: msg })));
         }
+      }
+      // The GM's screen stands before the session's game master, whoever the
+      // room had as GM before (the recorded state would put it elsewhere).
+      if (gm) {
+        const card = state.presentations.find((c) => c.userId === gm.id);
+        flushSync(() =>
+          window.dispatchEvent(new CustomEvent("huddle-lounge", {
+            detail: { t: "lounge-shared", channelId: e.room, key: "gm", value: { connectionId: gm.connectionId, name: card?.characterName || gm.displayName } },
+          })),
+        );
       }
     }
 
