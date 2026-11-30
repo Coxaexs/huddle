@@ -442,7 +442,9 @@ export async function POST(request: Request) {
             )
             .bind(recording.id, user.id)
             .first<{ decision: string }>();
-          if (consent?.decision === "accepted") {
+          // Everyone in a GM-started recording is in it (late joiners have no
+          // row yet) unless they left it.
+          if (consent?.decision !== "declined" && consent?.decision !== "withdrawn") {
             await db
               .prepare(
                 `INSERT INTO recording_dice_events

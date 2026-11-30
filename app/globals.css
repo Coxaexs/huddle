@@ -146,11 +146,8 @@
   color: #fff;
 }
 
+/* Sits in the recording banner with its other buttons (it used to float over the room's toolbar). */
 .recording-withdraw {
-  position: absolute;
-  z-index: 8;
-  top: 54px;
-  right: 12px;
   color: #ffd3d7;
   background: rgba(99, 22, 31, 0.9);
   border: 1px solid rgba(255, 126, 139, 0.4);

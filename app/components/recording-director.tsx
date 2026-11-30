@@ -473,18 +473,18 @@ export function RecordingDirector({
             <span className="recording-dot" aria-hidden="true" />
             <strong>
               {recording.status === "paused"
-                ? "Recording paused"
+                ? tNow("rec.banner.paused")
                 : recording.status === "awaiting-consent"
                   ? tNow("rec.ready")
                   : recording.status === "finalizing"
-                    ? "Finalizing recording"
+                    ? tNow("rec.banner.finalizing")
                     : recording.status === "completed"
-                      ? "Recording complete"
+                      ? tNow("rec.banner.completed")
                       : recording.status === "failed"
-                        ? "Recording failed"
+                        ? tNow("rec.banner.failed")
                         : recording.status === "countdown"
-                          ? "Recording starts shortly"
-                          : "Recording"}
+                          ? tNow("rec.banner.countdown")
+                          : tNow("rec.banner.live")}
             </strong>
             <span>{recording.title}</span>
             {red && <time>{formatTime(activeElapsed)}</time>}
@@ -534,6 +534,17 @@ export function RecordingDirector({
                 {tNow("rec.charPresentation")}
               </button>
             )}
+            {(!myConsent || myConsent.decision === "accepted") && red &&
+              people.some((person) => person.id === currentUserId) && (
+                <button
+                  type="button"
+                  className="recording-withdraw"
+                  disabled={busy}
+                  onClick={() => void act("consent", { decision: "withdrawn" })}
+                >
+                  {tNow("rec.withdrawConsent")}
+                </button>
+              )}
           </>
         ) : canControl ? (
           <button
@@ -577,17 +588,6 @@ export function RecordingDirector({
           </section>
         )}
 
-      {recording && (!myConsent || myConsent.decision === "accepted") && red &&
-        people.some((person) => person.id === currentUserId) && (
-        <button
-          type="button"
-          className="recording-withdraw"
-          disabled={busy}
-          onClick={() => void act("consent", { decision: "withdrawn" })}
-        >
-          {tNow("rec.withdrawConsent")}
-        </button>
-      )}
 
       {setupOpen && (
         <div className="recording-modal-backdrop" role="presentation">

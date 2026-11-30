@@ -8,7 +8,7 @@
 import handler from "vinext/server/app-router-entry";
 import { extractInviteCodeFromUrl } from "../app/lib/chat/invites";
 import { APP_TOKEN_PREFIX, applicationByToken } from "../lib/applications";
-import { currentUser } from "../lib/auth";
+import { currentUser, readCookie } from "../lib/auth";
 import { discordBridgeToken, dndBotToken } from "../lib/bot-auth";
 import { bridgeSeatIdentity } from "../lib/discord-voice-seat";
 import { hub, roomHub } from "../lib/hub-client";
@@ -17,6 +17,9 @@ import { apiRateLimit } from "../lib/api-rate-limits";
 import { withSecurityHeaders } from "../lib/security-headers";
 import { publicWsOrigin } from "../lib/public-origin";
 import { SPEECH_HOST } from "../lib/speech";
+
+/** Set by the recorder service on the capture browser (see recorder-service/src/server.js). */
+const RECORDER_COOKIE = "hoffle_recorder";
 
 export { HuddleHub } from "../lib/hub";
 export { DiscordGateway } from "../lib/discord/gateway";
@@ -172,10 +175,15 @@ async function handleRequest(
       );
       // The recorder participant is refused entirely while the feature is off,
       // so a stale recorder-service cannot connect or record anything.
+      // Its token comes as a bearer header, or as the hoffle_recorder cookie:
+      // the capture browser cannot put a header on a WebSocket handshake for
+      // this host alone (a browser-wide header also reached LiveKit, which then
+      // refused its own access token), but a cookie stays with this host.
       const isRecorder = Boolean(
         featureFlags(env).recordSessions &&
           env.RECORDER_SERVICE_TOKEN &&
-          authorization === `Bearer ${env.RECORDER_SERVICE_TOKEN}`,
+          (authorization === `Bearer ${env.RECORDER_SERVICE_TOKEN}` ||
+            readCookie(request, RECORDER_COOKIE) === env.RECORDER_SERVICE_TOKEN),
       );
       // The Discord bridge: its monitor, or one seat per person in a paired
       // Discord voice channel. Who that person is here is decided below, not

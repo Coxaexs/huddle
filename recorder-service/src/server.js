@@ -337,18 +337,16 @@ class CaptureSession {
         ...(noSandbox ? ["--no-sandbox", "--disable-setuid-sandbox"] : []),
       ],
     });
-    // The token goes on every request as an extra header, because that is the
-    // only way it reaches the realtime WebSocket (route() cannot touch a
-    // WebSocket handshake; without it the capture page never joined the hub and
-    // heard nobody). Requests to anywhere but Hoffle and this service have it
-    // taken off again, so avatar hosts, GIF CDNs and embeds never see it.
     const context = await this.browser.newContext({
       viewport: {
         width: this.state.resolution === "1280x720" ? 1280 : 1920,
         height: this.state.resolution === "1280x720" ? 720 : 1080,
       },
-      extraHTTPHeaders: { authorization: `Bearer ${token}` },
     });
+    // The token rides only on requests to Hoffle itself and this service.
+    // As an extra header on the whole context it would also go to every
+    // avatar host, GIF CDN or embed the capture page loads, and to LiveKit's
+    // WebSocket, which then refuses its own access token.
     const trusted = new Set([new URL(huddleBase).origin, new URL(publicUrl).origin]);
     await context.route("**/*", (route) => {
       const request = route.request();
@@ -356,14 +354,50 @@ class CaptureSession {
       try {
         origin = new URL(request.url()).origin;
       } catch {
-        // data: and blob: URLs carry no origin and send no headers.
+        // data: and blob: URLs carry no origin and need no token.
       }
-      if (trusted.has(origin)) return route.continue();
-      const headers = Object.fromEntries(
-        Object.entries(request.headers()).filter(([name]) => name.toLowerCase() !== "authorization"),
-      );
-      return route.continue({ headers });
+      if (!trusted.has(origin)) return route.continue();
+      return route.continue({
+        headers: { ...request.headers(), authorization: `Bearer ${token}` },
+      });
     });
+    // route() cannot touch a WebSocket handshake, so Hoffle's realtime socket
+    // gets the token as a cookie, which the browser keeps to Hoffle's host.
+    const hoffle = new URL(huddleBase);
+    await context.addCookies([{
+      name: "hoffle_recorder",
+      value: token,
+      domain: hoffle.hostname,
+      path: "/",
+      httpOnly: true,
+      secure: hoffle.protocol === "https:",
+      sameSite: "Strict",
+    }]);
+    if (debugCapture) {
+      // Report what MediaRecorder and the audio graph do, without touching the page's code.
+      await context.addInitScript(() => {
+        const Real = window.MediaRecorder;
+        window.MediaRecorder = class extends Real {
+          constructor(stream, options) {
+            super(stream, options);
+            const tracks = stream.getTracks().map((t) => `${t.kind}:${t.readyState}${t.muted ? ":muted" : ""}`).join(",");
+            console.log(`[probe] MediaRecorder ${options?.mimeType || ""} tracks=${tracks}`);
+            let n = 0;
+            this.addEventListener("dataavailable", (e) => { if (n++ < 5 || n % 30 === 0) console.log(`[probe] data #${n} ${e.data.size} bytes`); });
+            this.addEventListener("error", (e) => console.log(`[probe] recorder error ${e.error?.name}: ${e.error?.message}`));
+            this.addEventListener("start", () => console.log("[probe] recorder started"));
+          }
+        };
+        const RealContext = window.AudioContext;
+        window.AudioContext = class extends RealContext {
+          constructor(...args) {
+            super(...args);
+            console.log(`[probe] AudioContext ${this.state}`);
+            this.addEventListener("statechange", () => console.log(`[probe] AudioContext -> ${this.state}`));
+          }
+        };
+      });
+    }
     this.page = await context.newPage();
     this.page.on("console", (message) => {
       if (message.type() === "error" || debugCapture) console.error(`[capture ${this.id}] ${message.type()}:`, message.text());
