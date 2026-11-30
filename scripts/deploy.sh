@@ -160,6 +160,7 @@ if [[ -x "$ROOT/scripts/stall-probe.sh" ]]; then
 fi
 
 echo "Swapping the new build in ..."
+swapped_at=$(date +%s)
 land "$STAGE/dist"
 lap "swap"
 sleep 3
@@ -179,6 +180,20 @@ if healthy; then
     # holds up every deploy after this one (seen 2026-10-27, 19 hours).
     nohup bash -c 'sleep 300; exec nice -n 19 ionice -c3 "$HOME/.local/bin/hoffle-backup.sh"' >"$HOME/.cache/hoffle-deploy-sync.log" 2>&1 </dev/null 9>&- &
     echo "Syncing the standby in five minutes, at low priority (log: ~/.cache/hoffle-deploy-sync.log)."
+  fi
+  # The health check only asks for one page. The smoke test signs in and reads
+  # the API, the bot API, the page's scripts and the logs, the way people use
+  # it (scripts/smoke-live.mjs; HOFFLE_SKIP_SMOKE=1 skips it). It does not roll
+  # back by itself: what it lists decides that.
+  if [[ -z "${HOFFLE_SKIP_SMOKE:-}" && -f "$ROOT/scripts/smoke-live.mjs" ]]; then
+    echo "Smoke test against the live site ..."
+    if node "$ROOT/scripts/smoke-live.mjs" --since "$(date +%s)"; then
+      lap "smoke test"
+    else
+      echo "The smoke test found problems (listed above). Roll back with: scripts/deploy.sh --rollback" >&2
+      exit 1
+    fi
+    echo "Real traffic since the swap, in a few minutes: node scripts/smoke-live.mjs --no-login --since $swapped_at"
   fi
 else
   echo "Hoffle is not answering at $HEALTH_URL after the deploy." >&2
