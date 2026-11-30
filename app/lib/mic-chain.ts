@@ -15,7 +15,7 @@
 
 import { basePath } from "./client";
 import { microphoneConstraints, savedDevice } from "./devices";
-import { buildVoiceEffect, camelotScale, type VoiceEffect } from "./voice-effects";
+import { buildVoiceEffect, camelotScale, CHARACTER_RACES, designCharacterVoice, type CharacterVoice, type VoiceEffect } from "./voice-effects";
 
 export type SuppressionMode = "off" | "browser" | "rnnoise" | "voice";
 
@@ -37,6 +37,8 @@ export interface MicSettings {
   clarity: boolean;
   /** A character effect on your voice, applied after all cleanup (see voice-effects.ts). */
   voiceEffect: VoiceEffect;
+  /** The "character" effect's settings: your character's race fitted to your measured voice. */
+  characterVoice?: CharacterVoice | null;
   /** Audio delay in milliseconds to sync microphone with stream or video (0 to 2000 ms). */
   delayMs?: number;
   /** The singing voice: snapped hard onto the note, or "natural" (vibrato and slides kept). */
@@ -119,6 +121,7 @@ const KEYS = {
   echoCancellation: "huddle-mic-echo-cancellation",
   clarity: "huddle-mic-clarity",
   voiceEffect: "huddle-voice-effect",
+  characterVoice: "huddle-character-voice",
   delayMs: "huddle-audio-delay",
   tuneStyle: "huddle-tune-style",
   karaokeLead: "huddle-karaoke-lead",
@@ -181,12 +184,26 @@ export function readMicSettings(): MicSettings {
     gate: store.getItem(KEYS.gate) !== "off",
     echoCancellation: store.getItem(KEYS.echoCancellation) !== "off",
     clarity: store.getItem(KEYS.clarity) !== "off",
-    voiceEffect: (["singer", "vampire", "gramophone"] as const).find((id) => id === store.getItem(KEYS.voiceEffect)) || "none",
+    voiceEffect: (["singer", "vampire", "gramophone", "character"] as const).find((id) => id === store.getItem(KEYS.voiceEffect)) || "none",
+    characterVoice: readCharacterVoice(store.getItem(KEYS.characterVoice)),
     delayMs,
     tuneStyle: store.getItem(KEYS.tuneStyle) === "natural" ? "natural" : "hard",
     karaokeLead: store.getItem(KEYS.karaokeLead) !== "off",
     karaokeOffsetMs: clamp(Number(store.getItem(KEYS.karaokeOffsetMs)) || 0, KARAOKE_OFFSET_RANGE.min, KARAOKE_OFFSET_RANGE.max),
   };
+}
+
+/** A saved character voice, rebuilt from its race and measurement so old or edited values stay sane. */
+function readCharacterVoice(raw: string | null): CharacterVoice | null {
+  if (!raw) return null;
+  try {
+    const saved = JSON.parse(raw) as Partial<CharacterVoice>;
+    if (!saved.race || !CHARACTER_RACES.includes(saved.race)) return null;
+    const measured = saved.measured && Number(saved.measured.pitchHz) > 0 ? { pitchHz: Number(saved.measured.pitchHz), brightnessHz: Number(saved.measured.brightnessHz) || 0 } : null;
+    return designCharacterVoice(saved.race, measured);
+  } catch {
+    return null;
+  }
 }
 
 export function writeMicSettings(next: Partial<MicSettings>): MicSettings {
@@ -211,6 +228,8 @@ export function writeMicSettings(next: Partial<MicSettings>): MicSettings {
   store.setItem(KEYS.echoCancellation, merged.echoCancellation ? "on" : "off");
   store.setItem(KEYS.clarity, merged.clarity ? "on" : "off");
   store.setItem(KEYS.voiceEffect, merged.voiceEffect);
+  if (merged.characterVoice) store.setItem(KEYS.characterVoice, JSON.stringify(merged.characterVoice));
+  else store.removeItem(KEYS.characterVoice);
   if (typeof merged.delayMs === "number") {
     store.setItem(KEYS.delayMs, String(merged.delayMs));
   }
@@ -473,7 +492,7 @@ export async function openMicrophone(
     source.connect(node);
     // The effect sits between the cleaned-up voice and the wire. Swapping it
     // rewires these nodes only; `destination` (and so the track) stays put.
-    let effect = buildVoiceEffect(context, settings.voiceEffect);
+    let effect = buildVoiceEffect(context, settings.voiceEffect, settings.characterVoice);
     let tuneKey: { scale: number[] | null; offset: number } = { scale: null, offset: 0 };
     // What the tuner is told besides the key, kept to tell a rebuilt one.
     let tuneSong: { id: string | null; melody: readonly number[] | null } = { id: null, melody: null };
@@ -596,14 +615,15 @@ export async function openMicrophone(
         const previous = current;
         current = { ...current, ...next };
         if (current.mode !== previous.mode) applyCapture(raw, current, true);
-        if (context && current.voiceEffect !== previous.voiceEffect) {
+        const voiceChanged = current.voiceEffect === "character" && JSON.stringify(current.characterVoice ?? null) !== JSON.stringify(previous.characterVoice ?? null);
+        if (context && (current.voiceEffect !== previous.voiceEffect || voiceChanged)) {
           try {
             node.disconnect();
           } catch {
             // Not connected.
           }
           effect.dispose();
-          effect = buildVoiceEffect(context, current.voiceEffect);
+          effect = buildVoiceEffect(context, current.voiceEffect, current.characterVoice);
           tellTuner(effect);
           node.connect(effect.input);
           effect.output.connect(delayNode);

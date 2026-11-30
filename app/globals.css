@@ -32558,3 +32558,29 @@ html[data-eco="1"] .poll-card {
   border: 1px solid var(--line);
   font-size: 11px;
 }
+
+.character-voice {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text, #fff) 5%, transparent);
+}
+
+.character-voice-measure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.character-voice-measure button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.character-voice-error {
+  color: var(--danger, #e5484d);
+}

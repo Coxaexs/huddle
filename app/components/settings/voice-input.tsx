@@ -7,6 +7,7 @@ import { registerMedia, saveDevice, supportsOutputSelection, unregisterMedia, ty
 import { canRecordMicTest, recordingExtension, recordMicTest, TEST_SECONDS } from "../../lib/mic-recording";
 import { GAIN_RANGE, openMicrophone, SENSITIVITY_RANGE, type MicChain, type MicSettings, type MicTelemetry } from "../../lib/mic-chain";
 import { useI18n } from "../../lib/i18n-context";
+import { CharacterVoicePanel } from "./character-voice";
 
 /** Where the meter bottoms out. Quieter than this is indistinguishable silence. */
 export const METER_FLOOR_DB = -80;
@@ -613,6 +614,7 @@ export function VoiceInput({
               ))}
             </select>
           </label>
+          {settings.voiceEffect === "character" && <CharacterVoicePanel settings={settings} onChange={onChange} micId={micId} />}
 
           <label className="appearance-range">
             <span>
