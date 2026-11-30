@@ -923,7 +923,8 @@ async function recoverIncompleteSessions() {
     const directory = path.join(storageRoot, id);
     const chunkDirectory = path.join(directory, "chunks");
     try {
-      const chunks = (await readdir(chunkDirectory))
+      // No chunk folder: nothing was left behind (finalizing removes it once the WebM holds every piece).
+      const chunks = (await readdir(chunkDirectory).catch((error) => (error?.code === "ENOENT" ? [] : Promise.reject(error))))
         .filter((name) => name.endsWith(".webm.part"))
         .sort();
       // A finalized session has its WebM and metadata; its H.264 copy may still
