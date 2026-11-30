@@ -81,6 +81,7 @@ mod dock;
 mod second_screen;
 mod party_stash;
 mod accounts;
+mod directory;
 mod tutorial;
 
 use std::collections::{HashMap, HashSet};
@@ -353,6 +354,8 @@ pub struct Shell {
     /// 2nd Screen: its state once opened, and whether the dialog shows.
     second_screen: Option<second_screen::SecondScreen>,
     second_screen_open: bool,
+    /// The server directory (Discover / Invite / Create), while open.
+    directory: Option<directory::Directory>,
     /// Accounts signed in on this computer, and the Add account dialog.
     accounts: accounts::Accounts,
     add_account: Option<accounts::AddAccount>,
@@ -772,6 +775,7 @@ impl Shell {
             party_stash: None,
             accounts: Default::default(),
             add_account: None,
+            directory: None,
             pdf: Default::default(),
             server_folders: Vec::new(),
             open_folders: folders::load_open(),

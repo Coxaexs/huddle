@@ -447,6 +447,11 @@ impl gpui::Render for Shell {
                 self.open_add_account(window, cx);
                 self.dev_add_account(user, pass, cx);
             }
+            // HOFFLE_DEV_DIRECTORY=discover|invite|create: the server directory on that tab.
+            if let Ok(tab) = std::env::var("HOFFLE_DEV_DIRECTORY") {
+                let tab = match tab.as_str() { "invite" => super::directory::DirTab::Invite, "create" => super::directory::DirTab::Create, _ => super::directory::DirTab::Discover };
+                self.open_directory(tab, window, cx);
+            }
             // HOFFLE_DEV_S2=1: the 2nd Screen dialog.
             if std::env::var_os("HOFFLE_DEV_S2").is_some() {
                 self.open_second_screen(cx);
@@ -1072,6 +1077,7 @@ impl gpui::Render for Shell {
             .children(self.render_second_screen(window, cx))
             .children(self.render_party_stash(window, cx))
             .children(self.render_add_account(window, cx))
+            .children(self.render_directory(window, cx))
             .children(self.render_eco_dice())
             .children(self.render_shortcuts(cx))
             .children(self.render_switcher(cx))
@@ -1182,6 +1188,12 @@ impl gpui::Render for Shell {
                 // `?` outside a text box toggles the shortcuts too (use-shell-voice.ts).
                 if k.key_char.as_deref() == Some("?") && !k.modifiers.control && !k.modifiers.platform && window.focused(cx).is_none() {
                     this.toggle_shortcuts(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                if k.key == "escape" && this.directory.is_some() {
+                    this.directory = None;
+                    cx.notify();
                     cx.stop_propagation();
                     return;
                 }

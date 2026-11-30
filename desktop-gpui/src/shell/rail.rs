@@ -83,6 +83,8 @@ impl Shell {
                     .font_weight(FontWeight::EXTRA_BOLD)
                     .text_color(Theme::muted())
                     .child("+")
+                    // The rail's + opens the directory on Create.
+                    .on_click(cx.listener(|this, _, window, cx| this.open_directory(super::directory::DirTab::Create, window, cx)))
                     .into_any_element(),
             ))
             .child(rail_item(
@@ -90,6 +92,7 @@ impl Shell {
                 false,
                 square_button("explore", t("rail.explore"))
                     .child(icon("compass", 16., Theme::muted()))
+                    .on_click(cx.listener(|this, _, window, cx| this.open_directory(super::directory::DirTab::Discover, window, cx)))
                     .into_any_element(),
             ));
 
