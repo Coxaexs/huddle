@@ -15,6 +15,7 @@ import {
   type RemoteTrack,
   type RemoteTrackPublication,
   type TrackPublishOptions,
+  VideoQuality,
 } from "livekit-client";
 import { keepCallTimersAwake } from "./worker-timers";
 
@@ -430,6 +431,10 @@ export class SfuVoice {
     if (!kind || !who) return;
     if ((kind === "camera" || kind === "screen") && this.handlers.isHidden(who.connectionId, kind)) {
       publication.setEnabled(false);
+    } else if (kind === "camera" && this.room.localParticipant.identity.startsWith("recorder|")) {
+      // The session recorder keeps every camera as a file: ask for the top
+      // simulcast layer (left alone it got the 240x180 one, often frozen green).
+      publication.setVideoQuality(VideoQuality.HIGH);
     }
     const key = this.key(participant.identity, kind);
     const list = this.tracks.get(key) ?? [];

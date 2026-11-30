@@ -298,7 +298,10 @@ export function ProductionStudio() {
   const cameraRecordersRef = useRef(
     new Map<string, { recorder: MediaRecorder; userId: string; clip: string; sequence: number; uploads: Set<Promise<unknown>>; trackId: string }>(),
   );
+  const camerasStopping = useRef(false);
+  const cameraSinks = useRef(new Map<string, HTMLVideoElement>());
   const startCamera = (connectionId: string, stream: MediaStream) => {
+    if (camerasStopping.current) return;
     const current = configRef.current;
     const person = participantsRef.current.find((entry) => entry.connectionId === connectionId);
     const track = stream.getVideoTracks()[0];
@@ -308,6 +311,16 @@ export function ProductionStudio() {
     if (existing) void stopCamera(connectionId);
     const clip = `${person.id.replace(/[^A-Za-z0-9]/g, "").slice(0, 12)}-${Date.now().toString(36)}`;
     const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8") ? "video/webm;codecs=vp8" : "video/webm";
+    // Kept decoding by a muted player, as the voices are: a remote track
+    // nothing plays can stop delivering frames.
+    if (!cameraSinks.current.has(connectionId)) {
+      const sink = document.createElement("video");
+      sink.muted = true;
+      sink.playsInline = true;
+      sink.srcObject = stream;
+      void sink.play().catch(() => undefined);
+      cameraSinks.current.set(connectionId, sink);
+    }
     const recorder = new MediaRecorder(new MediaStream([track]), { mimeType, videoBitsPerSecond: 2_500_000 });
     const entry = { recorder, userId: person.id, clip, sequence: 0, uploads: new Set<Promise<unknown>>(), trackId: track.id };
     recorder.ondataavailable = (event) => {
@@ -329,6 +342,11 @@ export function ProductionStudio() {
     const entry = cameraRecordersRef.current.get(connectionId);
     if (!entry) return;
     cameraRecordersRef.current.delete(connectionId);
+    const sink = cameraSinks.current.get(connectionId);
+    if (sink) {
+      sink.srcObject = null;
+      cameraSinks.current.delete(connectionId);
+    }
     record({ k: "camera", userId: entry.userId, clip: entry.clip, on: false });
     if (entry.recorder.state !== "inactive") {
       await new Promise<void>((resolve) => {
@@ -692,6 +710,7 @@ export function ProductionStudio() {
         return;
       }
       if (action === "stop" && recorder && recorder.state !== "inactive") {
+        camerasStopping.current = true;
         for (const key of [...cameraRecordersRef.current.keys()]) await stopCamera(key);
         record({ k: "end" });
         timelineRef.current.live = false;
