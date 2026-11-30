@@ -998,6 +998,9 @@ impl gpui::Render for Shell {
         // The composer grows to 40% of the window (`max-height: 40vh`), less its padding.
         let cap = f32::from(window.bounds().size.height) * 0.4 - 18.;
         self.composer.update(cx, |c, _| c.set_max_height(cap));
+        if std::mem::take(&mut self.directory_next) {
+            self.open_directory(super::directory::DirTab::Discover, window, cx);
+        }
         // 2nd Screen's auto-follow: the other screen keeps up with the channel and call here.
         self.second_screen_follow(cx);
         // The header box's placeholder names the server (or the DM) it searches.

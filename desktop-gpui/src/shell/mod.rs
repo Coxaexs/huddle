@@ -354,6 +354,8 @@ pub struct Shell {
     /// 2nd Screen: its state once opened, and whether the dialog shows.
     second_screen: Option<second_screen::SecondScreen>,
     second_screen_open: bool,
+    /// Open the directory on the next frame (closing the first tutorial asks for it).
+    directory_next: bool,
     /// The server directory (Discover / Invite / Create), while open.
     directory: Option<directory::Directory>,
     /// Accounts signed in on this computer, and the Add account dialog.
@@ -776,6 +778,7 @@ impl Shell {
             accounts: Default::default(),
             add_account: None,
             directory: None,
+            directory_next: false,
             pdf: Default::default(),
             server_folders: Vec::new(),
             open_folders: folders::load_open(),

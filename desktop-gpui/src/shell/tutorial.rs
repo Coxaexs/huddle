@@ -162,9 +162,10 @@ impl Shell {
         if !lines.is_empty() {
             self.set_notice(lines.join(" "), cx);
         }
-        // The web then opens the server directory for an account in no server; this app has no
-        // directory yet.
-        let _ = first.invite;
+        // The directory, for an account in no server that no invite is bringing into one.
+        if !first.invite && self.servers.is_empty() {
+            self.directory_next = true;
+        }
     }
 
     fn tutorial_page(&mut self, page: usize, cx: &mut Context<Self>) {
