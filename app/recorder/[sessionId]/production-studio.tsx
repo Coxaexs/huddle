@@ -350,16 +350,26 @@ export function ProductionStudio() {
     for (const key of [...cameraRecordersRef.current.keys()]) if (!live.has(key)) void stopCamera(key);
   });
   const participantsRef = useRef(participants);
+  const bots = useMemo(
+    () => (config ? (hub.voice[config.state.channelId] || []).filter((person) => person.bot && !person.recorder) : []),
+    [config, hub.voice],
+  );
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
   const remoteStreamsRef = useRef(voice.remoteStreams);
   participantsRef.current = participants;
   remoteStreamsRef.current = voice.remoteStreams;
 
+  // Each voice (and each bot: the music, the bard) on its own track, always:
+  // a render mixes them with the volumes chosen in the editor, and can leave
+  // the music out or put other music in.
   const startStem = (connectionId: string, stream: MediaStream) => {
-    if (!config?.state.separateAudio || !stream.getAudioTracks().length) return;
-    const person = participantsRef.current.find(
-      (entry) => entry.connectionId === connectionId,
-    );
+    if (!config || !stream.getAudioTracks().length) return;
+    const person =
+      participantsRef.current.find((entry) => entry.connectionId === connectionId) ||
+      botsRef.current.find((entry) => entry.connectionId === connectionId);
     if (!person || stemRecordersRef.current.has(person.id)) return;
+    const stemId = `${person.id.replace(/[^A-Za-z0-9_-]/g, "-")}-track`.slice(0, 80);
     const audio = new MediaStream(stream.getAudioTracks());
     const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
@@ -373,7 +383,7 @@ export function ProductionStudio() {
       const sequence = stemSequencesRef.current.get(person.id) || 0;
       stemSequencesRef.current.set(person.id, sequence + 1);
       const upload = fetch(
-        `${config.serviceUrl.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(config.state.id)}/stems/${encodeURIComponent(person.id)}/chunks?sequence=${sequence}`,
+        `${config.serviceUrl.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(config.state.id)}/stems/${encodeURIComponent(stemId)}/chunks?sequence=${sequence}`,
         {
           method: "POST",
           headers: {
@@ -386,7 +396,9 @@ export function ProductionStudio() {
       stemUploadsRef.current.add(upload);
     };
     recorder.start(2_000);
+    if (recorderRef.current?.state === "paused") recorder.pause();
     stemRecordersRef.current.set(person.id, recorder);
+    record({ k: "audio", userId: person.id, stem: stemId, label: person.displayName, bot: Boolean(person.bot), on: true });
   };
 
   // Speaker direction waits for a stable speaker and keeps focus briefly after
@@ -535,7 +547,7 @@ export function ProductionStudio() {
       audioRef.current = mix;
     }
     for (const { connectionId, stream, kind } of voice.remoteStreams) {
-      if (!participants.some((person) => person.connectionId === connectionId)) {
+      if (!participants.some((person) => person.connectionId === connectionId) && !bots.some((bot) => bot.connectionId === connectionId)) {
         continue;
       }
       // Through LiveKit a person's voice and screen audio are separate
@@ -566,7 +578,7 @@ export function ProductionStudio() {
         startStem(connectionId, stream);
       }
     }
-  }, [config, participants, voice.remoteStreams]);
+  }, [bots, config, participants, voice.remoteStreams]);
 
   useEffect(() => {
     if (!config) return;

@@ -23,7 +23,7 @@ const ALLOWED = new Set([
 ]);
 
 /** Videos and stills made afterwards from the timeline (recorder-service/src/render.js), and the cameras recorded apart. */
-const RENDERED = /^(render-[a-z0-9-]{1,48}\.(mp4|jpg)|camera-[A-Za-z0-9-]{1,64}\.webm)$/;
+const RENDERED = /^(render-[a-z0-9-]{1,48}\.(mp4|jpg)|camera-[A-Za-z0-9-]{1,64}\.webm|stem-[A-Za-z0-9_-]{8,80}\.m4a|music-[a-z0-9]{8,40}\.(mp3|m4a|ogg|opus|wav|flac|webm))$/;
 
 const TYPES: Record<string, string> = {
   "thumbnail.jpg": "image/jpeg",

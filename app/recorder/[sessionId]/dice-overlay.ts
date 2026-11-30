@@ -35,12 +35,15 @@ function valueSprite(
   tone: "normal" | "critical" | "failure" = "normal",
 ): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
+  // Wide enough for the text: "TOPLAM 16" did not fit 256 px and was cut at both ends.
+  const measure = document.createElement("canvas").getContext("2d")!;
+  measure.font = "800 62px system-ui";
+  canvas.width = Math.max(256, Math.ceil(measure.measureText(value).width) + 72);
   canvas.height = 128;
   const context = canvas.getContext("2d")!;
   context.fillStyle = discarded ? "rgba(28,28,32,.72)" : "rgba(15,12,18,.86)";
   context.beginPath();
-  context.roundRect(8, 8, 240, 112, 28);
+  context.roundRect(8, 8, canvas.width - 16, 112, 28);
   context.fill();
   context.strokeStyle = discarded
     ? "#9d9294"
@@ -61,7 +64,7 @@ function valueSprite(
   context.font = "800 62px system-ui";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText(value, 128, 65);
+  context.fillText(value, canvas.width / 2, 65);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(
@@ -217,7 +220,9 @@ export function createDiceOverlay(width: number, height: number): DiceOverlay {
           ? "failure"
           : "normal",
     );
-    total.scale.set(4.4, 0.84, 1);
+    // Keep the label's own proportions (its canvas is as wide as its text).
+    const totalCanvas = (total.material as THREE.SpriteMaterial).map?.image as HTMLCanvasElement | undefined;
+    total.scale.set(0.84 * ((totalCanvas?.width || 256) / 128), 0.84, 1);
     total.position.set(0, -2.35, 1.8);
     group.add(total);
     startedAt = at;

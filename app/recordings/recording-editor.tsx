@@ -25,7 +25,9 @@ import { apiFetch, basePath } from "../lib/client";
 import { tNow } from "../lib/i18n-context";
 import type { MessageKey } from "@/lib/i18n";
 import {
+  audioTracks,
   autoEdit,
+  cameraClips,
   highlightRanges,
   parseTimeline,
   segmentAt,
@@ -37,6 +39,7 @@ import {
   type TimelineEntry,
   type TimelinePerson,
 } from "@/lib/recording-timeline";
+import { AudioLayers, CameraLayers, OverlayHandles, RawFiles, useLayeredSound, type Output } from "./editor-layers";
 import "./recording-editor.css";
 
 const SCENES: Array<{ id: EditScene; key: MessageKey; color: string }> = [
@@ -106,9 +109,9 @@ export function RecordingEditor({
   const [captions, setCaptions] = useState(true);
   const [quality, setQuality] = useState<720 | 1080>(720);
   const [jobs, setJobs] = useState<RenderJob[]>([]);
-  const [outputs, setOutputs] = useState<Array<{ kind: string; filename: string; bytes: number }>>([]);
+  const [outputs, setOutputs] = useState<Output[]>([]);
+  const [tab, setTab] = useState<"shot" | "layers" | "make" | "files">("shot");
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const frameReady = useRef(false);
 
@@ -186,11 +189,19 @@ export function RecordingEditor({
     if (frameReady.current && edit) post({ type: "edit", edit });
   }, [edit, post]);
 
+  const tracks = useMemo(() => (entries ? audioTracks(entries) : []), [entries]);
+  const clips = useMemo(() => (entries ? cameraClips(entries) : []), [entries]);
+  // The preview's sound, mixed like a render: each track at its level.
+  const sound = useLayeredSound({ sessionId, tracks, edit });
+  const soundRef = useRef(sound);
+  soundRef.current = sound;
+  useEffect(() => () => soundRef.current.dispose(), []);
+
   const seek = useCallback(
     (next: number) => {
       const clamped = Math.max(0, Math.min(duration, next));
       setT(clamped);
-      if (audioRef.current) audioRef.current.currentTime = clamped / 1000;
+      soundRef.current.seek(clamped);
       post({ type: "seek", t: clamped });
     },
     [duration, post],
@@ -201,37 +212,37 @@ export function RecordingEditor({
     let frame = 0;
     let lastPost = 0;
     const tick = (now: number) => {
-      const audio = audioRef.current;
-      if (audio) {
-        const at = audio.currentTime * 1000;
-        setT(at);
-        // ~12 pictures a second is plenty for a preview and keeps the 3D table smooth enough.
-        if (now - lastPost > 80) {
-          lastPost = now;
-          post({ type: "seek", t: at });
-        }
-        if (audio.ended) setPlaying(false);
+      const at = soundRef.current.now();
+      if (at >= duration) {
+        soundRef.current.pause();
+        setPlaying(false);
+        return;
+      }
+      setT(at);
+      soundRef.current.tick(at);
+      // ~12 pictures a second is plenty for a preview and keeps the 3D table smooth enough.
+      if (now - lastPost > 80) {
+        lastPost = now;
+        post({ type: "seek", t: at });
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, post]);
+  }, [duration, playing, post]);
 
   const togglePlay = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
     if (playing) {
-      audio.pause();
+      soundRef.current.pause();
       setPlaying(false);
     } else {
-      void audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+      void soundRef.current.play(t).then(() => setPlaying(true)).catch(() => setPlaying(false));
     }
   };
 
   // ── Editing ─────────────────────────────────────────────────────────────
   const change = (segments: EditSegment[]) => {
-    setEdit({ version: 1, segments, edited: true });
+    setEdit((prev) => ({ ...(prev || { version: 1 }), version: 1, segments, edited: true }));
     setDirty(true);
   };
   const segments = edit?.segments || [];
@@ -246,6 +257,10 @@ export function RecordingEditor({
     const next = [...segments.slice(0, index), { ...seg, end: at }, { ...seg, start: at }, ...segments.slice(index + 1)];
     change(next);
     setSelected(index + 1);
+  };
+  const changeLayers = (patch: Partial<EditDecisions>) => {
+    setEdit((prev) => (prev ? { ...prev, ...patch, edited: true } : prev));
+    setDirty(true);
   };
   const updateSelected = (patch: Partial<EditSegment>) => {
     if (!current) return;
@@ -273,7 +288,8 @@ export function RecordingEditor({
   const resetToAuto = () => {
     if (!entries) return;
     if (!window.confirm(tNow("rec.edit.resetConfirm"))) return;
-    setEdit(autoEdit(entries));
+    // Back to the automatic shots; the layers (levels, music, cameras) stay.
+    setEdit((prev) => ({ ...autoEdit(entries), audio: prev?.audio, music: prev?.music, overlays: prev?.overlays }));
     setDirty(true);
     setSelected(0);
   };
@@ -302,7 +318,7 @@ export function RecordingEditor({
       apiFetch<{ outputs: Array<{ kind: string; filename: string; bytes: number }> }>(`/api/recordings?sessionId=${encodeURIComponent(sessionId)}`).catch(() => ({ outputs: [] })),
     ]);
     setJobs((renders as { jobs: RenderJob[] }).jobs || []);
-    setOutputs((details.outputs || []).filter((o) => o.filename.startsWith("render-") && o.filename.endsWith(".mp4")));
+    setOutputs(details.outputs || []);
   }, [sessionId]);
   useEffect(() => {
     void refreshJobs();
@@ -384,8 +400,8 @@ export function RecordingEditor({
                 title={tNow("rec.edit.preview")}
                 src={`${basePath}/recorder/${encodeURIComponent(sessionId)}/render?mode=preview&h=720${captions ? "&captions=1" : ""}`}
               />
+              {edit && <OverlayHandles edit={edit} t={t} names={names} onChange={changeLayers} />}
             </div>
-            <audio ref={audioRef} preload="auto" src={fileUrl(sessionId, "session.webm")} onPause={() => setPlaying(false)} />
             <div className="rec-editor-transport">
               <button type="button" className="portal-btn" onClick={togglePlay} disabled={!entries}>
                 {playing ? <Pause size={16} /> : <Play size={16} />}
@@ -398,6 +414,14 @@ export function RecordingEditor({
           </section>
 
           <aside className="rec-editor-side">
+            <nav className="rec-editor-tabs" role="tablist">
+              {(["shot", "layers", "make", "files"] as const).map((id) => (
+                <button type="button" role="tab" key={id} aria-selected={tab === id} className={tab === id ? "on" : ""} onClick={() => setTab(id)}>
+                  {tNow(`rec.edit.tab.${id}`)}
+                </button>
+              ))}
+            </nav>
+            {tab === "shot" && (<>
             <h3>{tNow("rec.edit.shot")}</h3>
             {current ? (
               <>
@@ -447,6 +471,17 @@ export function RecordingEditor({
               <p className="rec-editor-muted">{tNow("rec.edit.pickShot")}</p>
             )}
 
+            </>)}
+            {tab === "layers" && edit && (<>
+              <h3>{tNow("rec.layers.sound")}</h3>
+              <AudioLayers sessionId={sessionId} tracks={tracks} edit={edit} names={names} onChange={changeLayers} onNotice={onNotice} />
+              <h3>{tNow("rec.layers.cameras")}</h3>
+              <CameraLayers clips={clips} edit={edit} t={t} duration={duration} names={names} onChange={changeLayers} />
+            </>)}
+            {tab === "files" && entries && (
+              <RawFiles sessionId={sessionId} title={title} duration={duration} outputs={outputs} tracks={tracks} clips={clips} entries={entries} names={names} />
+            )}
+            {tab === "make" && (<>
             <h3>{tNow("rec.edit.make")}</h3>
             <div className="rec-editor-row">
               <label className="rec-editor-field">
@@ -502,6 +537,7 @@ export function RecordingEditor({
                 })}
               </ul>
             )}
+            </>)}
           </aside>
         </div>
 
@@ -536,6 +572,19 @@ export function RecordingEditor({
                   ))}
                   {range && <div className="rec-range" style={{ left: x(range.start), width: x(range.end) - x(range.start) }} />}
                 </div>
+                {(clips.length > 0 || (edit?.overlays || []).length > 0) && (
+                  <div className="rec-lane rec-lane-cams">
+                    <span className="rec-lane-name">{tNow("rec.layers.cameras")}</span>
+                    {clips.map((clip) => (
+                      <span key={clip.clip} className="rec-cam-span" style={{ left: x(clip.start), width: Math.max(1, x(clip.end) - x(clip.start)) }} title={`${names.get(clip.userId) || ""} ${clock(clip.start)}–${clock(clip.end)}`} />
+                    ))}
+                    {(edit?.overlays || []).map((overlay) => (
+                      <span key={overlay.id} className="rec-overlay-span" style={{ left: x(overlay.start), width: Math.max(2, x(overlay.end) - x(overlay.start)) }} title={`${tNow("rec.layers.layer")} · ${names.get(overlay.userId) || ""}`}>
+                        {names.get(overlay.userId) || ""}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {people.map((person, lane) => (
                   <div className="rec-lane rec-lane-voice" key={person.id}>
                     <span className="rec-lane-name">{names.get(person.id) || person.displayName}</span>

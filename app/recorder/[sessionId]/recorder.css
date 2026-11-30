@@ -253,3 +253,40 @@
   border-radius: 0;
   box-shadow: none;
 }
+
+/* Camera layers from the editor, laid over the shot. */
+.render-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.render-overlays figure {
+  position: absolute;
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 1.2vh;
+  border: 0.35vh solid var(--accent, #ffd67c);
+  background: #000;
+  box-shadow: 0 1vh 3vh rgba(0, 0, 0, 0.5);
+}
+
+.render-overlays video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.render-overlays figcaption {
+  position: absolute;
+  left: 0.8vh;
+  bottom: 0.8vh;
+  padding: 0.3vh 0.9vh;
+  border-radius: 0.5vh;
+  background: rgba(10, 8, 14, 0.78);
+  color: #fff4e2;
+  font-size: 1.8vh;
+  font-weight: 700;
+}

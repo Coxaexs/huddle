@@ -118,18 +118,53 @@ export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callba
       const step = 1000 / spec.fps;
       const totalFrames = ranges.reduce((sum, r) => sum + Math.ceil((r.end - r.start) / step), 0);
 
-      const filters = ranges
-        .map((r, i) => `[1:a]atrim=start=${(r.start / 1000).toFixed(3)}:end=${(r.end / 1000).toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`)
-        .join(";");
+      // The sound: every track at its level from the editor, each placed at the
+      // moment it began, mixed; old sessions without tracks use the session's
+      // own mix. Then the kept ranges, joined; then any music put in instead,
+      // under the whole video.
+      const plan = await page.evaluate(() => (window.hoffleRender.audio ? window.hoffleRender.audio() : { tracks: [], music: null }));
+      const tracks = [];
+      for (const track of plan.tracks || []) {
+        const file = path.join(directory, track.file);
+        if (/^stem-[A-Za-z0-9_-]{8,80}\.m4a$/.test(track.file) && (await stat(file).catch(() => null))) tracks.push({ ...track, file });
+      }
+      const music = plan.music && /^music-[a-z0-9]{8,40}\.[a-z0-9]{2,5}$/.test(plan.music.file) && (await stat(path.join(directory, plan.music.file)).catch(() => null))
+        ? { ...plan.music, file: path.join(directory, plan.music.file) }
+        : null;
+      const inputs = [];
+      const graph = [];
+      let source;
+      if (tracks.length) {
+        tracks.forEach((track, i) => {
+          inputs.push("-i", track.file);
+          const delay = Math.max(0, Math.round(track.start));
+          graph.push(`[${i + 1}:a]adelay=${delay}|${delay},volume=${Number(track.gainDb || 0).toFixed(1)}dB[t${i}]`);
+        });
+        graph.push(tracks.length === 1 ? "[t0]anull[mix]" : `${tracks.map((_, i) => `[t${i}]`).join("")}amix=inputs=${tracks.length}:normalize=0:dropout_transition=0[mix]`);
+        source = "[mix]";
+      } else {
+        inputs.push("-i", audio);
+        source = "[1:a]";
+      }
+      graph.push(`${source}asplit=${ranges.length}${ranges.map((_, i) => `[s${i}]`).join("")}`);
+      ranges.forEach((r, i) => graph.push(`[s${i}]atrim=start=${(r.start / 1000).toFixed(3)}:end=${(r.end / 1000).toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`));
       // apad: the cut audio can end a few ms before the last frame; padded with
       // silence, the video decides the length. (With -shortest alone ffmpeg quit
       // when the audio ran out, and the frame writer waited forever.)
-      const concat = `${ranges.map((_, i) => `[a${i}]`).join("")}concat=n=${ranges.length}:v=0:a=1,apad[aout]`;
+      graph.push(`${ranges.map((_, i) => `[a${i}]`).join("")}concat=n=${ranges.length}:v=0:a=1[cut]`);
+      if (music) {
+        const index = 1 + (tracks.length || 1);
+        inputs.push("-stream_loop", "-1", "-i", music.file);
+        graph.push(`[${index}:a]volume=${Number(music.gainDb || 0).toFixed(1)}dB[mus]`);
+        graph.push("[cut][mus]amix=inputs=2:normalize=0:duration=first,apad[aout]");
+      } else {
+        graph.push("[cut]apad[aout]");
+      }
       const args = [
         "-hide_banner", "-loglevel", "error", "-y",
         "-f", "image2pipe", "-framerate", String(spec.fps), "-c:v", "mjpeg", "-i", "pipe:0",
-        "-i", audio,
-        "-filter_complex", `${filters};${concat}`,
+        ...inputs,
+        "-filter_complex", graph.join(";"),
         "-map", "0:v", "-map", "[aout]",
         "-c:v", "libx264", "-preset", preset, "-tune", "animation", "-crf", "21", "-pix_fmt", "yuv420p", "-threads", "2",
         "-c:a", "aac", "-b:a", "160k",

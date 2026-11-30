@@ -4,7 +4,9 @@ import type { DiceRollEvent } from "./protocol";
 import {
   Replayer,
   applyMapPayload,
+  audioTracks,
   autoEdit,
+  cameraClips,
   gameMasterOf,
   highlightRanges,
   keptRanges,
@@ -134,5 +136,31 @@ describe("recording timeline", () => {
     expect(replay.advance(10_000).cameras.has("gm")).toBe(false);
     expect(segmentAt(autoEdit(withCam), 4_000)).toMatchObject({ scene: "camera", focus: "gm" });
     expect(segmentAt(autoEdit(withCam), 14_000)).toMatchObject({ scene: "speaker", focus: "lira" });
+  });
+
+  it("keeps layer settings from the portal, cleaned", () => {
+    const edit = normalizeEdit({
+      segments: [{ start: 0, end: 40, scene: "party" }],
+      audio: { "gm-track-xx": { gainDb: 30, muted: 1 }, "bad id!": { gainDb: 3 } },
+      music: { replace: "music-0123456789ab.mp3", gainDb: -8 },
+      overlays: [{ id: "o1", userId: "lira", start: 5, end: 99, x: 2, y: -1, w: 0.3 }, { userId: "x", start: 9, end: 3 }],
+    }, 40)!;
+    expect(edit.audio).toEqual({ "gm-track-xx": { gainDb: 18, muted: true } });
+    expect(edit.music).toEqual({ replace: "music-0123456789ab.mp3", gainDb: -8 });
+    expect(edit.overlays).toEqual([{ id: "o1", userId: "lira", start: 5, end: 40, x: 0.98, y: 0, w: 0.3 }]);
+    expect(normalizeEdit({ segments: [], music: { replace: "../etc/passwd" } }, 10)!.music).toEqual({ replace: null, gainDb: 0 });
+  });
+
+  it("lists sound tracks and camera clips", () => {
+    const entries: TimelineEntry[] = [
+      ...log.slice(0, 1),
+      { t: 100, k: "audio", userId: "gm", stem: "gm-track-aa", label: "GM", bot: false, on: true },
+      { t: 200, k: "audio", userId: "bot:music", stem: "bot-music-track", label: "Music", bot: true, on: true },
+      { t: 300, k: "camera", userId: "lira", clip: "lira-1", on: true },
+      { t: 9_000, k: "camera", userId: "lira", clip: "lira-1", on: false },
+      { t: 50_000, k: "end" },
+    ];
+    expect(audioTracks(entries).map((t) => [t.stem, t.bot, t.start])).toEqual([["gm-track-aa", false, 100], ["bot-music-track", true, 200]]);
+    expect(cameraClips(entries)).toEqual([{ userId: "lira", clip: "lira-1", start: 300, end: 9_000 }]);
   });
 });

@@ -63,6 +63,11 @@ export type TimelineEntry =
    * (camera-<clip>.webm), which starts at this entry's `t`; `on: false` ends it.
    */
   | { t: number; k: "camera"; userId: string; clip: string; on: boolean }
+  /**
+   * Someone's own sound track (a person's voice, or a bot's: the music, the
+   * bard) starts here: stem-<stem>.m4a begins at this `t`. `bot` marks music.
+   */
+  | { t: number; k: "audio"; userId: string; stem: string; label: string; bot: boolean; on: boolean }
   | { t: number; k: "end" };
 
 /** An entry before the logger stamps its time. */
@@ -292,11 +297,57 @@ export interface EditSegment {
   cut?: boolean;
 }
 
+/** A camera laid over the picture for a while, like a layer in a video editor. */
+export interface CameraOverlay {
+  id: string;
+  userId: string;
+  start: number;
+  end: number;
+  /** Top-left corner and width, as fractions of the frame; the height follows the camera's shape. */
+  x: number;
+  y: number;
+  w: number;
+}
+
 export interface EditDecisions {
   version: 1;
   segments: EditSegment[];
+  /** Each sound track's level by its stem id (timeline k: "audio"): dB, and muted. */
+  audio?: Record<string, { gainDb: number; muted?: boolean }>;
+  /**
+   * The music (the bots' tracks): `replace` names a file uploaded for this
+   * session (music-<hash>.<ext>) played instead of it, at `gainDb`.
+   */
+  music?: { replace?: string | null; gainDb?: number };
+  overlays?: CameraOverlay[];
   /** True once someone changed it by hand in the portal. */
   edited?: boolean;
+}
+
+/** The session's sound tracks: whose, where they start, and whether they are music. */
+export function audioTracks(entries: TimelineEntry[]): Array<{ stem: string; userId: string; label: string; bot: boolean; start: number }> {
+  const out: Array<{ stem: string; userId: string; label: string; bot: boolean; start: number }> = [];
+  for (const entry of entries) {
+    if (entry.k === "audio" && entry.on && !out.some((track) => track.stem === entry.stem)) {
+      out.push({ stem: entry.stem, userId: entry.userId, label: entry.label, bot: entry.bot, start: entry.t });
+    }
+  }
+  return out;
+}
+
+/** The camera clips over time, per person: what a camera layer can show. */
+export function cameraClips(entries: TimelineEntry[]): Array<{ userId: string; clip: string; start: number; end: number }> {
+  const out: Array<{ userId: string; clip: string; start: number; end: number }> = [];
+  const duration = timelineDuration(entries);
+  for (const entry of entries) {
+    if (entry.k !== "camera") continue;
+    if (entry.on) out.push({ userId: entry.userId, clip: entry.clip, start: entry.t, end: duration });
+    else {
+      const open = out.find((clip) => clip.clip === entry.clip);
+      if (open) open.end = entry.t;
+    }
+  }
+  return out;
 }
 
 /** Shortest shot the automatic edit makes: anything shorter flickers. */
@@ -400,7 +451,42 @@ export function normalizeEdit(input: unknown, duration: number): EditDecisions |
   for (let i = 1; i < segments.length; i += 1) {
     if (segments[i].start < segments[i - 1].end) segments[i].start = segments[i - 1].end;
   }
-  return { version: 1, segments: segments.filter((s) => s.end > s.start), edited: true };
+  const clampDb = (n: unknown) => Math.max(-60, Math.min(18, Math.round((Number(n) || 0) * 10) / 10));
+  const audio: Record<string, { gainDb: number; muted?: boolean }> = {};
+  for (const [stem, level] of Object.entries((value.audio as Record<string, { gainDb?: number; muted?: boolean }>) || {}).slice(0, 64)) {
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(stem)) continue;
+    audio[stem] = { gainDb: clampDb(level?.gainDb), ...(level?.muted ? { muted: true } : {}) };
+  }
+  const music = value.music && typeof value.music === "object"
+    ? {
+        replace: typeof value.music.replace === "string" && /^music-[a-z0-9]{8,40}\.(mp3|m4a|ogg|opus|wav|flac|webm)$/.test(value.music.replace) ? value.music.replace : null,
+        gainDb: clampDb(value.music.gainDb),
+      }
+    : undefined;
+  const fraction = (n: unknown, min = 0, max = 1) => Math.max(min, Math.min(max, Number(n) || 0));
+  const overlays: CameraOverlay[] = [];
+  for (const raw of (Array.isArray(value.overlays) ? value.overlays : []).slice(0, 200)) {
+    const start = Math.max(0, Math.round(Number(raw?.start)));
+    const end = Math.min(duration, Math.round(Number(raw?.end)));
+    if (!(end > start) || typeof raw?.userId !== "string") continue;
+    overlays.push({
+      id: String(raw.id || `${raw.userId}-${start}`).slice(0, 64),
+      userId: raw.userId.slice(0, 64),
+      start,
+      end,
+      w: fraction(raw.w, 0.08, 1),
+      x: fraction(raw.x, 0, 0.98),
+      y: fraction(raw.y, 0, 0.98),
+    });
+  }
+  return {
+    version: 1,
+    segments: segments.filter((s) => s.end > s.start),
+    ...(Object.keys(audio).length ? { audio } : {}),
+    ...(music ? { music } : {}),
+    ...(overlays.length ? { overlays } : {}),
+    edited: true,
+  };
 }
 
 /** The segment showing at recording time t. */

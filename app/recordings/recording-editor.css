@@ -361,3 +361,198 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Tabs in the side panel. */
+.rec-editor-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.rec-editor-tabs button {
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #cfc3d2;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rec-editor-tabs button.on {
+  background: #3a2f45;
+  color: #fff4df;
+  font-weight: 700;
+}
+
+/* Layers: one row per sound track, the camera layers below. */
+.rec-layers {
+  display: grid;
+  gap: 6px;
+}
+
+.rec-layer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 90px 52px;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.rec-layer.off .rec-layer-name {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+.rec-layer-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rec-layer button,
+.rec-cam-layer button {
+  padding: 3px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: transparent;
+  color: #eee3d6;
+  cursor: pointer;
+}
+
+.rec-layer button.on {
+  background: #6b2430;
+  border-color: #ff8d98;
+}
+
+.rec-layer-db {
+  color: #b9adbd;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.rec-layer-music {
+  grid-template-columns: minmax(0, 1fr) 90px 52px auto;
+}
+
+.rec-upload {
+  grid-column: 2 / -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: #ffd67c;
+}
+
+.rec-upload input {
+  display: none;
+}
+
+.rec-cam-layer {
+  display: grid;
+  gap: 4px;
+  padding: 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.rec-cam-layer select {
+  max-width: 120px;
+  padding: 3px;
+  border-radius: 6px;
+  background: #221c29;
+  color: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* Camera layers over the preview, to drag. */
+.rec-overlay-handles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rec-overlay-handle {
+  position: absolute;
+  aspect-ratio: 4 / 3;
+  border: 2px dashed #ffd67c;
+  border-radius: 8px;
+  background: rgba(255, 214, 124, 0.08);
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.rec-overlay-handle span {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(10, 8, 14, 0.8);
+  font-size: 11px;
+}
+
+.rec-lane-cams .rec-cam-span {
+  position: absolute;
+  top: 8px;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(58, 166, 201, 0.45);
+}
+
+.rec-lane-cams .rec-overlay-span {
+  position: absolute;
+  top: 2px;
+  height: 18px;
+  overflow: hidden;
+  border: 1px solid #3aa6c9;
+  border-radius: 4px;
+  background: rgba(58, 166, 201, 0.3);
+  color: #e9fbff;
+  font-size: 10px;
+  line-height: 16px;
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+/* Raw files. */
+.rec-files ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rec-files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+}
+
+.rec-files a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #ffd67c;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rec-files li span {
+  color: #a99fae;
+  flex-shrink: 0;
+}

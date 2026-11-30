@@ -631,13 +631,10 @@ class CaptureSession {
         }
         const source = path.join(directory, "stem.webm");
         await rename(sourcePart, source);
-        const label = (this.stemNames.get(userId) || userId)
-          .normalize("NFKD")
-          .replace(/[^\w.-]+/g, "-")
-          .replace(/^-+|-+$/g, "")
-          .slice(0, 60) || userId;
-        const audioPart = path.join(this.stemDirectory, `${label}.m4a.part`);
-        const audio = path.join(this.stemDirectory, `${label}.m4a`);
+        // stem-<id>.m4a beside the session: the timeline names it (k: "audio"),
+        // a render mixes it, and the portal offers it for download.
+        const audioPart = path.join(this.directory, `stem-${userId}.m4a.part`);
+        const audio = path.join(this.directory, `stem-${userId}.m4a`);
         await runAudioFfmpeg(source, audioPart);
         await rename(audioPart, audio);
         outputs.push(await describeOutput(this.directory, "audio-stem", audio, "audio/mp4"));
@@ -1075,7 +1072,11 @@ const server = createServer(async (request, response) => {
           "renders.json": "application/json",
         };
         // Videos made afterwards from the timeline (see render.js).
-        const rendered = /^render-[a-z0-9-]{1,48}\.(mp4|jpg)$/.test(fileId) || /^camera-[A-Za-z0-9-]{1,64}\.webm$/.test(fileId);
+        const rendered =
+          /^render-[a-z0-9-]{1,48}\.(mp4|jpg)$/.test(fileId) ||
+          /^camera-[A-Za-z0-9-]{1,64}\.webm$/.test(fileId) ||
+          /^stem-[A-Za-z0-9_-]{8,80}\.m4a$/.test(fileId) ||
+          /^music-[a-z0-9]{8,40}\.(mp3|m4a|ogg|opus|wav|flac|webm)$/.test(fileId);
         const allowed = { has: (name) => Object.hasOwn(types, name) || rendered };
         if (!fileSessionId || !allowed.has(fileId)) {
           json(response, 404, { error: "Not found." });
@@ -1091,7 +1092,9 @@ const server = createServer(async (request, response) => {
         try {
           const info = await stat(resolvedFile);
           if (!info.isFile()) throw new Error("Not a file.");
-          const type = types[fileId] || (fileId.endsWith(".jpg") ? "image/jpeg" : fileId.endsWith(".webm") ? "video/webm" : "video/mp4");
+          const type =
+            types[fileId] ||
+            (fileId.endsWith(".jpg") ? "image/jpeg" : fileId.endsWith(".webm") ? "video/webm" : fileId.endsWith(".m4a") ? "audio/mp4" : /\.(mp3|ogg|opus|wav|flac)$/.test(fileId) ? "audio/mpeg" : "video/mp4");
           // Range requests let the portal seek in a video without downloading it all.
           const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range || "");
           if (range && info.size > 0) {
@@ -1147,6 +1150,29 @@ const server = createServer(async (request, response) => {
     }
     // The capture page's log of what happened (lib/recording-timeline.ts), as
     // JSON lines in recording time; appended in batches every few seconds.
+    // Music to put in under a render instead of the session's own (copyright):
+    // stored beside the session as music-<hash>.<ext>, named in the edit.
+    if (request.method === "POST" && action === "music") {
+      const directory = path.join(storageRoot, id);
+      if (!(await fileSize(path.join(directory, "timeline.jsonl")))) {
+        json(response, 404, { error: "This recording has no timeline." });
+        return;
+      }
+      const ext = String(url.searchParams.get("ext") || "").toLowerCase();
+      if (!["mp3", "m4a", "ogg", "opus", "wav", "flac", "webm"].includes(ext)) {
+        json(response, 400, { error: "Use an mp3, m4a, ogg, opus, wav, flac or webm file." });
+        return;
+      }
+      const data = await bodyBuffer(request, 80 * 1024 * 1024);
+      if (data.length < 1024) {
+        json(response, 400, { error: "That file is empty." });
+        return;
+      }
+      const name = `music-${createHash("sha256").update(data).digest("hex").slice(0, 16)}.${ext}`;
+      await writeFile(path.join(directory, name), data, { mode: 0o600 });
+      json(response, 201, { ok: true, name });
+      return;
+    }
     // The shots chosen in the portal's editor (lib/recording-timeline.ts EditDecisions).
     if (request.method === "POST" && action === "edit") {
       const directory = path.join(storageRoot, id);

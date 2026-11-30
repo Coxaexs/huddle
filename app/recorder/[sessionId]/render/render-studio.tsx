@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { DiceRollEvent, RecordingScene, RecordingState, VoiceParticipant } from "@/lib/protocol";
 import {
+  audioTracks,
   autoEdit,
   highlightRanges,
   gameMasterOf,
@@ -58,6 +59,8 @@ declare global {
       prepare: (t: number) => Promise<string | null>;
       /** Recording-time ranges an output covers, after the cuts. */
       plan: (spec: Spec) => Array<{ start: number; end: number }>;
+      /** The sound: each track that plays (file, start, level) and any music put in instead. */
+      audio: () => { tracks: Array<{ file: string; start: number; gainDb: number }>; music: { file: string; gainDb: number } | null };
     };
     /** Installed by the render job before the page loads (render.js). */
     __virtualTime?: { step: (t: number) => Promise<void> };
@@ -80,10 +83,14 @@ interface RollInfo {
 /** A camera on screen: its clip, where in it to be, and whose it is. */
 interface CameraView { clip: string; at: number; name: string; color: string }
 
+/** A camera layer on screen: where, how big, and which moment of the clip. */
+interface OverlayView extends CameraView { id: string; x: number; y: number; w: number }
+
 interface Shown {
   t: number;
   rollInfo: RollInfo | null;
   cameras: CameraView[];
+  overlays: OverlayView[];
   scene: EditScene;
   focus: string | null;
   people: VoiceParticipant[];
@@ -309,7 +316,7 @@ export function RenderStudio() {
 
     const fail = (message: string) => {
       setStatus(message);
-      window.hoffleRender = { ready: false, error: message, info: () => ({ durationMs: 0, width, height }), prepare: async () => null, plan: () => [] };
+      window.hoffleRender = { ready: false, error: message, info: () => ({ durationMs: 0, width, height }), prepare: async () => null, plan: () => [], audio: () => ({ tracks: [], music: null }) };
     };
 
     (async () => {
@@ -349,6 +356,16 @@ export function RenderStudio() {
           if (spec.what === "range" && spec.range) return keptRanges(e.edit, spec.range);
           if (spec.what === "highlights") return highlightRanges(entries).flatMap((h) => keptRanges(e.edit, h));
           return keptRanges(e.edit);
+        },
+        audio: () => {
+          const e = engine.current!;
+          const music = e.edit.music;
+          return {
+            tracks: audioTracks(entries)
+              .filter((track) => !e.edit.audio?.[track.stem]?.muted && !(track.bot && music?.replace))
+              .map((track) => ({ file: `stem-${track.stem}.m4a`, start: track.start, gainDb: e.edit.audio?.[track.stem]?.gainDb ?? 0 })),
+            music: music?.replace ? { file: music.replace, gainDb: music.gainDb ?? 0 } : null,
+          };
         },
       };
       setStatus("");
@@ -400,6 +417,24 @@ export function RenderStudio() {
       });
       if (!cameras.length) scene = "speaker";
     }
+    // Camera layers laid over the shot (the editor's layers), while their camera is on.
+    const overlays: OverlayView[] = (e.edit.overlays || [])
+      .filter((overlay) => overlay.start <= t && t < overlay.end && state.cameras.has(overlay.userId))
+      .map((overlay) => {
+        const on = state.cameras.get(overlay.userId)!;
+        const card = state.presentations.find((c) => c.userId === overlay.userId);
+        const person = state.people.find((p) => p.id === overlay.userId);
+        return {
+          id: overlay.id,
+          x: overlay.x,
+          y: overlay.y,
+          w: overlay.w,
+          clip: on.clip,
+          at: Math.max(0, (t - on.since) / 1000),
+          name: card?.characterName || person?.displayName || "",
+          color: card?.accentColor || person?.color || "#ffd67c",
+        };
+      });
     const people = participantsOf(state);
     const speaking = new Set(people.filter((p) => state.speaking.has(p.id)).map((p) => p.connectionId));
     const focus =
@@ -495,7 +530,7 @@ export function RenderStudio() {
         : person;
     });
     flushSync(() =>
-      setShown({ t, rollInfo, cameras, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
+      setShown({ t, rollInfo, cameras, overlays, scene, focus, people, tablePeople, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
     );
 
     if (scene === "camera") {
@@ -512,11 +547,16 @@ export function RenderStudio() {
       // The 3D room builds itself (and loads its textures) on its first frames.
       await new Promise((resolve) => setTimeout(resolve, 2_500));
     }
+    if (overlays.length) {
+      await Promise.all(
+        [...document.querySelectorAll<HTMLVideoElement>(".render-overlays video")].map((video) => seekVideo(video, Number(video.dataset.at) || 0)),
+      );
+    }
     // Let the dice and the room move to t (render.js's virtual clock), then settle.
     await window.__virtualTime?.step(t);
     await nextTask();
 
-    const animated = Boolean(roll) || scene === "table" || scene === "camera";
+    const animated = Boolean(roll) || scene === "table" || scene === "camera" || overlays.length > 0;
     return animated
       ? null
       : JSON.stringify([
@@ -554,6 +594,25 @@ export function RenderStudio() {
             <strong>{shown.title}</strong>
             {shown.subtitle && <span>{shown.subtitle}</span>}
           </header>
+        )}
+        {shown && shown.overlays.length > 0 && (
+          <div className="render-overlays">
+            {shown.overlays.map((overlay) => (
+              <figure
+                key={overlay.id}
+                style={{ left: `${overlay.x * 100}%`, top: `${overlay.y * 100}%`, width: `${overlay.w * 100}%`, ["--accent" as string]: overlay.color }}
+              >
+                <video
+                  muted
+                  playsInline
+                  preload="auto"
+                  data-at={overlay.at}
+                  src={`/hangout/api/recordings/file/${encodeURIComponent(sessionId)}/camera-${encodeURIComponent(overlay.clip)}.webm`}
+                />
+                <figcaption>{overlay.name}</figcaption>
+              </figure>
+            ))}
+          </div>
         )}
         {/* Hoffle's own dice, as everyone in the call saw them; at the table they land on it instead. */}
         {shown?.roll && shown.scene !== "table" && (
