@@ -137,6 +137,16 @@ function loadImages(urls: string[], images: Map<string, HTMLImageElement>): Prom
   ).then(() => undefined);
 }
 
+/** Account display name -> character name, for everyone with a card. */
+function characterNames(state: ReplayState): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const person of state.people) {
+    const card = state.presentations.find((c) => c.userId === person.id);
+    if (card?.characterName && person.displayName && card.characterName !== person.displayName) names.set(person.displayName, card.characterName);
+  }
+  return names;
+}
+
 function participantsOf(state: ReplayState): VoiceParticipant[] {
   return state.people.map(
     (p) =>
@@ -163,6 +173,23 @@ function roomOf(entries: TimelineEntry[]): string {
 }
 
 const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * The living room's own state names people by account (a pawn's owner, the
+ * plate before a seat): in the video they go by their characters. Swaps any
+ * string that is exactly someone's account name for their character's name.
+ */
+function renamed<T>(value: T, names: Map<string, string>): T {
+  if (!names.size) return value;
+  if (typeof value === "string") return (names.get(value) ?? value) as T;
+  if (Array.isArray(value)) return value.map((item) => renamed(item, names)) as T;
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = renamed(item, names);
+    return out as T;
+  }
+  return value;
+}
 
 /** The real living room, fed the room's recorded living-room messages. */
 function TableShot({ channelId, shown, visible }: { channelId: string; shown: Shown; visible: boolean }) {
@@ -349,7 +376,7 @@ export function RenderStudio() {
         await nextTask();
       }
       for (const msg of loungeMessages(e.entries, e.loungeT, t)) {
-        flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: msg })));
+        flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: renamed(msg, characterNames(state)) })));
       }
       e.loungeT = t;
     }
@@ -380,7 +407,7 @@ export function RenderStudio() {
       // Everyone's recorded pose belonged to the old room: play the poses again.
       for (const msg of loungeMessages(e.entries, -1, t)) {
         if (msg.t === "lounge" || msg.t === "lounge-state" || msg.t === "lounge-shared") {
-          flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: msg })));
+          flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: renamed(msg, characterNames(state)) })));
         }
       }
       // The GM's screen stands before the session's game master, whoever the
