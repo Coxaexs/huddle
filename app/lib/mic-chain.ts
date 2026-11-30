@@ -228,8 +228,7 @@ export function writeMicSettings(next: Partial<MicSettings>): MicSettings {
   store.setItem(KEYS.echoCancellation, merged.echoCancellation ? "on" : "off");
   store.setItem(KEYS.clarity, merged.clarity ? "on" : "off");
   store.setItem(KEYS.voiceEffect, merged.voiceEffect);
-  if (merged.characterVoice) store.setItem(KEYS.characterVoice, JSON.stringify(merged.characterVoice));
-  else store.removeItem(KEYS.characterVoice);
+  store.setItem(KEYS.characterVoice, merged.characterVoice ? JSON.stringify(merged.characterVoice) : "");
   if (typeof merged.delayMs === "number") {
     store.setItem(KEYS.delayMs, String(merged.delayMs));
   }
