@@ -475,6 +475,7 @@ export const miscMore = {
   "rec.withdrawConsent": "Leave the recording",
   "rec.ready": "Recording ready",
   "rec.readyNotice": "Recording ready. Everyone in the room is included; anyone can leave it from the banner.",
+  "rec.render.noTimeline": "This recording has no timeline: it was made before recordings kept one, so it cannot be cut again.",
   "rec.video.episode": "Episode {n}",
   "rec.video.level": "Level {n}",
   "rec.video.intermission": "INTERMISSION",

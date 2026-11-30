@@ -1,33 +1,50 @@
 "use client";
 
 /**
- * Draws a recorded session again, frame by frame, from its timeline
- * (lib/recording-timeline.ts): the same drawing as the live capture, but with
- * the shots chosen afterwards in the portal's editor.
+ * Draws a recorded session again, any moment of it, from its timeline
+ * (lib/recording-timeline.ts), with the shots chosen afterwards in the portal.
  *
- * mode=render (the recorder's browser, recorder-service/src/render.js): exposes
- *   window.hoffleRender.frame(t) -> JPEG data URL of the frame at recording time t.
- * mode=preview (an iframe in the portal): draws the frame at the time the
- *   portal posts ({ type: "seek", t }) with the edit it posts ({ type: "edit" }).
+ * It shows the real things: Hoffle's own dice (DiceOverlay) and, for the
+ * "table" shot, the real living room (LivingRoomView fed by the room's
+ * recorded living-room messages). The 2D shots (party, speaker, map, split,
+ * intermission) are the capture page's own drawing (studio-draw.ts).
+ *
+ * mode=render, in the recorder's browser (recorder-service/src/render.js):
+ *   window.hoffleRender.prepare(t) puts the page at recording time t and
+ *   returns a key of what it shows (null while something moves); the service
+ *   then screenshots it. Time itself is the service's: it installs a virtual
+ *   clock (performance.now, requestAnimationFrame) so dice and 3D land on the
+ *   same frame however slowly they are drawn.
+ * mode=preview, an iframe in the portal: shows the moment the portal posts
+ *   ({ type: "seek", t }) with the edit it posts ({ type: "edit", edit }).
  */
-import { useEffect, useRef, useState } from "react";
-import type { RecordingScene, RecordingState, VoiceParticipant } from "@/lib/protocol";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import type { DiceRollEvent, RecordingScene, RecordingState, VoiceParticipant } from "@/lib/protocol";
 import {
   autoEdit,
   highlightRanges,
   keptRanges,
+  loungeMessages,
   parseTimeline,
   parseVtt,
   Replayer,
   segmentAt,
   timelineDuration,
+  DICE_SHOW_MS,
   type EditDecisions,
+  type EditScene,
   type ReplayState,
   type TimelineEntry,
 } from "@/lib/recording-timeline";
+import { useLivingRoom } from "@/app/hooks/use-living-room";
+import { DiceOverlay } from "@/app/components/dice-overlay";
+import { LivingRoomView } from "@/app/components/living-room";
+import { tNow } from "@/app/lib/i18n-context";
 import { drawFrame } from "../studio-draw";
-import type { DiceOverlay } from "../dice-overlay";
-import { createTableScene, drawTableScene, type TableScene } from "./table-scene";
+
+type Layout = "landscape" | "vertical";
+type Spec = { what: "all" | "highlights" | "range"; range?: { start: number; end: number } | null };
 
 declare global {
   interface Window {
@@ -35,23 +52,34 @@ declare global {
       ready: boolean;
       error?: string;
       info: () => { durationMs: number; width: number; height: number };
-      /** The frame at recording time t as a JPEG data URL; "" when `dedupe` and nothing changed. */
-      frame: (t: number, dedupe?: boolean) => Promise<string>;
+      /** Put the page at recording time t; returns what it shows, or null while something moves. */
+      prepare: (t: number) => Promise<string | null>;
       /** Recording-time ranges an output covers, after the cuts. */
-      plan: (spec: { what: "all" | "highlights" | "range"; range?: { start: number; end: number } | null }) => Array<{ start: number; end: number }>;
+      plan: (spec: Spec) => Array<{ start: number; end: number }>;
     };
+    /** Installed by the render job before the page loads (render.js). */
+    __virtualTime?: { step: (t: number) => Promise<void> };
   }
 }
 
-type Layout = "landscape" | "vertical";
-
 interface Cue { start: number; end: number; text: string }
+
+interface Shown {
+  t: number;
+  scene: EditScene;
+  focus: string | null;
+  people: VoiceParticipant[];
+  speaking: Set<string>;
+  roll: DiceRollEvent | null;
+  caption: string;
+  title: string;
+  subtitle: string;
+}
 
 function fileUrl(sessionId: string, name: string): string {
   return `/hangout/api/recordings/file/${encodeURIComponent(sessionId)}/${encodeURIComponent(name)}`;
 }
 
-/** Every picture the session shows, so frames never draw before an image has loaded. */
 function imageUrls(entries: TimelineEntry[]): string[] {
   const urls = new Set<string>();
   const add = (url: unknown) => {
@@ -103,91 +131,98 @@ function participantsOf(state: ReplayState): VoiceParticipant[] {
         avatar: p.avatar || p.displayName.slice(0, 1).toUpperCase(),
         avatarUrl: p.avatarUrl,
         color: p.color,
+        muted: false,
+        deafened: false,
+        joinedAt: 0,
       }) as unknown as VoiceParticipant,
   );
 }
 
-function wrap(context: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  const words = text.split(/\s+/);
-  const lines: string[] = [];
-  let line = "";
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (context.measureText(next).width > maxWidth && line) {
-      lines.push(line);
-      line = word;
-    } else line = next;
+/** The room the session was recorded in, from its first living-room message. */
+function roomOf(entries: TimelineEntry[]): string {
+  for (const entry of entries) {
+    if (entry.k === "lounge" && typeof entry.msg.channelId === "string") return entry.msg.channelId;
   }
-  if (line) lines.push(line);
-  return lines.slice(-3);
+  return "";
 }
 
-function drawCaption(context: CanvasRenderingContext2D, text: string, width: number, bottom: number, size: number) {
-  context.save();
-  context.font = `700 ${size}px system-ui`;
-  const lines = wrap(context, text, width * 0.82);
-  const lineHeight = size * 1.25;
-  const boxHeight = lines.length * lineHeight + size * 0.8;
-  const boxWidth = Math.max(...lines.map((line) => context.measureText(line).width)) + size * 1.4;
-  const x = (width - boxWidth) / 2;
-  const y = bottom - boxHeight;
-  context.fillStyle = "rgba(8,6,12,.78)";
-  context.beginPath();
-  context.roundRect(x, y, boxWidth, boxHeight, size * 0.45);
-  context.fill();
-  context.fillStyle = "#fff6e4";
-  context.textAlign = "center";
-  context.textBaseline = "top";
-  lines.forEach((line, index) => context.fillText(line, width / 2, y + size * 0.4 + index * lineHeight));
-  context.restore();
+const nextTask = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** The real living room, fed the room's recorded living-room messages. */
+function TableShot({ channelId, shown, visible }: { channelId: string; shown: Shown; visible: boolean }) {
+  const room = useLivingRoom({
+    roomId: channelId,
+    connectionId: null,
+    participants: shown.people,
+    // A replay sends nothing: the recorded messages are the room.
+    send: () => true,
+  });
+  useEffect(() => {
+    if (!visible) return;
+    const timer = window.setTimeout(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "h" })), 50);
+    return () => window.clearTimeout(timer);
+  }, [visible]);
+  if (!visible) return null;
+  return (
+    <div className="render-table">
+      <LivingRoomView
+        room={{ ...room, open: true }}
+        participants={shown.people}
+        connectionId={null}
+        speaking={shown.speaking}
+        screens={[]}
+        cameras={[]}
+        deafened
+        diceRoll={shown.roll}
+        onDiceRollDone={() => undefined}
+        onCommand={() => undefined}
+      />
+    </div>
+  );
 }
 
 export function RenderStudio() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [status, setStatus] = useState("Loading…");
+  const [status, setStatus] = useState("…");
+  const [layout, setLayout] = useState<Layout>("landscape");
+  const [channelId, setChannelId] = useState("");
+  const [shown, setShown] = useState<Shown | null>(null);
   const engine = useRef<{
     entries: TimelineEntry[];
+    room: string;
     replay: Replayer;
     edit: EditDecisions;
     cues: Cue[];
     images: Map<string, HTMLImageElement>;
-    dice: DiceOverlay | null;
-    diceKey: string;
-    table: TableScene | null;
-    landscape: HTMLCanvasElement;
     state: RecordingState;
-    layout: Layout;
-    captions: boolean;
-    width: number;
-    height: number;
+    loungeT: number;
     lastT: number;
-    /** What the last frame showed (see draw); equal keys mean an identical frame. */
-    lastKey: string | null;
+    tableSince: number | null;
   } | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const sessionId = window.location.pathname.match(/\/recorder\/([^/]+)\/render/)?.[1] || "";
     const mode = params.get("mode") === "preview" ? "preview" : "render";
-    const layout: Layout = params.get("layout") === "vertical" ? "vertical" : "landscape";
+    const nextLayout: Layout = params.get("layout") === "vertical" ? "vertical" : "landscape";
     const captions = params.get("captions") === "1";
-    const height = Math.max(360, Math.min(2160, Number(params.get("h")) || 1080));
-    const width = layout === "vertical" ? Math.round((height * 9) / 16) : Math.round((height * 16) / 9);
+    const height = Math.max(360, Math.min(2160, Number(params.get("h")) || 720));
+    const width = nextLayout === "vertical" ? Math.round((height * 9) / 16) : Math.round((height * 16) / 9);
+    setLayout(nextLayout);
     let disposed = false;
 
     const fail = (message: string) => {
       setStatus(message);
-      window.hoffleRender = { ready: false, error: message, info: () => ({ durationMs: 0, width, height }), frame: async () => "", plan: () => [] };
+      window.hoffleRender = { ready: false, error: message, info: () => ({ durationMs: 0, width, height }), prepare: async () => null, plan: () => [] };
     };
 
     (async () => {
       const text = await fetch(fileUrl(sessionId, "timeline.jsonl"), { credentials: "include" }).then((r) => (r.ok ? r.text() : ""));
       const entries = parseTimeline(text);
-      if (!entries.length) return fail("This recording has no timeline (recorded before timelines existed).");
+      if (!entries.length) return fail(tNow("rec.render.noTimeline"));
       const saved = (await fetch(fileUrl(sessionId, "edit.json"), { credentials: "include", cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null)) as EditDecisions | null;
-      // The edit saved in the portal, else what the live director would have cut.
       const edit = saved?.segments?.length ? saved : autoEdit(entries);
       const cues: Cue[] = captions
         ? parseVtt(await fetch(fileUrl(sessionId, "subtitles.vtt"), { credentials: "include" }).then((r) => (r.ok ? r.text() : "")).catch(() => ""))
@@ -201,42 +236,18 @@ export function RenderStudio() {
         scene: "party",
         lockedSpeakerId: null,
       } as unknown as RecordingState;
-      const landscape = document.createElement("canvas");
-      landscape.width = layout === "vertical" ? 1920 : width;
-      landscape.height = layout === "vertical" ? 1080 : height;
-      const { createDiceOverlay } = await import("../dice-overlay");
       if (disposed) return;
-      engine.current = {
-        entries,
-        replay: new Replayer(entries),
-        edit,
-        cues,
-        images,
-        dice: createDiceOverlay(landscape.width, landscape.height),
-        diceKey: "",
-        table: null,
-        landscape,
-        state,
-        layout,
-        captions,
-        width,
-        height,
-        lastT: 0,
-        lastKey: null,
-      };
+      const room = roomOf(entries);
+      engine.current = { entries, room, replay: new Replayer(entries), edit, cues, images, state, loungeT: -1, lastT: 0, tableSince: null };
       const canvas = canvasRef.current!;
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = nextLayout === "landscape" ? width : 1920;
+      canvas.height = nextLayout === "landscape" ? height : 1080;
+      if (room) flushSync(() => setChannelId(room));
+      await nextTask();
       window.hoffleRender = {
         ready: true,
         info: () => ({ durationMs: timelineDuration(entries), width, height }),
-        frame: async (t: number, dedupe = false) => {
-          const key = await draw(t);
-          const e = engine.current!;
-          if (dedupe && key && key === e.lastKey) return "";
-          e.lastKey = key;
-          return canvas.toDataURL("image/jpeg", 0.9);
-        },
+        prepare,
         plan: (spec) => {
           const e = engine.current!;
           if (spec.what === "range" && spec.range) return keptRanges(e.edit, spec.range);
@@ -246,7 +257,7 @@ export function RenderStudio() {
       };
       setStatus("");
       if (mode === "preview") {
-        await draw(0);
+        await prepare(0);
         window.parent?.postMessage({ type: "hoffle-render-ready", durationMs: timelineDuration(entries) }, window.location.origin);
       }
     })().catch((error) => fail(error instanceof Error ? error.message : String(error)));
@@ -255,100 +266,121 @@ export function RenderStudio() {
       if (event.origin !== window.location.origin || !engine.current) return;
       const data = event.data as { type?: string; t?: number; edit?: EditDecisions };
       if (data.type === "edit" && data.edit) engine.current.edit = data.edit;
-      if (data.type === "seek" || data.type === "edit") void draw(typeof data.t === "number" ? data.t : engine.current.lastT);
+      if (data.type === "seek" || data.type === "edit") void prepare(typeof data.t === "number" ? data.t : engine.current.lastT);
     };
     window.addEventListener("message", onMessage);
     return () => {
       disposed = true;
       window.removeEventListener("message", onMessage);
-      engine.current?.dice?.dispose();
-      engine.current?.table?.dispose();
     };
+    // prepare reads only refs and setters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Draws the frame at t; returns a key of what it shows, or null while something moves. */
-  async function draw(t: number): Promise<string | null> {
+  async function prepare(t: number): Promise<string | null> {
     const e = engine.current;
     const canvas = canvasRef.current;
     if (!e || !canvas) return null;
     e.lastT = t;
     const state = e.replay.advance(t);
     const segment = segmentAt(e.edit, t);
-    const scene = segment?.scene ?? "party";
-    const speakingIds = [...state.speaking];
+    let scene: EditScene = segment?.scene ?? "party";
+    if ((scene === "battlemap" || scene === "split") && !state.map) scene = "party";
+    if (scene === "table" && !e.room) scene = state.map ? "battlemap" : "party";
     const people = participantsOf(state);
     const speaking = new Set(people.filter((p) => state.speaking.has(p.id)).map((p) => p.connectionId));
     const focus =
       (segment?.focus && state.people.some((p) => p.id === segment.focus) ? segment.focus : null) ||
-      speakingIds[0] ||
+      [...state.speaking][0] ||
       null;
-    const target = e.landscape;
-    const context = target.getContext("2d")!;
-    const show = { ...e.state, title: state.title, campaign: state.campaign, episodeNumber: state.episodeNumber, theme: state.theme };
-    if (scene === "table") {
-      if (!e.table) e.table = createTableScene(target.width, target.height, e.images);
-      drawTableScene(e.table, context, show, people, state, speaking, focus, e.images, t);
-    } else {
-      // A map scene without an open map falls back to the party.
-      const shot: RecordingScene =
-        (scene === "battlemap" || scene === "split") && !state.map ? "party" : (scene as RecordingScene);
-      drawFrame(context, show, people, state.presentations, speaking, focus, state.map, state.reveal, e.images, target.width, target.height, shot);
-    }
-    // Dice land on top of any shot, as live.
-    const roll = state.dice[state.dice.length - 1];
-    if (roll && e.dice) {
-      const key = `${roll.roll.animationSeed}@${roll.at}`;
-      if (key !== e.diceKey) {
-        e.dice.play(roll.roll, roll.at);
-        e.diceKey = key;
+    const latest = state.dice[state.dice.length - 1];
+    const roll = latest && t - latest.at < DICE_SHOW_MS ? latest.roll : null;
+    const cue = e.cues.find((c) => c.start <= t && t < c.end);
+    const subtitle = [state.campaign, state.episodeNumber != null ? tNow("rec.video.episode", { n: state.episodeNumber }) : null]
+      .filter(Boolean)
+      .join(" · ");
+
+    if (e.room) {
+      // The living room hears its messages in order; going back starts it over.
+      if (t < e.loungeT) {
+        e.loungeT = -1;
+        e.tableSince = null;
+        flushSync(() => setChannelId(""));
+        await nextTask();
+        flushSync(() => setChannelId(e.room));
+        await nextTask();
       }
-      if (e.dice.render(t)) context.drawImage(e.dice.canvas, 0, 0);
+      for (const msg of loungeMessages(e.entries, e.loungeT, t)) {
+        flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: msg })));
+      }
+      e.loungeT = t;
     }
-    const cue = e.captions ? e.cues.find((c) => c.start <= t && t < c.end) : undefined;
-    // Dice spin and the table's camera drifts: those frames always differ.
-    const animated = Boolean(roll && t - roll.at < 5_500) || scene === "table";
-    const key = animated
+
+    const entering = scene === "table" && e.tableSince === null;
+    if (entering) {
+      // The table shot is the tabletop, whatever room the call had open.
+      flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: { t: "lounge-venue", channelId: e.room, venue: "tabletop" } })));
+      // Everyone's recorded pose belonged to the old room: play the poses again.
+      for (const msg of loungeMessages(e.entries, -1, t)) {
+        if (msg.t === "lounge" || msg.t === "lounge-state" || msg.t === "lounge-shared") {
+          flushSync(() => window.dispatchEvent(new CustomEvent("huddle-lounge", { detail: msg })));
+        }
+      }
+    }
+
+    flushSync(() =>
+      setShown({ t, scene, focus, people, speaking, roll, caption: cue?.text || "", title: state.title, subtitle }),
+    );
+
+    if (scene !== "table") {
+      e.tableSince = null;
+      const context = canvas.getContext("2d")!;
+      drawFrame(context, { ...e.state, title: state.title, campaign: state.campaign, episodeNumber: state.episodeNumber, theme: state.theme }, people, state.presentations, speaking, focus, state.map, state.reveal, e.images, canvas.width, canvas.height, scene as RecordingScene);
+    } else if (entering) {
+      e.tableSince = t;
+      // The 3D room builds itself (and loads its textures) on its first frames.
+      await new Promise((resolve) => setTimeout(resolve, 2_500));
+    }
+    // Let the dice and the room move to t (render.js's virtual clock), then settle.
+    await window.__virtualTime?.step(t);
+    await nextTask();
+
+    const animated = Boolean(roll) || scene === "table";
+    return animated
       ? null
       : JSON.stringify([
           segment?.start, scene, focus, [...speaking].sort(), state.map?.id, state.map?.imageUrl,
           state.map?.tokens.map((tk) => [tk.id, tk.x, tk.y, tk.hp, tk.hidden]), state.map?.strokes.length,
           state.reveal?.id, cue?.text, state.presentations.length, state.people.map((p) => p.id),
         ]);
-    const out = canvas.getContext("2d")!;
-    if (e.layout === "landscape") {
-      if (cue) drawCaption(context, cue.text, target.width, target.height - target.height * 0.06, Math.round(target.height * 0.034));
-      if (target !== canvas) out.drawImage(target, 0, 0, canvas.width, canvas.height);
-      return key;
-    }
-    // Vertical (9:16): the shot big in the middle over a blurred copy of itself,
-    // the title above, the words below.
-    const W = canvas.width;
-    const H = canvas.height;
-    out.save();
-    out.filter = "blur(28px) brightness(0.45) saturate(1.2)";
-    const coverScale = H / target.height;
-    out.drawImage(target, (W - target.width * coverScale) / 2, 0, target.width * coverScale, H);
-    out.restore();
-    const shotHeight = Math.round((W * target.height) / target.width);
-    const shotTop = Math.round(H * 0.3);
-    out.drawImage(target, 0, shotTop, W, shotHeight);
-    out.fillStyle = "#fff6e4";
-    out.textAlign = "center";
-    out.font = `800 ${Math.round(W * 0.062)}px system-ui`;
-    out.fillText(state.title, W / 2, H * 0.17, W * 0.9);
-    if (state.campaign) {
-      out.font = `500 ${Math.round(W * 0.036)}px system-ui`;
-      out.fillStyle = "#d7c9b4";
-      out.fillText(state.campaign, W / 2, H * 0.215, W * 0.9);
-    }
-    out.textAlign = "start";
-    if (cue) drawCaption(out, cue.text, W, H * 0.86, Math.round(W * 0.05));
-    return key;
   }
 
+  const shotStyle = useMemo(() => ({ visibility: shown?.scene === "table" ? ("hidden" as const) : ("visible" as const) }), [shown?.scene]);
+
   return (
-    <main className="production-studio render-studio" aria-label="Hoffle session render">
-      <canvas ref={canvasRef} />
+    <main className={`render-studio render-${layout}`} aria-label="Hoffle session render">
+      {layout === "vertical" && shown && (
+        <header className="render-vertical-title">
+          <strong>{shown.title}</strong>
+          {shown.subtitle && <span>{shown.subtitle}</span>}
+        </header>
+      )}
+      <section className="render-shot">
+        <canvas ref={canvasRef} style={shotStyle} />
+        {channelId && shown && <TableShot channelId={channelId} shown={shown} visible={shown.scene === "table"} />}
+        {shown?.scene === "table" && (
+          <header className="render-table-title">
+            <strong>{shown.title}</strong>
+            {shown.subtitle && <span>{shown.subtitle}</span>}
+          </header>
+        )}
+        {/* Hoffle's own dice, as everyone in the call saw them; at the table they land on it instead. */}
+        {shown?.roll && shown.scene !== "table" && (
+          <DiceOverlay roll={shown.roll} onDone={() => undefined} className="dice-overlay render-dice" />
+        )}
+        {shown?.caption && layout === "landscape" && <p className="render-caption">{shown.caption}</p>}
+      </section>
+      {shown?.caption && layout === "vertical" && <p className="render-caption">{shown.caption}</p>}
       {status && <p className="render-status">{status}</p>}
     </main>
   );

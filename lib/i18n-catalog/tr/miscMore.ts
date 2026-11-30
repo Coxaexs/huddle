@@ -477,6 +477,7 @@ export const miscMore: Record<keyof typeof enMiscMore, string> = {
   "rec.withdrawConsent": "Kayıttan çık",
   "rec.ready": "Kayıt hazır",
   "rec.readyNotice": "Kayıt hazır. Odadaki herkes kayda dahil; isteyen üstteki şeritten kayıttan çıkabilir.",
+  "rec.render.noTimeline": "Bu kaydın zaman çizelgesi yok: kayıtlar zaman çizelgesi tutmaya başlamadan önce yapılmış, bu yüzden yeniden kurgulanamıyor.",
   "rec.video.episode": "Bölüm {n}",
   "rec.video.level": "Seviye {n}",
   "rec.video.intermission": "ARA",

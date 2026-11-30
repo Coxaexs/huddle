@@ -683,7 +683,7 @@ function enqueuePostProcess(id) {
  * the token on Hoffle's own HTTP requests and as a host-only cookie for its
  * WebSocket, never on anything else. WebGL (the 3D table) runs in SwiftShader.
  */
-async function openHoffleRenderPage(pathAndQuery, viewport) {
+async function openHoffleRenderPage(pathAndQuery, viewport, initScript = "") {
   const browser = await chromium.launch({
     headless: true,
     executablePath: chromiumExecutable || undefined,
@@ -709,6 +709,7 @@ async function openHoffleRenderPage(pathAndQuery, viewport) {
       if (!trusted.has(origin)) return route.continue();
       return route.continue({ headers: { ...request.headers(), authorization: `Bearer ${token}` } });
     });
+    if (initScript) await context.addInitScript(initScript);
     const page = await context.newPage();
     page.on("pageerror", (error) => console.error("[render] pageerror:", error.message));
     if (debugCapture) page.on("console", (message) => console.error(`[render] ${message.type()}:`, message.text()));
@@ -775,9 +776,14 @@ async function postProcess(id) {
   }
 }
 
-/** After a restart: finish what a finalized session still lacks. */
+/** After a restart: finish what a finalized session still lacks, and renders that were cut off. */
 async function resumePostProcessing() {
-  for (const id of await readdir(storageRoot)) {
+  const ids = (await readdir(storageRoot)).filter((id) => safeId(id));
+  for (const { id, spec } of await renderer.interrupted(ids)) {
+    await renderer.updateJob(id, spec.name, { status: "queued", progress: 0, error: null });
+    enqueueWork(`${id} render ${spec.name}`, () => renderer.run(id, spec));
+  }
+  for (const id of ids) {
     if (!safeId(id)) continue;
     const directory = path.join(storageRoot, id);
     if (!(await fileSize(path.join(directory, "metadata.json")))) continue;

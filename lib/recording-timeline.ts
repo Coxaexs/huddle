@@ -50,6 +50,12 @@ export type TimelineEntry =
   | { t: number; k: "reveal"; reveal: CharacterReveal | null }
   | { t: number; k: "scene"; scene: RecordingScene; automatic: boolean }
   | { t: number; k: "marker"; name: string; kind: "chapter" | "highlight" }
+  /**
+   * A living room hub message for the recorded room, as the hub sent it
+   * (lounge, lounge-state, lounge-venue, lounge-shared): the render page plays
+   * these into the real living room (use-living-room) to show the 3D table.
+   */
+  | { t: number; k: "lounge"; msg: Record<string, unknown> }
   | { t: number; k: "end" };
 
 /** An entry before the logger stamps its time. */
@@ -104,6 +110,16 @@ export function parseTimeline(text: string): TimelineEntry[] {
     .map((entry, index) => ({ entry, index }))
     .sort((a, b) => a.entry.t - b.entry.t || a.index - b.index)
     .map(({ entry }) => entry);
+}
+
+/** The living room messages logged up to and including time t, in order. */
+export function loungeMessages(entries: TimelineEntry[], from: number, to: number): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const entry of entries) {
+    if (entry.t > to) break;
+    if (entry.k === "lounge" && entry.t > from) out.push(entry.msg);
+  }
+  return out;
 }
 
 /** Length of the recording the log covers. */

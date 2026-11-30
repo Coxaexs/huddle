@@ -212,6 +212,8 @@ export function ProductionStudio() {
       }
     },
   });
+  const hubSendRef = useRef<((event: { t: "lounge-sync" }) => boolean) | null>(null);
+  hubSendRef.current = hub.send as unknown as (event: { t: "lounge-sync" }) => boolean;
   const voice = useVoice({
     connectionId: hub.connectionId,
     rooms: hub.voice,
@@ -279,6 +281,18 @@ export function ProductionStudio() {
     const timer = window.setInterval(() => void flushTimeline(), 3_000);
     return () => window.clearInterval(timer);
   }, []);
+  // The room's living room (the 3D table, its map and miniatures, who sits
+  // where), logged as the hub sends it so a render can show the real room.
+  useEffect(() => {
+    const channelId = config?.state.channelId;
+    if (!channelId) return;
+    const onLounge = (event: Event) => {
+      const detail = (event as CustomEvent).detail as Record<string, unknown> | null;
+      if (detail && detail.channelId === channelId) record({ k: "lounge", msg: detail });
+    };
+    window.addEventListener("huddle-lounge", onLounge);
+    return () => window.removeEventListener("huddle-lounge", onLounge);
+  }, [config?.state.channelId]);
   const participantsRef = useRef(participants);
   const remoteStreamsRef = useRef(voice.remoteStreams);
   participantsRef.current = participants;
@@ -562,6 +576,7 @@ export function ProductionStudio() {
           map: battlemapRef.current,
         });
         if (!state.automaticDirection) record({ k: "scene", scene: state.scene, automatic: false });
+        hubSendRef.current?.({ t: "lounge-sync" });
         recorderRef.current = recorder;
         setCaptureStatus("recording");
         for (const { connectionId, stream: remote, kind } of remoteStreamsRef.current) {

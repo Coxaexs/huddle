@@ -16,6 +16,39 @@ import path from "node:path";
 
 const NAME = /^[a-z0-9-]{1,48}$/;
 
+/**
+ * Installed in the render page before anything else runs: the page's clock
+ * (performance.now) and its animation frames belong to the job, which moves
+ * time to each frame's moment and runs one animation frame there. Dice
+ * physics and the 3D room then look the same however long a frame takes to
+ * draw. Math.random is seeded for the same reason.
+ */
+const VIRTUAL_TIME = `(() => {
+  let now = 0;
+  let nextId = 1;
+  const queue = new Map();
+  performance.now = () => now;
+  window.requestAnimationFrame = (cb) => { const id = nextId++; queue.set(id, cb); return id; };
+  window.cancelAnimationFrame = (id) => { queue.delete(id); };
+  let seed = 0x2f6b1d3;
+  Math.random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+  window.__virtualTime = {
+    async step(t) {
+      now = Math.max(now, t);
+      const due = [...queue.values()];
+      queue.clear();
+      for (const cb of due) {
+        try { cb(now); } catch (error) { console.error(error); }
+      }
+    },
+  };
+})();`;
+
 export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callback, describeOutput, preset }) {
   const jobsFile = (id) => path.join(storageRoot, id, "renders.json");
 
@@ -66,9 +99,13 @@ export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callba
     const still = path.join(directory, `render-${spec.name}.jpg`);
     await updateJob(id, spec.name, { ...spec, status: "starting", progress: 0, startedAt: new Date().toISOString(), error: null });
     const query = new URLSearchParams({ mode: "render", layout: spec.layout, h: String(spec.height), captions: spec.captions ? "1" : "0" });
-    const { page, close } = await openPage(`/recorder/${encodeURIComponent(id)}/render?${query}`, spec.layout === "vertical"
-      ? { width: Math.round((spec.height * 9) / 16), height: spec.height }
-      : { width: Math.round((spec.height * 16) / 9), height: spec.height });
+    const { page, close } = await openPage(
+      `/recorder/${encodeURIComponent(id)}/render?${query}`,
+      spec.layout === "vertical"
+        ? { width: Math.round((spec.height * 9) / 16), height: spec.height }
+        : { width: Math.round((spec.height * 16) / 9), height: spec.height },
+      VIRTUAL_TIME,
+    );
     let ffmpeg = null;
     try {
       await page.waitForFunction(() => window.hoffleRender && (window.hoffleRender.ready || window.hoffleRender.error), null, { timeout: 120_000 });
@@ -82,7 +119,10 @@ export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callba
       const filters = ranges
         .map((r, i) => `[1:a]atrim=start=${(r.start / 1000).toFixed(3)}:end=${(r.end / 1000).toFixed(3)},asetpts=PTS-STARTPTS[a${i}]`)
         .join(";");
-      const concat = `${ranges.map((_, i) => `[a${i}]`).join("")}concat=n=${ranges.length}:v=0:a=1[aout]`;
+      // apad: the cut audio can end a few ms before the last frame; padded with
+      // silence, the video decides the length. (With -shortest alone ffmpeg quit
+      // when the audio ran out, and the frame writer waited forever.)
+      const concat = `${ranges.map((_, i) => `[a${i}]`).join("")}concat=n=${ranges.length}:v=0:a=1,apad[aout]`;
       const args = [
         "-hide_banner", "-loglevel", "error", "-y",
         "-f", "image2pipe", "-framerate", String(spec.fps), "-c:v", "mjpeg", "-i", "pipe:0",
@@ -96,17 +136,45 @@ export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callba
       ];
       ffmpeg = spawn(ffmpegExecutable, args, { stdio: ["pipe", "ignore", "pipe"] });
       let diagnostics = "";
+      let exited = null;
       ffmpeg.stderr.on("data", (chunk) => { diagnostics = `${diagnostics}${chunk}`.slice(-8_000); });
+      // A closed pipe must fail the job, not hang it or crash the service.
+      ffmpeg.stdin.on("error", () => undefined);
       const finished = new Promise((resolve, reject) => {
         ffmpeg.once("error", reject);
-        ffmpeg.once("exit", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${diagnostics}`))));
+        ffmpeg.once("exit", (code) => {
+          exited = code;
+          return code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${diagnostics}`));
+        });
       });
+      finished.catch(() => undefined);
       const write = (buffer) =>
         new Promise((resolve, reject) => {
-          if (ffmpeg.stdin.write(buffer)) resolve();
-          else ffmpeg.stdin.once("drain", resolve);
-          ffmpeg.stdin.once("error", reject);
+          if (exited !== null) return reject(new Error(`ffmpeg stopped early (${exited}): ${diagnostics}`));
+          const onExit = () => reject(new Error(`ffmpeg stopped early: ${diagnostics}`));
+          ffmpeg.once("exit", onExit);
+          const done = () => {
+            ffmpeg?.off("exit", onExit);
+            resolve();
+          };
+          if (ffmpeg.stdin.write(buffer)) done();
+          else ffmpeg.stdin.once("drain", done);
         });
+      // A frame that takes this long means the page is stuck, not slow.
+      const within = (promise, at) =>
+        Promise.race([
+          promise,
+          new Promise((_, reject) => setTimeout(() => reject(new Error(`The frame at ${at} ms did not come within two minutes.`)), 120_000)),
+        ]);
+      let lastKey = null;
+      // The page puts itself at t and says what it shows; an unchanged still
+      // frame is the one before it again, anything else is photographed.
+      const frameAt = async (at) => {
+        const key = await within(page.evaluate((t) => window.hoffleRender.prepare(t), at), at);
+        if (key && key === lastKey) return "";
+        lastKey = key;
+        return within(page.screenshot({ type: "jpeg", quality: 88 }), at);
+      };
 
       let done = 0;
       let last = null;
@@ -116,8 +184,8 @@ export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callba
       for (const r of ranges) {
         for (let t = r.start; t < r.end; t += step) {
           // The page answers "" when the frame is the same as the one before.
-          const data = await page.evaluate((at) => window.hoffleRender.frame(at, true), Math.round(t));
-          if (data) last = Buffer.from(data.slice(data.indexOf(",") + 1), "base64");
+          const data = await frameAt(Math.round(t));
+          if (data) last = data;
           if (!last) continue;
           if (!firstFrame) firstFrame = last;
           await write(last);
@@ -161,5 +229,22 @@ export function createRenderer({ storageRoot, openPage, ffmpegExecutable, callba
     }
   }
 
-  return { cleanSpec, run, readJobs, updateJob };
+  /** Jobs a restart interrupted, to queue again: { id, spec } pairs. */
+  async function interrupted(ids) {
+    const found = [];
+    for (const id of ids) {
+      const { jobs } = await readJobs(id);
+      for (const job of jobs) {
+        if (!["queued", "starting", "rendering"].includes(job.status)) continue;
+        try {
+          found.push({ id, spec: cleanSpec(job) });
+        } catch {
+          // A job written by an older version; leave it.
+        }
+      }
+    }
+    return found;
+  }
+
+  return { cleanSpec, run, readJobs, updateJob, interrupted };
 }
