@@ -11,6 +11,7 @@ import {
   HardDrive,
   ShieldCheck,
   Square,
+  X,
 } from "lucide-react";
 import type {
   CharacterPresentation,
@@ -148,6 +149,28 @@ export function RecordingDirector({
     events: unknown[];
   } | null>(null);
   const previousStatus = useRef(recording?.status);
+  // The bar of a finished recording can be closed; remembered per recording.
+  const [dismissedId, setDismissedId] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setDismissedId(window.localStorage.getItem("hoffle-rec-dismissed"));
+    } catch {
+      // Storage blocked: the bar just shows again next visit.
+    }
+  }, []);
+  const finished =
+    !!recording &&
+    ["completed", "failed", "cancelled"].includes(recording.status);
+  const bannerHidden = finished && dismissedId === recording?.id;
+  function dismissBanner() {
+    if (!recording) return;
+    setDismissedId(recording.id);
+    try {
+      window.localStorage.setItem("hoffle-rec-dismissed", recording.id);
+    } catch {
+      // Still hidden for this visit.
+    }
+  }
 
   const people = useMemo(
     () => participants.filter((person) => !person.bot && !person.recorder),
@@ -469,7 +492,7 @@ export function RecordingDirector({
   return (
     <>
       <div className={`recording-room-banner ${red ? "live" : ""}`}>
-        {recording ? (
+        {recording && !bannerHidden ? (
           <>
             <span className="recording-dot" aria-hidden="true" />
             <strong>
@@ -546,6 +569,17 @@ export function RecordingDirector({
                   {tNow("rec.withdrawConsent")}
                 </button>
               )}
+            {finished && (
+              <button
+                type="button"
+                className="recording-banner-close"
+                onClick={dismissBanner}
+                aria-label={tNow("common.close")}
+                title={tNow("common.close")}
+              >
+                <X size={16} />
+              </button>
+            )}
           </>
         ) : canControl ? (
           <button

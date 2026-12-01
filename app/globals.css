@@ -99,6 +99,18 @@
   gap: 6px;
 }
 
+.recording-room-banner .recording-banner-close {
+  margin-left: auto;
+  padding: 4px;
+  border-radius: 6px;
+  opacity: 0.7;
+}
+
+.recording-room-banner .recording-banner-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .recording-dot {
   width: 10px;
   height: 10px;
