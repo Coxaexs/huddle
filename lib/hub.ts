@@ -2955,7 +2955,12 @@ export class HuddleHub extends DurableObject {
         const from = Math.max(0, Math.min(state.queue.length - 1, action.from));
         const to = Math.max(0, Math.min(state.queue.length - 1, action.to));
         const [moved] = state.queue.splice(from, 1);
-        if (moved) state.queue.splice(to, 0, moved);
+        if (moved) {
+          // The DJ booth picks its own order, so a song put first (or among
+          // songs already asked for next) has to say so, see Track.playNext.
+          const playNext = to === 0 || Boolean(state.queue[to]?.playNext);
+          state.queue.splice(to, 0, { ...moved, playNext });
+        }
         break;
       }
       case "skipto": {
@@ -2988,6 +2993,9 @@ export class HuddleHub extends DurableObject {
           state.updatedAt = now;
           state.paused = false;
           state.queue.push(...tracks.slice(1));
+        } else if (action.next) {
+          // Ahead of what is waiting, but still in the given order.
+          state.queue.unshift(...tracks.map((track) => ({ playNext: true, ...track })));
         } else {
           state.queue.push(...tracks);
         }

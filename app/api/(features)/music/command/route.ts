@@ -5,6 +5,7 @@ import {
   playerState as rawPlayerState,
   publishMessage,
 } from "@/lib/hub-client";
+import { isAlbumLink, queueAlbum } from "@/lib/albums";
 import { formatDuration, resolveTracks, trackLabel } from "@/lib/music";
 import { botFetch, botSession, djControl, fetchLyrics } from "@/lib/musicbot";
 import { heard, liveTrack, playbackPosition, type PlayerState } from "@/lib/protocol";
@@ -433,9 +434,30 @@ export async function POST(request: Request) {
         return Response.json({ text, state });
       }
 
+      case "album":
+      case "albumnext":
       case "play":
       case "playnext": {
-        if (!value) throw new Error(`Use \`/${name} song name or URL\`.`);
+        if (!value) throw new Error(`Use \`/${name} ${name.startsWith("album") ? "album name" : "song name or URL"}\`.`);
+        if (name.startsWith("album") || isAlbumLink(value)) {
+          // The whole album at once and in order; the bot finds each song's audio as it comes up.
+          const next = name === "albumnext" || name === "playnext";
+          const result = await queueAlbum(
+            voiceChannelId!,
+            value,
+            next ? "next" : "queue",
+            user.display_name,
+          );
+          const tr = pickLocale(request.headers.get("accept-language")) === "tr";
+          const label = result.album.artist ? `${result.album.name} — ${result.album.artist}` : result.album.name;
+          const text = result.started
+            ? (tr ? `Albüm çalıyor: ${label} (${result.added} şarkı).` : `Playing the album ${label} (${result.added} songs).`)
+            : next
+              ? (tr ? `Albüm sıradaki: ${label} (${result.added} şarkı).` : `Album plays next: ${label} (${result.added} songs).`)
+              : (tr ? `Albüm sıraya eklendi: ${label} (${result.added} şarkı).` : `Queued the album ${label} (${result.added} songs).`);
+          await say(db, textChannelId, text);
+          return Response.json({ text, state: result.state });
+        }
         const before = await playerState(voiceChannelId!);
         const tracks = await resolveTracks(value, user.display_name);
         const [track, ...rest] = tracks;

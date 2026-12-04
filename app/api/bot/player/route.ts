@@ -99,6 +99,8 @@ export async function POST(request: Request) {
       mix?: Record<string, unknown> | null;
     }>;
     startNow?: boolean;
+    /** Queue the tracks ahead of the rest, in the given order. */
+    next?: boolean;
     playlist?: { name?: string; cover?: string | null };
     /** Look up the audio for a queued placeholder. */
     resolveTrackId?: string;
@@ -158,6 +160,7 @@ export async function POST(request: Request) {
         name: "enqueueMany",
         tracks,
         startNow: Boolean(body.startNow),
+        ...(body.next ? { next: true } : {}),
       }),
     });
   }
