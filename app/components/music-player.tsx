@@ -42,11 +42,14 @@ import {
 import { apiFetch } from "@/app/lib/client";
 import { proxiedImage } from "@/app/lib/image-proxy";
 import { heard, isSongLink, playbackPosition, type PlayerState, type Track } from "@/lib/protocol";
+import { ReorderableQueue, type QueueCommand } from "./queue-reorder";
 import { openWebView } from "./widgets/web-view";
 import { lyricsSource } from "@/app/lib/lyrics-source";
 import { closeMusicPlayer, openMusicPlayer, useMusicPlayerView, type MusicPlayerSeed, type MusicPlayerTab, type MusicPlayerView } from "./music-player-store";
 import type { TimedWord, WordsDonor, WordsFrom } from "@/lib/musicbot";
 import { tNow } from "../lib/i18n-context";
+import { AlbumResults } from "./music-albums";
+import type { AlbumResult } from "@/lib/albums";
 
 /**
  * Hoffle's full-screen music player: the room's song with synced lyrics you
@@ -224,7 +227,7 @@ export function MusicPlayer({
         setNote(`Join ${roomName} to control its music.`);
         return null;
       }
-      if (/^\/(play|playnext|resume|skip|skipto|replay)\b/.test(text)) prime?.();
+      if (/^\/(play|playnext|album|albumnext|resume|skip|skipto|replay)\b/.test(text)) prime?.();
       if (!options.read) setBusy(true);
       try {
         const data = await apiFetch<Record<string, any>>("/api/music/command", {
@@ -516,7 +519,7 @@ export function MusicPlayer({
             />
           </div>
           <div role="tabpanel" id="mp-pane-queue" aria-labelledby="mp-tab-queue" hidden={tab !== "queue"} className="mp-pane-inner">
-            <QueuePane state={state} inRoom={inRoom} run={run} onSearch={() => setTab("search")} />
+            <QueuePane state={state} inRoom={inRoom} run={run} command={command} onSearch={() => setTab("search")} />
           </div>
           <div role="tabpanel" id="mp-pane-search" aria-labelledby="mp-tab-search" hidden={tab !== "search"} className="mp-pane-inner">
             <SearchPane
@@ -1323,11 +1326,13 @@ function QueuePane({
   state,
   inRoom,
   run,
+  command,
   onSearch,
 }: {
   state: PlayerState | null;
   inRoom: boolean;
   run: (command: string, announce?: boolean) => Promise<boolean>;
+  command: QueueCommand;
   onSearch: () => void;
 }) {
   const queue = state?.queue ?? [];
@@ -1350,38 +1355,23 @@ function QueuePane({
           {total ? ` · ${clock(total)}` : ""}
         </span>
       </header>
-      <ol className="mp-list">
-        {queue.map((item, index) => (
-          <li key={item.id} className="mp-row">
-            <button
-              type="button"
-              className="mp-row-main"
-              disabled={!inRoom}
-              onClick={() => void run(`/skipto ${index + 1}`)}
-              title={inRoom ? tNow("music.player.playThisNow") : undefined}
-            >
-              <span className="mp-row-index">{index + 1}</span>
-              <Thumb src={item.thumbnail} />
-              <span className="mp-row-text">
-                <strong>{item.title}</strong>
-                <small>{item.artist || tNow("music.player.addedBy", { name: item.requestedBy })}</small>
-              </span>
-              <span className="mp-row-time">{item.duration ? clock(item.duration) : ""}</span>
-            </button>
-            {inRoom && (
-              <button
-                type="button"
-                className="mp-icon-btn small"
-                onClick={() => void run(`/remove ${index + 1}`)}
-                aria-label={tNow("music.player.removeFromQueueAria", { title: item.title })}
-                title={tNow("music.player.removeFromQueueTitle")}
-              >
-                <X size={15} />
-              </button>
-            )}
-          </li>
-        ))}
-      </ol>
+      <ReorderableQueue
+        queue={queue}
+        inRoom={inRoom}
+        run={run}
+        command={command}
+        renderMain={(item, index) => (
+          <>
+            <span className="mp-row-index">{index + 1}</span>
+            <Thumb src={item.thumbnail} />
+            <span className="mp-row-text">
+              <strong>{item.title}</strong>
+              <small>{item.artist || tNow("music.player.addedBy", { name: item.requestedBy })}</small>
+            </span>
+            <span className="mp-row-time">{item.duration ? clock(item.duration) : ""}</span>
+          </>
+        )}
+      />
     </div>
   );
 }
@@ -1413,6 +1403,7 @@ function SearchPane({
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SongResult[] | null>(null);
+  const [albums, setAlbums] = useState<AlbumResult[]>([]);
   const [searched, setSearched] = useState("");
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1430,10 +1421,16 @@ function SearchPane({
     setSearching(true);
     setError(null);
     try {
-      const data = await apiFetch<{ results?: SongResult[] }>(
-        `/api/music/search?${new URLSearchParams({ q: text })}`,
-      );
-      setResults(data.results || []);
+      // Albums come alongside the songs; either may fail without hiding the other.
+      const params = new URLSearchParams({ q: text });
+      const [songs, found] = await Promise.allSettled([
+        apiFetch<{ results?: SongResult[] }>(`/api/music/search?${params}`),
+        apiFetch<{ results?: AlbumResult[] }>(`/api/music/albums?${params}`),
+      ]);
+      const albumList = found.status === "fulfilled" ? found.value?.results || [] : [];
+      if (songs.status === "rejected" && !albumList.length) throw songs.reason;
+      setResults(songs.status === "fulfilled" ? songs.value?.results || [] : []);
+      setAlbums(albumList);
       setSearched(text);
       setAdded({});
     } catch (problem) {
@@ -1468,8 +1465,11 @@ function SearchPane({
       </form>
       {!inRoom && <p className="mp-lyrics-note">{tNow("music.player.joinOrAddHint")}</p>}
       {error && <p className="mp-error">{error}</p>}
-      {results && !results.length && !error && (
+      {results && !results.length && !albums.length && !error && (
         <Empty icon={<Search size={28} />} title={tNow("music.player.nothingFoundFor", { query: searched })} text={tNow("music.player.tryOtherWords")} />
+      )}
+      {results && albums.length > 0 && (
+        <AlbumResults key={searched} albums={albums} inRoom={inRoom} playing={playing} run={run} />
       )}
       {results && results.length > 0 && (
         <ol className="mp-list">

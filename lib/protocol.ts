@@ -494,8 +494,8 @@ export type ClientEvent =
 export type PlayerAction =
   | { name: "play"; track: Track; startNow?: boolean }
   | { name: "enqueue"; track: Track }
-  /** A whole playlist at once; `startNow` replaces what is playing. */
-  | { name: "enqueueMany"; tracks: Track[]; startNow?: boolean }
+  /** A whole playlist at once; `startNow` replaces what is playing, `next` queues it ahead of the rest, in order. */
+  | { name: "enqueueMany"; tracks: Track[]; startNow?: boolean; next?: boolean }
   /** The bot's mixer played a transition: the next track is already running. */
   | { name: "mixAdvance"; fromTrackId: string; positionMs: number }
   /** Fills in a placeholder's audio once the bot has looked it up. */

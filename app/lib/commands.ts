@@ -32,6 +32,13 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     group: "Music",
     voice: true,
   },
+  {
+    name: "album",
+    args: "<album name>",
+    description: "Queue a whole album, in album order",
+    group: "Music",
+    voice: true,
+  },
   { name: "pause", description: "Pause playback", group: "Music", voice: true },
   { name: "resume", description: "Resume playback", group: "Music", voice: true },
   { name: "skip", description: "Skip to the next track", group: "Music", voice: true },

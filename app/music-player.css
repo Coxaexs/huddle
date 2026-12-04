@@ -669,6 +669,56 @@ button.mp-line:focus-visible {
   padding-right: 6px;
 }
 
+/* Reordering the queue: the handle takes the drag, the rest of the row still scrolls and plays. */
+.mp-grip {
+  margin-left: 4px;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.mp-grip:active {
+  cursor: grabbing;
+}
+
+.mp-list.dragging {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mp-list.dragging .mp-row {
+  transition: none;
+}
+
+.mp-row.mp-row-dragged,
+.mp-row.mp-row-dragged:hover {
+  position: relative;
+  z-index: 2;
+  background: var(--panel, var(--bg));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--ink) 22%, transparent), 0 0 0 1px color-mix(in srgb, var(--lavender) 60%, transparent);
+  pointer-events: none;
+}
+
+.mp-drop-before {
+  box-shadow: 0 -2px 0 0 var(--lavender);
+}
+
+.mp-drop-after {
+  box-shadow: 0 2px 0 0 var(--lavender);
+}
+
+.mp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 .mp-added {
   padding-right: 12px;
   color: var(--mint);
@@ -915,6 +965,15 @@ button.mp-line:focus-visible {
 @media (max-width: 520px) {
   .mp-row-main.static .mp-row-time {
     display: none;
+  }
+
+  /* The queue row also holds a handle and two buttons: spare the title the number. */
+  .mp-list .mp-row-index {
+    display: none;
+  }
+
+  .mp-grip {
+    margin-left: 0;
   }
 }
 

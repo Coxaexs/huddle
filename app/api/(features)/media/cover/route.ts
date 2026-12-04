@@ -19,6 +19,7 @@ const ALLOWED_HOSTS = [
   /^[a-z0-9-]+\.scdn\.co$/,
   /^lastfm\.freetls\.fastly\.net$/,
   /^[a-z0-9-]+\.mzstatic\.com$/,
+  /^[a-z0-9-]+\.dzcdn\.net$/,
   /^i\d?\.sndcdn\.com$/,
 ];
 const MAX_BYTES = 5 * 1024 * 1024;
