@@ -6,6 +6,11 @@
 # No configuration is needed for a first run. To change settings, copy
 # .env.example to .env, edit it, and run `docker compose up -d` again.
 #
+# Putting it online for friends (see docs/self-hosting.md#putting-hoffle-online):
+#   --profile quicktunnel  instant https://….trycloudflare.com address, no account
+#   --profile tunnel       Cloudflare Tunnel on your own domain (CLOUDFLARE_TUNNEL_TOKEN)
+#   --profile https        Caddy with automatic HTTPS for HOFFLE_DOMAIN (ports 80/443)
+#
 # Optional extras, enabled with profiles (see docs/self-hosting.md):
 #   --profile turn      coturn relay for friends behind strict NATs
 #   --profile musicbot  the full Music + Watch bot (dashboard, DJ booth,
@@ -32,6 +37,7 @@ services:
         required: false
     environment:
       HOFFLE_PORT: ${HOFFLE_PORT:-8730}
+      HOFFLE_DOMAIN: ${HOFFLE_DOMAIN:-}
       MUSIC_HELPER_BASE_URL: http://music-bot:8731
       DND_BASE_URL: http://dnd-bot:8732
       # The Music + Watch bot (--profile musicbot). Without the profile the
@@ -169,3 +175,57 @@ services:
     # Host networking publishes nothing itself: coturn opens 3478/udp+tcp,
     # 5349/tcp and the relay range on the machine's own interfaces, so those are
     # the ports to forward at the router.
+
+  # --- Putting Hoffle online ------------------------------------------------
+
+  # A free https://<random-words>.trycloudflare.com address, no account, no
+  # domain and no router changes. Good for trying Hoffle with friends tonight;
+  # the address changes every time this container restarts. Hoffle prints it
+  # in `docker compose logs hoffle`.
+  quick-tunnel:
+    profiles: [quicktunnel]
+    image: cloudflare/cloudflared:latest
+    container_name: hoffle-quick-tunnel
+    restart: unless-stopped
+    # --metrics: Hoffle reads the address from /quicktunnel on this port.
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://hoffle:8730
+    depends_on:
+      hoffle:
+        condition: service_healthy
+
+  # Cloudflare Tunnel on your own domain: a permanent https:// address, still
+  # with no open ports. Make the tunnel in the Cloudflare dashboard, point its
+  # public hostname at http://hoffle:8730 and put its token in .env as
+  # CLOUDFLARE_TUNNEL_TOKEN.
+  tunnel:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest
+    container_name: hoffle-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      hoffle:
+        condition: service_healthy
+
+  # Caddy: HTTPS for HOFFLE_DOMAIN with a free certificate it renews by itself.
+  # Needs the domain pointing at this machine and ports 80 and 443 forwarded.
+  caddy:
+    profiles: [https]
+    image: caddy:2
+    container_name: hoffle-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      HOFFLE_DOMAIN: ${HOFFLE_DOMAIN:-}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./state/caddy/data:/data
+      - ./state/caddy/config:/config
+    depends_on:
+      hoffle:
+        condition: service_healthy

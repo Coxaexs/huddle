@@ -59,7 +59,7 @@ That's it. No config files needed.
 
 | I want to…                                       | Read |
 | ------------------------------------------------ | ---- |
-| Let friends outside my home network join          | [Putting Hoffle on the internet](docs/self-hosting.md#putting-hoffle-on-the-internet-https) |
+| Let friends outside my home network join          | [Putting Hoffle online](docs/self-hosting.md#putting-hoffle-online) |
 | Change the port, add GIF search, push notifications | [Configuration reference](docs/configuration.md) |
 | Fix voice for friends who can't hear anyone       | [Voice troubleshooting](docs/self-hosting.md#voice-when-calls-do-not-connect) |
 | Back up or update my server                       | [Backups](docs/self-hosting.md#backups) · [Updating](docs/self-hosting.md#updating) |

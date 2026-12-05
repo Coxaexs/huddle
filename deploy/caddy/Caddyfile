@@ -1,0 +1,15 @@
+# Used by `docker compose --profile https up -d` (see docs/self-hosting.md).
+# Set HOFFLE_DOMAIN in .env, point that domain at this machine, forward ports
+# 80 and 443, and Caddy fetches and renews the certificate by itself.
+{$HOFFLE_DOMAIN} {
+	encode zstd gzip
+
+	# LiveKit's signalling, for LIVEKIT_URL=wss://<your domain>/livekit
+	# (media still needs ports 7881/tcp and 7882/udp forwarded).
+	handle_path /livekit/* {
+		reverse_proxy livekit:7880
+	}
+
+	# Everything else is Hoffle. WebSockets work with no extra settings.
+	reverse_proxy hoffle:8730
+}

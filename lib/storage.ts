@@ -32,6 +32,9 @@ export interface HuddleBindings {
   HUDDLE_ICE_SERVERS?: string;
   /** coturn's static-auth-secret: TURN entries listed without a login get one minted per person (lib/turn-login.ts). */
   HUDDLE_TURN_SECRET?: string;
+  /** Cloudflare TURN relay (lib/cloudflare-turn.ts): key id and API token from the dashboard. */
+  CLOUDFLARE_TURN_KEY_ID?: string;
+  CLOUDFLARE_TURN_API_TOKEN?: string;
   /** "1" lets users point phone notifications at LAN/compose-network ntfy servers. */
   HUDDLE_PUSH_ALLOW_PRIVATE?: string;
   /** Optional: enables GIF and sticker search (Klipy) in the composer. */

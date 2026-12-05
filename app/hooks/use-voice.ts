@@ -1314,7 +1314,7 @@ export function useVoice({
           const data = await apiFetch<IceList>("/api/voice/ice");
           if (cancelled) return;
           takeIce(data);
-          if (data.source !== "configured") {
+          if (data.source === "default" || data.note) {
             console.warn(
               `Huddle voice: ${data.note || "no TURN server is configured."}`,
             );

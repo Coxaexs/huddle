@@ -1,4 +1,5 @@
 import { currentUser, unauthorized } from "@/lib/auth";
+import { cloudflareIceServers } from "@/lib/cloudflare-turn";
 import { bindings } from "@/lib/storage";
 import { withTurnLogins } from "@/lib/turn-login";
 
@@ -6,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 const DEFAULT_ICE = [
   { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
 ];
 
 /**
@@ -17,6 +18,10 @@ const DEFAULT_ICE = [
  * the media. So this reports which configuration it actually used: a silent
  * fallback to plain STUN looks identical to a working setup until someone
  * cannot hear anyone.
+ *
+ * In order: HUDDLE_ICE_SERVERS (your own coturn, with logins minted from
+ * HUDDLE_TURN_SECRET), plus Cloudflare's relay when CLOUDFLARE_TURN_KEY_ID and
+ * CLOUDFLARE_TURN_API_TOKEN are set, else public STUN only.
  */
 export async function GET(request: Request) {
   const user = await currentUser(request);
@@ -27,36 +32,57 @@ export async function GET(request: Request) {
   );
   if (!user && !recorder) return unauthorized();
 
+  const notes: string[] = [];
+  let servers: RTCIceServer[] = [];
+  let expiresAt: number | undefined;
+
   const configured = bindings().HUDDLE_ICE_SERVERS?.trim();
-  if (!configured) {
-    return Response.json({
-      iceServers: DEFAULT_ICE,
-      source: "default",
-      note: "HUDDLE_ICE_SERVERS is not set: no TURN server, so anyone behind a strict NAT will connect but hear nothing.",
-    });
+  if (configured) {
+    try {
+      const parsed = JSON.parse(configured);
+      if (Array.isArray(parsed) && parsed.length) {
+        const minted = await withTurnLogins(parsed, bindings().HUDDLE_TURN_SECRET?.trim(), user ? user.id : "recorder");
+        servers = minted.iceServers;
+        expiresAt = minted.expiresAt;
+      } else {
+        notes.push("HUDDLE_ICE_SERVERS parsed but was not a non-empty array.");
+      }
+    } catch (error) {
+      console.error("HUDDLE_ICE_SERVERS is not valid JSON", error);
+      notes.push(
+        `HUDDLE_ICE_SERVERS is set but is not valid JSON (${configured.length} characters, starts with ${JSON.stringify(configured.slice(0, 12))}).`,
+      );
+    }
   }
 
-  try {
-    const parsed = JSON.parse(configured);
-    if (Array.isArray(parsed) && parsed.length) {
-      const { iceServers, expiresAt } = await withTurnLogins(
-        parsed,
-        bindings().HUDDLE_TURN_SECRET?.trim(),
-        user ? user.id : "recorder",
-      );
-      return Response.json({ iceServers, source: "configured", ...(expiresAt ? { expiresAt } : {}) });
+  const keyId = bindings().CLOUDFLARE_TURN_KEY_ID?.trim();
+  const apiToken = bindings().CLOUDFLARE_TURN_API_TOKEN?.trim();
+  let cloudflare = false;
+  if (keyId && apiToken) {
+    const relay = await cloudflareIceServers(keyId, apiToken);
+    if ("error" in relay) {
+      console.error(`Cloudflare TURN: ${relay.error}`);
+      notes.push(relay.error);
+    } else {
+      servers = [...servers, ...relay.iceServers];
+      expiresAt = expiresAt ? Math.min(expiresAt, relay.expiresAt) : relay.expiresAt;
+      cloudflare = true;
     }
+  }
+
+  if (!servers.length) {
     return Response.json({
       iceServers: DEFAULT_ICE,
       source: "default",
-      note: "HUDDLE_ICE_SERVERS parsed but was not a non-empty array.",
-    });
-  } catch (error) {
-    console.error("HUDDLE_ICE_SERVERS is not valid JSON", error);
-    return Response.json({
-      iceServers: DEFAULT_ICE,
-      source: "default",
-      note: `HUDDLE_ICE_SERVERS is set but is not valid JSON (${configured.length} characters, starts with ${JSON.stringify(configured.slice(0, 12))}).`,
+      note:
+        notes.join(" ") ||
+        "No TURN relay is set up, so anyone behind a strict network will connect but hear nothing. The easy fix is Cloudflare's free relay: docs/self-hosting.md#voice.",
     });
   }
+  return Response.json({
+    iceServers: servers,
+    source: cloudflare && !configured ? "cloudflare" : "configured",
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(notes.length ? { note: notes.join(" ") } : {}),
+  });
 }

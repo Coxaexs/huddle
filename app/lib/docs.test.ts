@@ -18,7 +18,7 @@ describe("published docs", () => {
 
   it("gives headings the same anchors GitHub does", () => {
     const selfHosting = rendered.get("/docs/self-hosting")!;
-    expect(ids(selfHosting)).toContain("putting-hoffle-on-the-internet-https");
+    expect(ids(selfHosting)).toContain("putting-hoffle-online");
     expect(ids(selfHosting)).toContain("single-container-install-unraid-truenas-synology");
     expect(ids(rendered.get("/docs/bots")!)).toContain("hoffles-own-bot-api");
   });
