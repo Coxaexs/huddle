@@ -1,6 +1,6 @@
 # Hoffle
 
-Hoffle is a free, open-source (AGPL-3.0) Discord alternative built for friend groups. It brings LiveKit voice chat, free 1080p60 screen sharing with sound, six shared 3D hangout spaces (Living Room, Club, Tabletop, Cinema, Board Hall, Meadow), built-in D&D battlemaps and 3D physics dice, a synced music bot & Watch Together, a full Y2K / Windows Live Messenger mode, unmodified `discord.js` / `discord.py` bot compatibility, and zero-config Docker self-hosting.
+Hoffle is a free, open-source (AGPL-3.0) Discord alternative built for friend groups. It brings LiveKit voice chat, free 1080p60 screen sharing with sound, end-to-end encrypted DMs, six shared 3D hangout spaces (Living Room, Club, Tabletop, Cinema, Board Hall, Meadow), built-in D&D battlemaps and 3D physics dice, a synced music bot & Watch Together, a full Y2K / Windows Live Messenger mode, unmodified `discord.js` / `discord.py` bot compatibility, and zero-config Docker self-hosting.
 
 Try it live at **[chat.hoffle.online](https://chat.hoffle.online)** (free, nothing to install) · [Website](https://hoffle.online) ([Türkçe](https://hoffle.online/tr)) · [Docs](https://hoffle.online/docs) · [Download apps](https://hoffle.online/download).
 
@@ -30,7 +30,8 @@ Try it live at **[chat.hoffle.online](https://chat.hoffle.online)** (free, nothi
 - **Easy Discord migration & bot compatibility**: import channels, roles & permissions from a **Discord Server Template link**, run unmodified **`discord.js` and `discord.py` bots** (Discord v10 Gateway + REST), and optionally mirror channels with the **Discord bridge**
 - **17+ themes & custom CSS**, including the full **Y2K / Windows Live Messenger** alternate UI and Winamp skin
 - **Every client, tiny footprint**: browser/PWA with zero install, full Electron desktop app, Rust/Tauri **Hoffle Lite**, **sub-1 MB native desktop apps** (WebKit / WebView2), and Capacitor mobile
-- **Full chat suite**: text, announcement, forum & stage channels, DMs, threads, replies, reactions, polls, custom emoji/stickers, automod, and filtered search
+- **End-to-end encrypted DMs**: 1-on-1, self, and group direct messages encrypted on-device with WebCrypto (`ECDH P-256` + `HKDF-SHA256` + `AES-256-GCM`), per-device keys, and verifiable 30-digit safety numbers
+- **Full chat suite**: text, announcement, forum & stage channels, encrypted DMs, threads, replies, reactions, polls, custom emoji/stickers, automod, and filtered search
 
 ## Quick start
 

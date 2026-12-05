@@ -1,6 +1,6 @@
 # Privacy Policy
 
-_Last updated: 21 November 2026_
+_Last updated: 5 December 2026_
 
 This policy explains what Hoffle at **chat.hoffle.online** and the Hoffle apps collect, why, and what you can do about it. Hoffle is run by Abdullah Türk, who is responsible for your data (the "controller"). Contact: [info@hoffle.online](mailto:info@hoffle.online).
 
@@ -29,7 +29,9 @@ We don't collect your contacts, location, or advertising identifiers, and we don
 
 ## Who can read your messages
 
-Messages are not end-to-end encrypted. The people in a conversation can read it, and server owners and moderators can read and remove messages in their servers. The person who runs Hoffle can search and read messages, including direct messages. We do this only to deal with reports, abuse, security problems or legal orders. When you report a direct message, we read that message.
+**Direct messages (1-on-1 and group DMs)** are end-to-end encrypted on your device using WebCrypto (`ECDH P-256` + `AES-256-GCM`) once everyone in the conversation has signed in on a supported device. Private keys never leave your device, and the Hoffle server only stores opaque ciphertext — we cannot read your encrypted direct messages. (Older DMs sent before end-to-end encryption was enabled, or messages sent before a recipient's device key was registered, remain unencrypted.)
+
+**Server channels** are not end-to-end encrypted. The people in a server can read channels they have access to, and server owners and moderators can read and remove messages in their servers. The person who runs Hoffle can search and read server channel messages only to deal with reports, abuse, security problems or legal orders.
 
 ## Microphone, camera and photos
 

@@ -10,6 +10,8 @@ import { formatDuration, type VoiceClip } from "../../components/voice-message";
 import { type Theme, findThemeById, applyThemeToDocument, exportThemeCode } from "@/lib/themes";
 import type { useShellHistory } from "./use-shell-history";
 import { initialOf } from "@/lib/avatar-initial";
+import { takeSilent } from "@/lib/silent-messages";
+import { encryptForDm, invalidateDmKeyBundle } from "../../lib/dm-e2ee-store";
 
 /** ChatShell, part 6 of 9. Actions: theme, games, winks and nudges, DMs and group DMs, pins, moderation, bot buttons, sending text and voice messages. */
 export function useShellActions(s: ReturnType<typeof useShellHistory>) {
@@ -286,6 +288,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
   }
 
   async function addToGroupDm(channelId: string, userIds: string[]) {
+    invalidateDmKeyBundle(channelId);
     const data = await apiFetch<{ conversations: DmSummary[] }>("/api/dms/groups", {
       method: "PATCH",
       body: JSON.stringify({ channelId, addUserIds: userIds }),
@@ -315,6 +318,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
   }
 
   function removeFromGroupDm(dm: DmSummary, member: { id: string; displayName: string }) {
+    invalidateDmKeyBundle(dm.channelId);
     showCustomConfirm({
       title: `Remove ${member.displayName}`,
       message: `Remove ${member.displayName} from ${dm.user.displayName}? They will lose access to its messages.`,
@@ -766,22 +770,43 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
         return current.map((message) => (message.id === pendingId ? real : message));
       });
     try {
+      let wireContent = text;
+      let encrypted = false;
+      let effectivePayload: Record<string, unknown> | undefined = forumTags.length
+        ? { ...(payload || {}), forumTags }
+        : payload
+          ? { ...payload }
+          : undefined;
+      let displayAfterSend = text;
+      if (isDm && text) {
+        const { content: stripped, silent } = takeSilent(text);
+        if (silent) {
+          effectivePayload = { ...(effectivePayload || {}), silent: true };
+          displayAfterSend = stripped;
+        }
+        const enc = await encryptForDm(user?.id, activeChannelId, displayAfterSend);
+        wireContent = enc.content;
+        encrypted = enc.encrypted;
+      }
       const res = await apiFetch<{ message: Message; newAchievements: string[] }>("/api/messages", {
         method: "POST",
         body: JSON.stringify({
           channelId: activeChannelId,
-          content: text,
+          content: wireContent,
           attachmentKey: keys[0],
           attachmentKeys: keys.slice(1),
           replyTo,
           replyMention: shouldMentionReply,
-          payload: forumTags.length ? { ...(payload || {}), forumTags } : payload,
+          payload: effectivePayload,
           ...(icChar ? { asCharacter: icChar } : {}),
         }),
       });
       if (forumTags.length) setForumDraftTags(null);
-      if (pendingId) dropPending(res.message);
-      return res;
+      const resolvedMessage: Message = encrypted
+        ? { ...res.message, text: displayAfterSend, e2ee: "decrypted" }
+        : res.message;
+      if (pendingId) dropPending(resolvedMessage);
+      return { ...res, message: resolvedMessage };
     } catch (error) {
       if (pendingId) dropPending();
       throw error;

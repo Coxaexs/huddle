@@ -4,6 +4,7 @@ import { DM_HOME } from "../../lib/chat/constants";
 import { apiFetch, apiUrl } from "../../lib/client";
 import { getActiveThemeId, findThemeById, applyThemeToDocument, applyClientUiCss } from "@/lib/themes";
 import { mergeMessages } from "../../lib/chat/shell-helpers";
+import { decryptMessagesForUser } from "../../lib/dm-e2ee-store";
 import type { useShellVoice } from "./use-shell-voice";
 
 /**
@@ -67,11 +68,13 @@ export function useShellHistory(s: ReturnType<typeof useShellVoice>) {
       const query = around
         ? `&around=${encodeURIComponent(around)}`
         : "";
-      return apiFetch<{ messages: Message[]; hasMore?: boolean; hasNewer?: boolean }>(
+      const data = await apiFetch<{ messages: Message[]; hasMore?: boolean; hasNewer?: boolean }>(
         `/api/messages?channelId=${encodeURIComponent(channelId)}${query}`,
       );
+      const messages = await decryptMessagesForUser(user?.id, channelId, data.messages);
+      return { ...data, messages };
     },
-    [],
+    [user?.id],
   );
 
   useEffect(() => {
@@ -150,8 +153,10 @@ export function useShellHistory(s: ReturnType<typeof useShellVoice>) {
         `/api/messages?channelId=${encodeURIComponent(channelId)}&before=${encodeURIComponent(String(oldest.id))}`,
       );
       if (activeChannelRef.current !== channelId) return;
+      const decryptedOlder = await decryptMessagesForUser(user?.id, channelId, data.messages);
+      if (activeChannelRef.current !== channelId) return;
       prependAnchorRef.current = { height: el.scrollHeight, top: el.scrollTop };
-      setMessages((current) => mergeMessages(data.messages, current));
+      setMessages((current) => mergeMessages(decryptedOlder, current));
       setHasOlder(Boolean(data.hasMore));
     } catch {
       // Try again on the next scroll.

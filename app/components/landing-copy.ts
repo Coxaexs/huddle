@@ -189,6 +189,7 @@ const en: LandingCopy = {
       {
         title: "Chat",
         items: [
+          "End-to-end encrypted direct messages (1-on-1 and group DMs) with verifiable safety numbers — the server can't read them.",
           "Threads, replies, reactions, custom emoji and stickers, GIFs and voice messages.",
           "Link previews, events with RSVPs, and search with filters.",
         ],
@@ -302,6 +303,7 @@ const en: LandingCopy = {
       { label: "Mic quality", discord: "64 kbps default, up to 96 kbps", hoffle: "64 kbps Opus with packet redundancy" },
       { label: "Custom emoji in other servers", discord: "Nitro only", hoffle: "Free" },
       { label: "People in one voice room", discord: "Up to 99 (25 with video)", hoffle: "No set limit; the server's upload is the limit, about 4 Mbps per 1080p viewer" },
+      { label: "Direct messages", discord: "Not end-to-end encrypted", hoffle: "End-to-end encrypted (ECDH P-256 + AES-256-GCM) with safety numbers" },
       { label: "Source code", discord: "Closed", hoffle: "Open source, AGPL-3.0" },
       { label: "Host it yourself", discord: "No", hoffle: "Yes, with Docker" },
       { label: "Bots", discord: "Yes", hoffle: "discord.js and discord.py bots connect unchanged" },
@@ -584,6 +586,7 @@ const tr: LandingCopy = {
       {
         title: "Sohbet",
         items: [
+          "Doğrulanabilir güvenlik numaralı, uçtan uca şifreli direkt mesajlar (birebir ve grup DM'ler) — sunucu okuyamaz.",
           "Konular, yanıtlar, tepkiler, özel emoji ve çıkartmalar, GIF'ler ve sesli mesajlar.",
           "Bağlantı önizlemeleri, katılım bildirimli etkinlikler ve filtreli arama.",
         ],
@@ -697,6 +700,7 @@ const tr: LandingCopy = {
       { label: "Mikrofon kalitesi", discord: "Varsayılan 64 kbps, en fazla 96 kbps", hoffle: "Yedek paketli 64 kbps Opus" },
       { label: "Başka sunucularda özel emoji", discord: "Yalnızca Nitro ile", hoffle: "Ücretsiz" },
       { label: "Bir sesli odada kaç kişi", discord: "En fazla 99 (görüntülü 25)", hoffle: "Sabit sınır yok; sınırı sunucunun yükleme hızı belirler, 1080p izleyen kişi başına yaklaşık 4 Mbps" },
+      { label: "Direkt mesajlar", discord: "Uçtan uca şifreli değil", hoffle: "Güvenlik numaralı uçtan uca şifreleme (ECDH P-256 + AES-256-GCM)" },
       { label: "Kaynak kodu", discord: "Kapalı", hoffle: "Açık kaynak, AGPL-3.0" },
       { label: "Kendin barındır", discord: "Hayır", hoffle: "Evet, Docker ile" },
       { label: "Botlar", discord: "Var", hoffle: "discord.js ve discord.py botları olduğu gibi bağlanır" },

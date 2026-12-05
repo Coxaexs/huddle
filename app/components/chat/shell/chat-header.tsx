@@ -7,6 +7,7 @@ import type { PublicChannel } from "@/lib/servers";
 import { ArrowUpToLine, Search, Pin, Bookmark, Settings, Users, Menu, MoreHorizontal, Pencil, StickyNote, Volume1, Volume2, VolumeX, PhoneCall, Video, UserPlus, AtSign, Monitor, Maximize2, ExternalLink, LogOut, MessageCircle, Award, Megaphone, X, CircleHelp } from "lucide-react";
 import { requestHelp } from "@/app/lib/help-request";
 import { Avatar } from "../../avatar";
+import { DmE2eeBadge } from "../dm-e2ee-badge";
 import { FollowChannelDialog } from "../../follow-channel-dialog";
 import { type DmSummary } from "../../../lib/chat/types";
 import { channelKindIcon } from "../channel-kind";
@@ -221,6 +222,9 @@ export function ChatHeader({
                   </span>
                 ) : null;
               })()}
+              {!stageChannel && inDmHome && activeDm && (
+                <DmE2eeBadge channelId={activeDm.channelId} />
+              )}
             </div>
             <div className="header-actions items-center" {...tb.bar()}>
               <WidgetArea area="header" />

@@ -29,6 +29,7 @@ import { slowmodeResponse, slowmodeWait } from "@/lib/slowmode";
 import { stripTextStyle } from "@/lib/text-style";
 import { afterResponse } from "@/lib/after-response";
 import { redactSecrets } from "@/lib/redact-secrets";
+import { ENCRYPTED_FALLBACK_TEXT, isEncryptedContent } from "@/lib/e2ee";
 
 export const dynamic = "force-dynamic";
 
@@ -494,7 +495,12 @@ async function decorateMessages(
       // would show words the reader may not be allowed to see.
       const sameChannel = parent && (parent.channel_id ?? null) === (message.channelId ?? null);
       message.replyPreview = parent && sameChannel
-        ? { author: parent.author, text: stripTextStyle(parent.content).slice(0, 120) }
+        ? {
+            author: parent.author,
+            text: isEncryptedContent(parent.content)
+              ? ENCRYPTED_FALLBACK_TEXT
+              : stripTextStyle(parent.content).slice(0, 120),
+          }
         : null;
     }
   }
@@ -868,7 +874,7 @@ export async function postMessageAs(
   // Resolve @mentions before writing anything: automod needs the count, and a
   // refused message must leave no row behind. A handle can be a username or a
   // role name; a role expands to its members.
-  const handles = content ? parseMentionHandles(content) : [];
+  const handles = content && !isEncryptedContent(content) ? parseMentionHandles(content) : [];
   let mentionedIds: string[] = [];
   if (handles.length && channelId) {
     const placeholders = handles.map(() => "?").join(",");
@@ -1049,7 +1055,9 @@ export async function postMessageAs(
     if (parent) {
       message.replyPreview = {
         author: parent.author,
-        text: stripTextStyle(parent.content).slice(0, 120),
+        text: isEncryptedContent(parent.content)
+          ? ENCRYPTED_FALLBACK_TEXT
+          : stripTextStyle(parent.content).slice(0, 120),
       };
     }
   }
@@ -1161,7 +1169,11 @@ export async function postMessageAs(
       // which silently lost these notifications. sendPushNotifications never throws.
       await sendPushNotifications(db, Array.from(pushTargets), {
         title: stripTextStyle(stored.author),
-        body: stored.content ? stripTextStyle(stored.content).slice(0, 120) : "Shared an attachment",
+        body: isEncryptedContent(stored.content)
+          ? "New encrypted message"
+          : stored.content
+            ? stripTextStyle(stored.content).slice(0, 120)
+            : "Shared an attachment",
         url: `/hangout`,
         tag: `msg-${stored.channel_id || stored.channel}`,
       });
@@ -1320,7 +1332,7 @@ async function forwardedCard(
     avatar: original.avatar,
     avatarUrl: original.avatar_url || null,
     color: original.color,
-    text: original.content,
+    text: isEncryptedContent(original.content) ? ENCRYPTED_FALLBACK_TEXT : original.content,
     image: shown.image,
     images: shown.images,
     file: shown.file,

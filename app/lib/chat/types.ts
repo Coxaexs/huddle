@@ -30,6 +30,8 @@ export interface Message {
   time: string;
   /** Your own message, shown before the server has it; its id starts with "pending-". */
   pending?: boolean;
+  /** End-to-end encryption status for DM messages decrypted on this device. */
+  e2ee?: "decrypted" | "undecryptable";
   /** Image descriptions by image URL. */
   imageAlts?: Record<string, string>;
   /** ISO timestamp, used to group bursts of messages from the same author. */

@@ -18,6 +18,7 @@ We aim to acknowledge reports within **48 hours** and ship a fix as quickly as p
 
 ## Security Architecture Highlights
 
+- **End-to-End Encrypted DMs**: Direct messages (1-on-1, self, and group DMs) are encrypted client-side using WebCrypto (`ECDH P-256` ephemeral key agreement + `HKDF-SHA256` + `AES-256-GCM` with channel-bound AAD) before leaving the browser (`lib/e2ee.ts`, `app/lib/dm-e2ee-store.ts`). Private device keys stay in local IndexedDB; only public P-256 JWKs are stored on the server (`app/api/e2ee/keys/route.ts`).
 - **Password Hashing**: Passwords are hashed using WebCrypto `PBKDF2-SHA256` (150,000 iterations) with per-user random salts (`lib/auth.ts`).
 - **Session Tokens**: Session cookies (`hoffle_session`) are `HttpOnly`, `SameSite=Lax`, and `Secure` over HTTPS. Only the `SHA-256` hash of a session token is stored in the `sessions` database table (`lib/auth.ts`).
 - **Passkeys / WebAuthn**: Hardware and platform passkeys are supported via `@simplewebauthn/server` (`lib/passkey-auth.ts`, `lib/account-security.ts`).

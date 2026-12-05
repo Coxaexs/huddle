@@ -12,7 +12,7 @@ import { type GameKind } from "@/lib/games";
 import { stripTextStyle } from "@/lib/text-style";
 import type { PublicChannel, PublicServer } from "@/lib/servers";
 import { type Member, type PublicUser } from "@/lib/users";
-import { Crown, Pin, Bookmark, BookmarkCheck, Pencil, Trash2, Volume2, Reply, MessageSquare, SmilePlus, Vote, UserPlus, MoreHorizontal, ShieldAlert, Forward, LogOut, Clapperboard, Smartphone, BellOff } from "lucide-react";
+import { Crown, Pin, Bookmark, BookmarkCheck, Pencil, Trash2, Volume2, Reply, MessageSquare, SmilePlus, Vote, UserPlus, MoreHorizontal, ShieldAlert, Forward, LogOut, Clapperboard, Smartphone, BellOff, Lock } from "lucide-react";
 import { Avatar } from "../../avatar";
 import { AvatarDecoration } from "../../cosmetics-lite";
 import { StyledName } from "../../profile-style-parts";
@@ -812,6 +812,11 @@ function MessageRowImpl({
                             onPdf={setPdfViewer}
                             formatTime={(d) => formatClientTime(d, "")}
                           />
+                        ) : message.e2ee === "undecryptable" ? (
+                          <div className="inline-flex items-center gap-1.5 text-xs italic text-[var(--muted)] py-0.5">
+                            <Lock size={12} className="flex-shrink-0 opacity-75" />
+                            <span>{t("message.e2eeUndecryptable")}</span>
+                          </div>
                         ) : (
                           <MessageBody
                             text={message.text}
