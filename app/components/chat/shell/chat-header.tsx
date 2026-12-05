@@ -212,7 +212,7 @@ export function ChatHeader({
                         ? t("header.dmNotes")
                         : activeDm.group
                           ? t("header.dmGroupMembers", { count: activeDm.group.members.length })
-                          : t("header.dmJustYouAnd", { name: activeDm.user.displayName })
+                          : ""
                       : t("header.pickConversation")
                     : activeChannel?.topic?.trim() ||
                       (!activeChannel ? t("header.createChannelHint") : "");

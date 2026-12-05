@@ -14756,6 +14756,7 @@ button.forum-tag:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 .dm-call-btn {
@@ -14770,7 +14771,13 @@ button.forum-tag:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dm-call-btn svg {
+  flex-shrink: 0;
 }
 
 .dm-call-btn:hover {

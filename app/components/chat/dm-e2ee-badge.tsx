@@ -51,7 +51,7 @@ export function DmE2eeBadge({ channelId }: DmE2eeBadgeProps) {
   if (!bundle.ready) {
     return (
       <span
-        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--line)]/60 text-[var(--muted)] flex-shrink-0 select-none"
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--line)]/60 text-[var(--muted)] flex-shrink-0 whitespace-nowrap select-none"
         title={t("header.e2eePendingTitle")}
       >
         <LockOpen size={11} className="flex-shrink-0" />
@@ -68,7 +68,7 @@ export function DmE2eeBadge({ channelId }: DmE2eeBadgeProps) {
           setCopied(false);
           setOpen(true);
         }}
-        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/25 transition-colors flex-shrink-0 cursor-pointer"
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/25 transition-colors flex-shrink-0 whitespace-nowrap cursor-pointer"
         title={t("header.e2eeActiveTitle")}
       >
         <Lock size={11} className="flex-shrink-0" />
