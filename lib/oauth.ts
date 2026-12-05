@@ -10,6 +10,7 @@ import {
   USERNAME_PATTERN,
   type User,
 } from "./auth";
+import { publicOrigin } from "./public-origin";
 import { ensureSchema } from "./schema";
 import { markServerRead } from "./servers";
 import { adoptStarterServer, getSignupSettings, signupAddressHash } from "./signup";
@@ -111,7 +112,9 @@ export function appBaseUrl(
   env: Partial<HuddleBindings> = bindings(),
 ): string {
   const reqUrl = new URL(request.url);
-  const base = (env.PUBLIC_URL?.trim() || reqUrl.origin).replace(/\/+$/, "");
+  // publicOrigin: behind a tunnel or proxy the request arrives as plain http,
+  // but links we hand out (sign-in redirects, federation) must say https.
+  const base = (env.PUBLIC_URL?.trim() || publicOrigin(request)).replace(/\/+$/, "");
   const hasHangoutPrefix = reqUrl.pathname.startsWith("/hangout") && !base.endsWith("/hangout");
   return `${base}${hasHangoutPrefix ? "/hangout" : ""}`;
 }

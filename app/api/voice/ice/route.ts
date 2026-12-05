@@ -76,7 +76,7 @@ export async function GET(request: Request) {
       source: "default",
       note:
         notes.join(" ") ||
-        "No TURN relay is set up, so anyone behind a strict network will connect but hear nothing. The easy fix is Cloudflare's free relay: docs/self-hosting.md#voice.",
+        "No TURN relay is set up, so anyone behind a strict network will connect but hear nothing. The easy fix is Cloudflare's free relay: docs/self-hosting.md#voice-for-everyone-free-relay.",
     });
   }
   return Response.json({
