@@ -12,6 +12,7 @@ import {
 } from "react";
 import { Hoffy } from "./hoffy";
 import type { FunCopy } from "./landing-copy";
+import type { HoffyCostume, HoffyFace, HoffyPose } from "@/lib/hoffy-svg";
 
 /**
  * The toys on hoffle.online's landing page: the hero's sticker playground and
@@ -163,6 +164,8 @@ function Sticker({
   setOffset,
   children,
   label,
+  onDragAt,
+  onDropAt,
 }: {
   id: string;
   className: string;
@@ -171,6 +174,10 @@ function Sticker({
   setOffset: (id: string, offset: Offset) => void;
   children: ReactNode;
   label?: string;
+  /** Where the pointer is while this sticker is being dragged. */
+  onDragAt?: (id: string, x: number, y: number) => void;
+  /** Let go at x, y (page pixels). */
+  onDropAt?: (id: string, x: number, y: number) => void;
 }) {
   const drag = useRef<{ startX: number; startY: number; from: Offset; moved: boolean; pointer: number } | null>(null);
   const [lifted, setLifted] = useState(false);
@@ -192,8 +199,10 @@ function Sticker({
       event.currentTarget.setPointerCapture(event.pointerId);
     }
     setOffset(id, { x: d.from.x + dx, y: d.from.y + dy });
+    onDragAt?.(id, event.clientX, event.clientY);
   };
-  const end = () => {
+  const end = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (drag.current?.moved) onDropAt?.(id, event.clientX, event.clientY);
     setLifted(false);
     // Keep `moved` until the click that follows a drag has been swallowed.
     window.setTimeout(() => (drag.current = null), 0);
@@ -232,6 +241,17 @@ function Bars({ count = 5 }: { count?: number }) {
   );
 }
 
+/** The stickers Hoffy can be fed, and how Hoffy looks after each. */
+type FeedId = "voice" | "music" | "die" | "price" | "hd" | "e2ee";
+const REACTIONS: Record<FeedId, { face: HoffyFace; pose: HoffyPose; costume?: HoffyCostume; dance?: boolean }> = {
+  voice: { face: "talk", pose: "wave", costume: "headset" },
+  music: { face: "laugh", pose: "cheer", costume: "party", dance: true },
+  die: { face: "excited", pose: "cheer" },
+  price: { face: "love", pose: "cheer" },
+  hd: { face: "surprised", pose: "shrug" },
+  e2ee: { face: "wink", pose: "point" },
+};
+
 export function HeroPlayground({ copy }: { copy: FunCopy }) {
   const [offsets, setOffsets] = useState<Record<string, Offset>>({});
   const setOffset = (id: string, offset: Offset) => setOffsets((all) => ({ ...all, [id]: offset }));
@@ -243,16 +263,47 @@ export function HeroPlayground({ copy }: { copy: FunCopy }) {
 
   const [line, setLine] = useState(-1);
   const [hop, setHop] = useState(0);
+  // What Hoffy is doing because a sticker landed on them, if anything.
+  const [reaction, setReaction] = useState<{ id: FeedId; text: string; n: number } | null>(null);
+  const [hungry, setHungry] = useState(false);
+  const hoffyRef = useRef<HTMLButtonElement>(null);
   const pokeHoffy = () => {
+    setReaction(null);
     setLine((l) => (l + 1) % copy.hoffyLines.length);
     setHop((h) => h + 1);
   };
+
+  const overHoffy = (x: number, y: number) => {
+    const box = hoffyRef.current?.getBoundingClientRect();
+    if (!box) return false;
+    const pad = box.width * 0.12;
+    return x > box.left + pad && x < box.right - pad && y > box.top + pad && y < box.bottom - pad;
+  };
+  const onDragAt = (id: string, x: number, y: number) => setHungry(id !== "hoffy" && overHoffy(x, y));
+  const onDropAt = (id: string, x: number, y: number) => {
+    setHungry(false);
+    if (id === "hoffy" || !overHoffy(x, y)) return;
+    const feed = id as FeedId;
+    let text = copy.reactions[feed];
+    if (feed === "die") {
+      const n = 1 + Math.floor(Math.random() * 20);
+      text = n === 20 ? copy.reactions.nat20 : n === 1 ? copy.reactions.nat1 : text.replace("{n}", String(n));
+      if (n === 20) setBurst((b) => b + 1);
+    }
+    setReaction((r) => ({ id: feed, text, n: (r?.n ?? 0) + 1 }));
+    setLine(-1);
+    setHop((h) => h + 1);
+    // The sticker springs back home (CSS animates the translate).
+    setOffset(id, { x: 0, y: 0 });
+  };
+  const look = reaction ? REACTIONS[reaction.id] : null;
+  const dragProps = { offsets, setOffset, onDragAt, onDropAt };
 
   return (
     <div ref={ref} className="fx-playground">
       <div className="fx-playground-glow" aria-hidden />
 
-      <Sticker id="voice" className="fx-st-voice" offsets={offsets} setOffset={setOffset}>
+      <Sticker id="voice" className="fx-st-voice" {...dragProps}>
         <div className="fx-card fx-mini">
           <p className="fx-mini-head">
             <span className="fx-live-dot" aria-hidden /> 🔊 {copy.stickers.lounge}
@@ -266,7 +317,7 @@ export function HeroPlayground({ copy }: { copy: FunCopy }) {
         </div>
       </Sticker>
 
-      <Sticker id="music" className="fx-st-music" offsets={offsets} setOffset={setOffset}>
+      <Sticker id="music" className="fx-st-music" {...dragProps}>
         <div className="fx-card fx-mini fx-mini-dark">
           <p className="fx-mini-kicker">♪ {copy.stickers.nowPlaying}</p>
           <div className="mt-1.5 flex items-center gap-3">
@@ -280,20 +331,33 @@ export function HeroPlayground({ copy }: { copy: FunCopy }) {
         </div>
       </Sticker>
 
-      <Sticker id="hoffy" className="fx-st-hoffy" offsets={offsets} setOffset={setOffset}>
-        <button type="button" className="fx-hoffy-button" onClick={pokeHoffy} aria-label={copy.hoffyLabel}>
-          <span key={hop} className={hop ? "fx-hop" : undefined}>
-            <Hoffy size="100%" motion="boot" id="hoffy-hero" face={line === -1 ? "happy" : line % 2 ? "laugh" : "excited"} pose={line === -1 ? "wave" : "cheer"} />
+      <Sticker id="hoffy" className={`fx-st-hoffy${hungry ? " is-hungry" : ""}`} {...dragProps}>
+        <button ref={hoffyRef} type="button" className="fx-hoffy-button" onClick={pokeHoffy} aria-label={copy.hoffyLabel}>
+          <span key={hop} className={hop ? (look?.dance ? "fx-dance" : "fx-hop") : undefined}>
+            <Hoffy
+              size="100%"
+              motion="boot"
+              id="hoffy-hero"
+              face={hungry ? "surprised" : look ? look.face : line === -1 ? "happy" : line % 2 ? "laugh" : "excited"}
+              pose={look ? look.pose : line === -1 ? "wave" : "cheer"}
+              costume={look?.costume}
+            />
           </span>
         </button>
-        {line >= 0 && (
-          <p key={line} className="fx-speech" role="status">
-            {copy.hoffyLines[line]}
-          </p>
+        {hungry ? (
+          <p className="fx-speech" role="status">{copy.reactions.hover}</p>
+        ) : reaction ? (
+          <p key={`r${reaction.n}`} className="fx-speech" role="status">{reaction.text}</p>
+        ) : (
+          line >= 0 && (
+            <p key={line} className="fx-speech" role="status">
+              {copy.hoffyLines[line]}
+            </p>
+          )
         )}
       </Sticker>
 
-      <Sticker id="die" className="fx-st-die" offsets={offsets} setOffset={setOffset}>
+      <Sticker id="die" className="fx-st-die" {...dragProps}>
         <button type="button" className="fx-d20-button" onClick={die.go} aria-label={`d20: ${die.value}. ${copy.stickers.roll}`}>
           <span className={`fx-d20${die.rolling ? " is-rolling" : ""}${!die.rolling && die.value === 20 ? " is-crit" : ""}`}>
             <span>{die.value}</span>
@@ -305,7 +369,7 @@ export function HeroPlayground({ copy }: { copy: FunCopy }) {
         </button>
       </Sticker>
 
-      <Sticker id="price" className="fx-st-price" offsets={offsets} setOffset={setOffset}>
+      <Sticker id="price" className="fx-st-price" {...dragProps}>
         <div className="fx-price">
           <span className="fx-price-hole" aria-hidden />
           <b>{copy.stickers.price}</b>
@@ -313,11 +377,11 @@ export function HeroPlayground({ copy }: { copy: FunCopy }) {
         </div>
       </Sticker>
 
-      <Sticker id="hd" className="fx-st-hd" offsets={offsets} setOffset={setOffset}>
+      <Sticker id="hd" className="fx-st-hd" {...dragProps}>
         <span className="fx-stamp fx-stamp-mint">📺 {copy.stickers.hd}</span>
       </Sticker>
 
-      <Sticker id="e2ee" className="fx-st-e2ee" offsets={offsets} setOffset={setOffset}>
+      <Sticker id="e2ee" className="fx-st-e2ee" {...dragProps}>
         <span className="fx-stamp fx-stamp-berry">🔒 {copy.stickers.e2ee}</span>
       </Sticker>
 

@@ -87,6 +87,8 @@ export interface FunCopy {
   /** What Hoffy says when poked, in turn. */
   hoffyLines: string[];
   hoffyLabel: string;
+  /** What Hoffy says when a sticker is dropped on them. die's {n} is the roll. */
+  reactions: { hover: string; voice: string; music: string; die: string; nat20: string; nat1: string; price: string; hd: string; e2ee: string };
   stickers: {
     lounge: string;
     inCall: string;
@@ -521,7 +523,7 @@ const en: LandingCopy = {
     title: ["A cozy place for your ", "friend group", " to hang out."],
     sub:
       "I made Hoffle for my own friends, who basically lived in a Discord call. Voice that sounds good, 1080p screen sharing with sound, a music bot everyone hears in sync, and D&D night, all built in. Free, open source, and it runs right in your browser.",
-    hint: "psst: everything over there moves. Drag it, poke Hoffy, roll the die.",
+    hint: "psst: drop any sticker on Hoffy and see what happens. Or just poke Hoffy.",
     hoffyLines: [
       "Hi! I'm Hoffy. Yes, I'm a waffle.",
       "The syrup is my hair. Don't ask.",
@@ -531,6 +533,17 @@ const en: LandingCopy = {
       "OK that one tickled.",
     ],
     hoffyLabel: "Hoffy, the Hoffle mascot. Give it a poke.",
+    reactions: {
+      hover: "Ooh, is that for me?",
+      voice: "Mic check, one two. Is this thing on?",
+      music: "Oh, this one's a banger.",
+      die: "The dice says {n}!",
+      nat20: "NAT 20! I'm basically a wizard now.",
+      nat1: "A 1. I'm going back in the toaster.",
+      price: "$0? My favourite number.",
+      hd: "1080p? I can see every square on my face.",
+      e2ee: "Shh. Not even the server can read this.",
+    },
     stickers: {
       lounge: "Lounge",
       inCall: "4 in the call",
@@ -544,7 +557,7 @@ const en: LandingCopy = {
       priceSmall: "forever · no Nitro",
       hd: "1080p60 + sound",
       e2ee: "encrypted DMs",
-      drag: "drag me",
+      drag: "drop me on Hoffy",
     },
     ticker: [
       "no Nitro, ever",
@@ -1038,7 +1051,7 @@ const tr: LandingCopy = {
     title: ["Arkadaş grubun için sıcacık bir ", "takılma yeri", "."],
     sub:
       "Hoffle'ı neredeyse Discord'daki bir sesli kanalda yaşayan kendi arkadaşlarım için yaptım. Kulağa iyi gelen sesli sohbet, sesli 1080p ekran paylaşımı, herkesin aynı anda duyduğu bir müzik botu ve D&D gecesi, hepsi içinde. Ücretsiz, açık kaynak ve doğrudan tarayıcında çalışıyor.",
-    hint: "psst: oradaki her şey oynuyor. Sürükle, Hoffy'yi dürt, zarı at.",
+    hint: "psst: bir çıkartmayı Hoffy'nin üstüne bırak, bak ne oluyor. Ya da sadece dürt.",
     hoffyLines: [
       "Selam! Ben Hoffy. Evet, bir waffle'ım.",
       "Saçım şurup. Sorma.",
@@ -1048,6 +1061,17 @@ const tr: LandingCopy = {
       "Tamam, bu gıdıkladı.",
     ],
     hoffyLabel: "Hoffle'ın maskotu Hoffy. Bir dürt.",
+    reactions: {
+      hover: "Ooo, o bana mı?",
+      voice: "Mikrofon kontrol, bir iki. Ses geliyor mu?",
+      music: "Ooo, bu şarkı efsane.",
+      die: "{n} attım!",
+      nat20: "DOĞAL 20! Artık resmen büyücüyüm.",
+      nat1: "1 mi? Ben tost makinesine geri dönüyorum.",
+      price: "0 ₺ mi? En sevdiğim sayı.",
+      hd: "1080p mi? Yüzümdeki her kareyi görüyorum.",
+      e2ee: "Şşş. Sunucu bile bunu okuyamaz.",
+    },
     stickers: {
       lounge: "Lounge",
       inCall: "sesli kanalda 4 kişi",
@@ -1061,7 +1085,7 @@ const tr: LandingCopy = {
       priceSmall: "sonsuza dek · Nitro yok",
       hd: "1080p60 + ses",
       e2ee: "şifreli DM'ler",
-      drag: "sürükle beni",
+      drag: "beni Hoffy'ye bırak",
     },
     ticker: [
       "Nitro yok, hiç olmayacak",

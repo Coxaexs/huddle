@@ -141,9 +141,12 @@ html[data-lp-theme="dark"] body:has(.lp-fun) { background: #130f1f; }
 /* ── Hero playground ─────────────────────────────────────────────────── */
 .fx-playground { position: relative; height: 540px; max-width: 600px; margin-inline: auto; width: 100%; }
 .fx-playground-glow { position: absolute; inset: 14% 12%; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--syrup) 30%, transparent), transparent); filter: blur(10px); }
-.fx-sticker { position: absolute; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; transition: scale .15s ease, filter .15s ease; z-index: 1; }
+.fx-sticker { position: absolute; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; transition: scale .15s ease, filter .15s ease, translate .5s cubic-bezier(.3,1.5,.5,1); z-index: 1; }
 .fx-sticker > * { animation: fx-float 7s ease-in-out infinite; }
-.fx-sticker.is-lifted { cursor: grabbing; scale: 1.06; z-index: 10; filter: drop-shadow(0 18px 18px rgba(31,21,51,.25)); }
+.fx-sticker.is-lifted { cursor: grabbing; scale: 1.06; z-index: 10; filter: drop-shadow(0 18px 18px rgba(31,21,51,.25)); transition: scale .15s ease, filter .15s ease; }
+.fx-st-hoffy.is-hungry { scale: 1.1; filter: drop-shadow(0 0 22px color-mix(in srgb, var(--syrup) 70%, transparent)); }
+.fx-dance { animation: fx-dance .9s ease-in-out 2; transform-origin: 50% 90%; }
+@keyframes fx-dance { 0%, 100% { rotate: 0deg; translate: 0 0; } 25% { rotate: -9deg; translate: -6px -10px; } 50% { rotate: 0deg; translate: 0 0; } 75% { rotate: 9deg; translate: 6px -10px; } }
 .fx-sticker.is-lifted > * { animation-play-state: paused; }
 .fx-st-voice { left: 0; top: 3%; transform: rotate(-4deg); }
 .fx-st-voice > * { animation-delay: -1s; }
