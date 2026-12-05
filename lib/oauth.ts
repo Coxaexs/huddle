@@ -12,7 +12,7 @@ import {
 } from "./auth";
 import { ensureSchema } from "./schema";
 import { markServerRead } from "./servers";
-import { getSignupSettings, signupAddressHash } from "./signup";
+import { adoptStarterServer, getSignupSettings, signupAddressHash } from "./signup";
 import { bindings, type HuddleBindings } from "./storage";
 
 export type OAuthProvider = "google" | "discord";
@@ -600,6 +600,7 @@ export async function completeOAuthCallback(
     throw err;
   }
 
+  if (isFirstUser) await adoptStarterServer(db, user.id);
   const everyoneServerId = isFirstUser ? null : signupSettings.serverId;
   for (const serverId of new Set([everyoneServerId, defaultServerId])) {
     if (!serverId) continue;

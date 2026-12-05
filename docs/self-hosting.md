@@ -79,7 +79,7 @@ Every command from here on is run inside this `hoffle` folder. If you open a new
 docker compose up -d
 ```
 
-The first start builds Hoffle on your machine, which takes 3 to 10 minutes depending on the computer (longer on a Raspberry Pi). Later starts take seconds. It is finished when you get your prompt back and every line ends in *Started* or *Running*.
+The first start downloads Hoffle (about 1 GB, a ready-made image for both normal PCs and Raspberry Pis) and builds two small helpers, which takes a couple of minutes on a decent connection. Later starts take seconds. It is finished when you get your prompt back and every line ends in *Started*, *Running* or *Healthy*. (To build Hoffle from this folder instead, for example after changing the code, use `docker compose up -d --build`; that takes 3 to 10 minutes.)
 
 Check that it is up:
 
@@ -127,7 +127,7 @@ docker exec hoffle cat /app/state/secrets.env
 
 ## 5. Invite your friends
 
-Open **Server Settings → Invite People → Create Invite Code** and send the code to your friends. Everyone after the first account needs an invite code to sign up.
+Your Hoffle starts with one server, **The Hangout**, with a few text and voice channels, and you own it. Rename it or change its picture in **Server Settings**. Open **Server Settings → Invite People → Create Invite Code** and send the code to your friends. Everyone after the first account needs an invite code to sign up, and new accounts land in The Hangout (change that under **/admin → Open signup → New accounts join**).
 
 Friends on the same Wi-Fi can use `http://<your-ip>:8730` straight away. For friends elsewhere, read the next section.
 

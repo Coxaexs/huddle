@@ -19,6 +19,7 @@ import {
   OPEN_SIGNUPS_PER_ADDRESS_PER_DAY,
   signupAddressHash,
   verifyTurnstile,
+  adoptStarterServer,
 } from "@/lib/signup";
 
 export const dynamic = "force-dynamic";
@@ -272,7 +273,9 @@ export async function POST(request: Request) {
 
   // Every new account joins the server an admin picked under "New accounts
   // join" (/admin → Open signup), however it signed up, plus the one its
-  // invite names, if any. The first account owns the place and joins nothing.
+  // invite names, if any. The first account owns the place, and on a fresh
+  // install also the server it starts with (which new accounts then join).
+  if (isFirstUser) await adoptStarterServer(db, user.id);
   const everyoneServerId = isFirstUser ? null : (await getSignupSettings(db)).serverId;
   let joined: { id: string; name: string } | null = null;
   for (const serverId of new Set([everyoneServerId, defaultServerId])) {
