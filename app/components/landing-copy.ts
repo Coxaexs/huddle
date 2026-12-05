@@ -70,6 +70,54 @@ export interface LandingCopy {
   /** The last call to action, above the note about who makes Hoffle. */
   closing: { title: string; body: string };
   about: { body: string; github: string; kofi: string; sponsors: string };
+  /**
+   * The playful layer: the hero's sticker playground, the ticker, section
+   * tags and the "tonight's menu" toys (landing-fun.tsx). Plain data only:
+   * all of it goes to client components.
+   */
+  fun: FunCopy;
+}
+
+export interface FunCopy {
+  kicker: string;
+  /** The headline in three parts; the middle one gets the syrup underline. */
+  title: [string, string, string];
+  sub: string;
+  hint: string;
+  /** What Hoffy says when poked, in turn. */
+  hoffyLines: string[];
+  hoffyLabel: string;
+  stickers: {
+    lounge: string;
+    inCall: string;
+    nowPlaying: string;
+    song: string;
+    songBy: string;
+    roll: string;
+    nat20: string;
+    nat1: string;
+    price: string;
+    priceSmall: string;
+    hd: string;
+    e2ee: string;
+    drag: string;
+  };
+  ticker: string[];
+  tags: { live: string; menu: string; rooms: string; move: string; bill: string; download: string; serious: string; voice: string; selfHost: string; faq: string };
+  live: { title: string };
+  menu: {
+    title: string;
+    lead: string;
+    free: string;
+    tryIt: string;
+    voice: { label: string; title: string; room: string; noise: string; noiseOn: string; noiseOff: string; noises: [string, string, string]; share: string };
+    music: { label: string; title: string; lyrics: string[]; queue: { song: string; by: string }[]; skip: string; addedBy: string; upNext: string };
+    dice: { label: string; title: string; roll: string; history: string; nat20: string; nat1: string; you: string };
+    party: { label: string; title: string; body: string; points: string[]; pads: [string, string, string, string, string, string]; padsLabel: string };
+    sides: string;
+  };
+  bill: { head: string; table: string; total: string; totalValue: string; thanks: string };
+  closing: { title: [string, string, string]; body: string };
 }
 
 const en: LandingCopy = {
@@ -468,6 +516,126 @@ const en: LandingCopy = {
     kofi: "Support on Ko-fi",
     sponsors: "GitHub Sponsors",
   },
+  fun: {
+    kicker: "free · open source · made for friend groups",
+    title: ["A cozy place for your ", "friend group", " to hang out."],
+    sub:
+      "I made Hoffle for my own friends, who basically lived in a Discord call. Voice that sounds good, 1080p screen sharing with sound, a music bot everyone hears in sync, and D&D night, all built in. Free, open source, and it runs right in your browser.",
+    hint: "psst: everything over there moves. Drag it, poke Hoffy, roll the die.",
+    hoffyLines: [
+      "Hi! I'm Hoffy. Yes, I'm a waffle.",
+      "The syrup is my hair. Don't ask.",
+      "Who's up for D&D tonight?",
+      "No Nitro. Just waffles.",
+      "Poke me again, I dare you.",
+      "OK that one tickled.",
+    ],
+    hoffyLabel: "Hoffy, the Hoffle mascot. Give it a poke.",
+    stickers: {
+      lounge: "Lounge",
+      inCall: "4 in the call",
+      nowPlaying: "now playing",
+      song: "Waffle Weather",
+      songBy: "added by Mira",
+      roll: "tap to roll",
+      nat20: "NAT 20!",
+      nat1: "oof.",
+      price: "$0",
+      priceSmall: "forever · no Nitro",
+      hd: "1080p60 + sound",
+      e2ee: "encrypted DMs",
+      drag: "drag me",
+    },
+    ticker: [
+      "no Nitro, ever",
+      "1080p60 screen share with sound",
+      "music everyone hears in sync",
+      "D&D night built in",
+      "six 3D rooms",
+      "a theme for every mood",
+      "end-to-end encrypted DMs",
+      "discord.js bots welcome",
+      "open source",
+      "self-host with Docker",
+      "nothing to install",
+    ],
+    tags: {
+      live: "live right now",
+      menu: "tonight's menu",
+      rooms: "pick a room",
+      move: "moving over",
+      bill: "the bill",
+      download: "take it with you",
+      serious: "the serious bit",
+      voice: "for the curious",
+      selfHost: "your own Hoffle",
+      faq: "questions",
+    },
+    live: { title: "Don't take my word for it. This channel is real." },
+    menu: {
+      title: "Tonight's menu",
+      lead: "Everything on it is in the app today, and it's all free. Go on, poke them.",
+      free: "free",
+      tryIt: "try it",
+      voice: {
+        label: "Voice",
+        title: "Voice and screen sharing",
+        room: "Lounge",
+        noise: "Noise suppression",
+        noiseOn: "on: just voices",
+        noiseOff: "off: hear the room",
+        noises: ["whirrr", "clack clack", "*TV noises*"],
+        share: "Kai is sharing · 1080p60 · sound on",
+      },
+      music: {
+        label: "Music",
+        title: "Music and watching together",
+        lyrics: ["somebody's mic is open", "the waffles getting cold", "one more song, then bed", "(it's never one more song)"],
+        queue: [
+          { song: "Waffle Weather", by: "Mira" },
+          { song: "Syrup Season", by: "Kai" },
+          { song: "Butter Side Up", by: "Sam" },
+          { song: "Late Night Lounge", by: "Lou" },
+        ],
+        skip: "Skip",
+        addedBy: "added by",
+        upNext: "up next",
+      },
+      dice: {
+        label: "D&D",
+        title: "D&D night",
+        roll: "Roll",
+        history: "Rolls so far",
+        nat20: "NAT 20! Everyone saw that.",
+        nat1: "A 1. The whole table saw that too.",
+        you: "you",
+      },
+      party: {
+        label: "Party",
+        title: "Party games and a soundboard",
+        body: "For when the call goes quiet. Every pad below makes a sound (turn your volume down a bit first).",
+        points: [
+          "A soundboard everyone in the call hears.",
+          "Draw & Guess, a shared whiteboard, tier lists and polls.",
+          "Watch Together rooms for YouTube and reels.",
+        ],
+        pads: ["ding", "boing", "ba-dum-tss", "womp womp", "ta-da!", "honk"],
+        padsLabel: "A toy soundboard",
+      },
+      sides: "On the side",
+    },
+    bill: {
+      head: "HOFFLE · the bill",
+      table: "table for: you and your friends",
+      total: "TOTAL",
+      totalValue: "$0.00",
+      thanks: "thanks for hanging out ♥ come again",
+    },
+    closing: {
+      title: ["Bring your friends. ", "We'll bring", " the waffles."],
+      body: "Open Hoffle, make a server and send your friends the invite link. It takes about a minute, and nobody has to install anything.",
+    },
+  },
 };
 
 const tr: LandingCopy = {
@@ -864,6 +1032,126 @@ const tr: LandingCopy = {
     github: "GitHub'da Hoffle",
     kofi: "Ko-fi'de destek ol",
     sponsors: "GitHub Sponsors",
+  },
+  fun: {
+    kicker: "ücretsiz · açık kaynak · arkadaş grupları için",
+    title: ["Arkadaş grubun için sıcacık bir ", "takılma yeri", "."],
+    sub:
+      "Hoffle'ı neredeyse Discord'daki bir sesli kanalda yaşayan kendi arkadaşlarım için yaptım. Kulağa iyi gelen sesli sohbet, sesli 1080p ekran paylaşımı, herkesin aynı anda duyduğu bir müzik botu ve D&D gecesi, hepsi içinde. Ücretsiz, açık kaynak ve doğrudan tarayıcında çalışıyor.",
+    hint: "psst: oradaki her şey oynuyor. Sürükle, Hoffy'yi dürt, zarı at.",
+    hoffyLines: [
+      "Selam! Ben Hoffy. Evet, bir waffle'ım.",
+      "Saçım şurup. Sorma.",
+      "Bu akşam D&D var mı?",
+      "Nitro yok. Sadece waffle.",
+      "Bir daha dürt bakalım.",
+      "Tamam, bu gıdıkladı.",
+    ],
+    hoffyLabel: "Hoffle'ın maskotu Hoffy. Bir dürt.",
+    stickers: {
+      lounge: "Lounge",
+      inCall: "sesli kanalda 4 kişi",
+      nowPlaying: "şimdi çalıyor",
+      song: "Waffle Weather",
+      songBy: "Mira ekledi",
+      roll: "atmak için dokun",
+      nat20: "DOĞAL 20!",
+      nat1: "eyvah.",
+      price: "0 ₺",
+      priceSmall: "sonsuza dek · Nitro yok",
+      hd: "1080p60 + ses",
+      e2ee: "şifreli DM'ler",
+      drag: "sürükle beni",
+    },
+    ticker: [
+      "Nitro yok, hiç olmayacak",
+      "sesli 1080p60 ekran paylaşımı",
+      "herkesin aynı anda duyduğu müzik",
+      "D&D gecesi içinde",
+      "altı 3D oda",
+      "her moda bir tema",
+      "uçtan uca şifreli DM'ler",
+      "discord.js botları buyursun",
+      "açık kaynak",
+      "Docker ile kendi sunucunda",
+      "kurulum yok",
+    ],
+    tags: {
+      live: "şu an canlı",
+      menu: "bu akşamın menüsü",
+      rooms: "bir oda seç",
+      move: "taşınma",
+      bill: "hesap",
+      download: "yanına al",
+      serious: "ciddi kısım",
+      voice: "merak edenlere",
+      selfHost: "kendi Hoffle'ın",
+      faq: "sorular",
+    },
+    live: { title: "Bana inanmak zorunda değilsin. Bu kanal gerçek." },
+    menu: {
+      title: "Bu akşamın menüsü",
+      lead: "Menüdeki her şey bugün uygulamada var ve hepsi ücretsiz. Hadi, kurcala.",
+      free: "ücretsiz",
+      tryIt: "dene",
+      voice: {
+        label: "Ses",
+        title: "Sesli sohbet ve ekran paylaşımı",
+        room: "Lounge",
+        noise: "Gürültü engelleme",
+        noiseOn: "açık: sadece sesler",
+        noiseOff: "kapalı: odanın sesi de geliyor",
+        noises: ["vıııın", "tıkır tıkır", "*televizyon sesi*"],
+        share: "Kai ekran paylaşıyor · 1080p60 · ses açık",
+      },
+      music: {
+        label: "Müzik",
+        title: "Birlikte müzik ve izleme",
+        lyrics: ["birinin mikrofonu açık", "waffle'lar soğuyor", "bir şarkı daha, sonra yatak", "(hiçbir zaman bir şarkı değil)"],
+        queue: [
+          { song: "Waffle Weather", by: "Mira" },
+          { song: "Syrup Season", by: "Kai" },
+          { song: "Butter Side Up", by: "Sam" },
+          { song: "Late Night Lounge", by: "Lou" },
+        ],
+        skip: "Geç",
+        addedBy: "ekleyen:",
+        upNext: "sıradakiler",
+      },
+      dice: {
+        label: "D&D",
+        title: "D&D gecesi",
+        roll: "At",
+        history: "Şimdiye kadarki zarlar",
+        nat20: "DOĞAL 20! Herkes gördü.",
+        nat1: "1 geldi. Onu da bütün masa gördü.",
+        you: "sen",
+      },
+      party: {
+        label: "Parti",
+        title: "Parti oyunları ve ses paneli",
+        body: "Sohbet durgunlaştığında. Aşağıdaki her tuş bir ses çıkarıyor (önce sesi biraz kıs).",
+        points: [
+          "Sesli kanaldaki herkesin duyduğu bir ses paneli.",
+          "Çiz & Tahmin Et, ortak beyaz tahta, tier listeleri ve anketler.",
+          "YouTube ve reels için Birlikte İzle odaları.",
+        ],
+        pads: ["ding", "boing", "ba-dum-tss", "vııık vıııık", "tadaa!", "düüüt"],
+        padsLabel: "Oyuncak ses paneli",
+      },
+      sides: "Yanında",
+    },
+    bill: {
+      head: "HOFFLE · hesap",
+      table: "masa: sen ve arkadaşların",
+      total: "TOPLAM",
+      totalValue: "0,00 ₺",
+      thanks: "takıldığın için teşekkürler ♥ yine bekleriz",
+    },
+    closing: {
+      title: ["Arkadaşlarını getir, ", "waffle'lar", " bizden."],
+      body: "Hoffle'ı aç, bir sunucu kur ve davet bağlantısını arkadaşlarına gönder. Bir dakika sürüyor, kimsenin bir şey kurması da gerekmiyor.",
+    },
   },
 };
 

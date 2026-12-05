@@ -171,15 +171,18 @@ export function SiteShell({
   bare = false,
   lang = "en",
   alternate,
+  className = "",
 }: {
   children: ReactNode;
   bare?: boolean;
   lang?: LandingLang;
   alternate?: { href: string; lang: LandingLang };
+  /** Extra root classes: the landing page passes "lp-fun" for its own look. */
+  className?: string;
 }) {
   const copy = LANDING_COPY[lang];
   return (
-    <div className="lp-root min-h-screen w-full overflow-x-clip bg-(--paper) text-(--ink) antialiased selection:bg-(--violet) selection:text-white">
+    <div className={`lp-root${className ? ` ${className}` : ""} min-h-screen w-full overflow-x-clip bg-(--paper) text-(--ink) antialiased selection:bg-(--violet) selection:text-white`}>
       {/* React hoists these into <head>. */}
       <style>{`
         .lp-root {${LIGHT_TOKENS}

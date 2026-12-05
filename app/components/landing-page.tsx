@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
-import { Bot, Chat, Check, Coffee, Dice, Heart, Mic, Music, Palette } from "./site-icons";
+import { Bot, Chat, Check, Coffee, Heart, Palette } from "./site-icons";
 import { Hoffy } from "./hoffy";
 import { VS_DISCORD_PATH } from "./vs-discord-page";
 import { DND_LANDING_PATH } from "./dnd-landing-page";
 import { CopyButton, DownloadButton } from "./landing-client";
 import { LiveChannel, MatrixRain, ThemeTour, type JoinLinks } from "./landing-demo";
+import { HeroPlayground, TonightMenu, type MenuPlate } from "./landing-fun";
+import { LANDING_FUN_CSS } from "./landing-styles";
 import { LANDING_COPY, LANDING_PATH, type LandingCopy, type LandingLang } from "./landing-copy";
 import {
   APP_URL,
@@ -35,7 +37,10 @@ import { BUILTIN_THEMES } from "@/lib/themes";
  * This is a server component on purpose: all the copy is in the first HTML
  * response, which is what search engines and link previews read. The live
  * #say-hi channel, the theme tour, the download button and the copy button
- * hydrate. The words are in landing-copy.ts, in English (/) and Turkish (/tr).
+ * hydrate, and so do the toys (landing-fun.tsx): the hero's sticker
+ * playground and the "tonight's menu" demos. The words are in
+ * landing-copy.ts, in English (/) and Turkish (/tr); the look ("Hoffy's
+ * diner": syrup, butter, keycap buttons, a waffle grid) is landing-styles.ts.
  */
 
 const SELF_HOST_GUIDE = "/docs/self-hosting";
@@ -385,12 +390,74 @@ function Buddy({ className = "" }: { className?: string }) {
 
 const button =
   "inline-flex h-11 items-center justify-center gap-2 rounded-lg px-5 text-[15px] font-semibold transition";
-const primaryButton = `${button} bg-(--violet-fill) text-white hover:bg-(--violet-fill-hover)`;
 const secondaryButton = `${button} border border-(--line) bg-(--card) text-(--ink) hover:border-(--ink)`;
-const sectionTitle = "lp-display text-3xl font-normal leading-tight sm:text-4xl";
-/** One icon per feature group, in the order landing-copy.ts lists the groups. */
-const FEATURE_ICONS = [Mic, Music, Dice, Chat, Bot, Palette];
+const sectionTitle = "fx-display fx-h2";
 const link = "font-semibold text-(--violet) underline decoration-dotted underline-offset-2";
+
+/** Small icons for the "on the side" plates, in the order of features.groups 3–5. */
+const SIDE_ICONS = [Chat, Bot, Palette];
+
+/** A headline with one phrase poured over in syrup, drips and all. */
+function Syrupy({ parts, className = "" }: { parts: readonly [string, string, string]; className?: string }) {
+  return (
+    <>
+      {parts[0]}
+      <span className={`fx-syrup ${className}`}>
+        {parts[1]}
+        <svg viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden>
+          <path d="M6 16 C 50 6, 95 26, 150 15 S 250 6, 294 15" />
+        </svg>
+        <span aria-hidden className="fx-drip fx-drip-1" />
+        <span aria-hidden className="fx-drip fx-drip-2" />
+      </span>
+      {parts[2]}
+    </>
+  );
+}
+
+/** The sticker label that sits above each section's heading. */
+function Tag({ children, tone = "" }: { children: ReactNode; tone?: string }) {
+  return <span className={`fx-tag ${tone}`}>{children}</span>;
+}
+
+/** A tiny waffle, the ticker's separator. */
+function WaffleDot() {
+  return (
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden>
+      <rect x="1" y="1" width="18" height="18" rx="5" fill="#ffae42" stroke="#1f1533" strokeWidth="2" />
+      <path d="M7 2v16M13 2v16M2 7h16M2 13h16" stroke="#c96f14" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+function Ticker({ items }: { items: string[] }) {
+  const row = (hidden: boolean) => (
+    <ul aria-hidden={hidden || undefined}>
+      {items.map((item) => (
+        <li key={item}>
+          {item} <WaffleDot />
+        </li>
+      ))}
+    </ul>
+  );
+  // Two copies of the row, so the loop has no seam; screen readers get one.
+  return (
+    <div className="fx-tickers">
+      <div className="fx-ticker fx-ticker-b" aria-hidden>
+        <div className="fx-ticker-track">
+          {row(true)}
+          {row(true)}
+        </div>
+      </div>
+      <div className="fx-ticker fx-ticker-a">
+        <div className="fx-ticker-track">
+          {row(false)}
+          {row(true)}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /* ─── Downloads ────────────────────────────────────────────────────────── */
 
@@ -443,10 +510,12 @@ async function community(): Promise<NonNullable<InvitePreview["server"]> | null>
   }
 }
 
+
 /* ─── Page ─────────────────────────────────────────────────────────────── */
 
 export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
   const copy = LANDING_COPY[lang];
+  const fun = copy.fun;
   const other: LandingLang = lang === "en" ? "tr" : "en";
   const [manifest, lounge] = await Promise.all([downloads(), community()]);
   const themeNames = BUILTIN_THEMES.map((theme) => theme.name);
@@ -469,108 +538,110 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
     generic: copy.hero.downloadGeneric,
   };
 
+  // The menu's plates carry the real feature lists; the toys only show them off.
+  const groups = copy.features.groups;
+  const plates: MenuPlate[] = [
+    { id: "voice", emoji: "🎙️", points: groups[0].items },
+    { id: "music", emoji: "🎵", points: groups[1].items.slice(0, 1) },
+    { id: "dice", emoji: "🎲", points: groups[2].items },
+    { id: "party", emoji: "🎉", points: fun.menu.party.points },
+  ];
+  const musicBotLine = (
+    <>
+      {copy.features.musicBotLead} <a href={MUSIC_BOT_REPO}>{copy.features.musicBotLink}</a> {copy.features.musicBotTail}
+    </>
+  );
+  const sides = groups.slice(3);
+
   return (
-    <SiteShell lang={lang} alternate={{ href: LANDING_PATH[other], lang: other }}>
-      <style>{`
-        .lp-msn { font-family: "Segoe UI", Tahoma, Verdana, "DejaVu Sans", sans-serif; }
-        .lp-faq summary { list-style: none; cursor: pointer; }
-        .lp-faq summary::-webkit-details-marker { display: none; }
-        .lp-faq summary::after { content: "+"; font-size: 22px; line-height: 1; color: var(--muted); transition: transform .2s; }
-        .lp-faq details[open] summary::after { transform: rotate(45deg); }
-      `}</style>
+    <SiteShell lang={lang} alternate={{ href: LANDING_PATH[other], lang: other }} className="lp-fun">
+      <style>{LANDING_FUN_CSS}</style>
+      <style>{`.lp-msn { font-family: "Segoe UI", Tahoma, Verdana, "DejaVu Sans", sans-serif; }`}</style>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(lang, copy)) }} />
 
       <main lang={lang}>
         {/* ── Hero ──────────────────────────────────────────────────── */}
-        <section className="px-4 pb-14 pt-14 sm:px-6 sm:pb-20 sm:pt-20">
-          <div className="mx-auto max-w-6xl">
-            <div className="flex items-start justify-between gap-8">
-              <h1 className="lp-display max-w-[22ch] text-4xl font-normal leading-[1.1] sm:text-[56px]">{copy.hero.title}</h1>
-              {/* A wrapper does the hiding: .hoffy sets its own display. */}
-              <span className="hidden shrink-0 md:block">
-                <Hoffy size={170} motion="boot" id="hoffy-hero" label="Hoffy, the Hoffle mascot" />
-              </span>
-            </div>
-            {/* The buttons follow the words they belong to; Hoffy holds the right. */}
-            <div className="mt-6 max-w-[62ch]">
-              <p className="text-lg leading-relaxed text-(--ink-2)">{copy.hero.body}</p>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <a href={APP_URL} className={primaryButton}>{copy.hero.open}</a>
-                <DownloadButton labels={downloadLabels} hrefs={downloadHrefs} className={secondaryButton} />
+        <section className="fx-waffle px-4 pb-6 pt-12 sm:px-6 sm:pt-16">
+          <div className="mx-auto grid max-w-6xl items-center gap-6 lg:grid-cols-[1.08fr_1fr] lg:gap-4">
+            <div>
+              <Tag>{fun.kicker}</Tag>
+              <h1 className="fx-display fx-h1 mt-6">
+                <Syrupy parts={fun.title} />
+              </h1>
+              <p className="mt-7 max-w-[56ch] text-lg leading-relaxed text-(--ink-2)">{fun.sub}</p>
+              <div className="fx-hero-actions mt-8 flex flex-wrap gap-4">
+                <a href={APP_URL} className="fx-key">
+                  {copy.hero.open} →
+                </a>
+                <DownloadButton labels={downloadLabels} hrefs={downloadHrefs} className={`${secondaryButton} px-5`} />
               </div>
-              <ul className="mt-5 flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium text-(--ink-2)">
+              <ul className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-(--ink-2)">
                 {copy.hero.perks.map((perk) => (
                   <li key={perk} className="inline-flex items-center gap-1.5">
-                    <Check className="h-4 w-4 text-(--violet)" strokeWidth={2.25} /> {perk}
+                    <Check className="h-4 w-4 text-(--mint)" strokeWidth={2.5} /> {perk}
                   </li>
                 ))}
               </ul>
+              <p className="mt-5 text-sm italic text-(--muted) [font-family:Fraunces,Georgia,serif]">{fun.hint}</p>
             </div>
-            <div className="mt-12 sm:mt-14">
+            <HeroPlayground copy={fun} />
+          </div>
+        </section>
+
+        <Ticker items={fun.ticker} />
+
+        {/* ── The live channel ─────────────────────────────────────── */}
+        <section id="say-hi" className="scroll-mt-4 px-4 pb-16 pt-14 sm:px-6 sm:pb-24">
+          <div className="mx-auto max-w-6xl">
+            <Tag tone="fx-tag-mint">
+              <span className="fx-live-dot" aria-hidden /> {fun.tags.live}
+            </Tag>
+            <h2 className={`${sectionTitle} mt-5 max-w-[20ch]`}>{fun.live.title}</h2>
+            <div className="fx-live-wrap mt-8">
               <LiveChannel links={JOIN_LINKS} copy={copy.live} />
             </div>
             {lounge && (
-              <div className="mt-5 flex flex-col gap-4 rounded-xl border border-(--line) bg-(--paper-2) p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="fx-card mt-8 flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
                 <p className="max-w-[70ch] leading-relaxed text-(--ink-2)">{copy.community.line(lounge.memberCount >= COMMUNITY_COUNT_FROM ? lounge.memberCount : null, lounge.onlineCount)}</p>
                 <div className="flex shrink-0 flex-wrap gap-3">
                   {/* The web page is also how search engines find the community from here. */}
-                  {lounge.webPath && <a href={lounge.webPath} className={secondaryButton}>{copy.community.read}</a>}
-                  <a href={COMMUNITY_URL} className={primaryButton}>{copy.community.button}</a>
+                  {lounge.webPath && <a href={lounge.webPath} className="fx-key fx-key-sm fx-key-ghost">{copy.community.read}</a>}
+                  <a href={COMMUNITY_URL} className="fx-key fx-key-sm">{copy.community.button}</a>
                 </div>
               </div>
             )}
           </div>
         </section>
 
-        {/* ── Coming from Discord ──────────────────────────────────── */}
-        <section id="move" className="scroll-mt-4 border-y border-(--line) bg-(--paper-2) px-4 py-16 sm:px-6 sm:py-20">
-          <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[2fr_3fr] lg:items-start">
-            <div>
-              <h2 className={sectionTitle}>{copy.moving.title}</h2>
-              <p className="mt-4 max-w-md leading-relaxed text-(--ink-2)">{copy.moving.lead}</p>
-              <a href={VS_DISCORD_PATH[lang]} className={`${link} mt-5 inline-block`}>{copy.moving.compare}</a>
-            </div>
-            <ol className="grid gap-4 sm:grid-cols-3">
-              {copy.moving.steps.map((step, i) => (
-                <li key={step} className="rounded-xl border border-(--line) bg-(--card) p-5">
-                  <span className="lp-display text-3xl text-(--violet)">{i + 1}</span>
-                  <p className="mt-2 text-[15px] leading-relaxed text-(--ink-2)">{step}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
-
-        {/* ── Features ─────────────────────────────────────────────── */}
-        <section id="features" className="scroll-mt-4 px-4 py-20 sm:px-6 sm:py-28">
+        {/* ── Tonight's menu (the features) ───────────────────────── */}
+        <section id="features" className="scroll-mt-4 border-y-2 border-(--edge) bg-(--paper-2) px-4 py-20 sm:px-6 sm:py-24">
           <div className="mx-auto max-w-6xl">
-            <h2 className={sectionTitle}>{copy.features.title}</h2>
-            <p className="mt-3 max-w-2xl leading-relaxed text-(--ink-2)">{copy.features.lead}</p>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {copy.features.groups.map((group, i) => {
-                const GroupIcon = FEATURE_ICONS[i % FEATURE_ICONS.length];
+            <Tag>{fun.tags.menu}</Tag>
+            <h2 className={`${sectionTitle} mt-5`}>{fun.menu.title}</h2>
+            <p className="mt-4 max-w-2xl text-lg leading-relaxed text-(--ink-2)">{fun.menu.lead}</p>
+            <div className="mt-10">
+              <TonightMenu copy={fun.menu} plates={plates} extra={{ music: musicBotLine }} />
+            </div>
+
+            <h3 className="fx-display fx-h3 mt-16">{fun.menu.sides}</h3>
+            <div className="mt-6 grid gap-5 md:grid-cols-3">
+              {sides.map((group, i) => {
+                const Icon = SIDE_ICONS[i % SIDE_ICONS.length];
                 return (
-                <div key={group.title} className="rounded-2xl border border-(--line) bg-(--card) p-6 transition hover:border-(--violet)">
-                  <div className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-(--violet-tint) text-(--violet)">
-                      <GroupIcon className="h-5 w-5" />
-                    </span>
-                    <h3 className="text-lg font-semibold">{group.title}</h3>
+                  <div key={group.title} className="fx-card p-6">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border-2 border-(--edge) bg-(--butter) text-[#1f1533]">
+                        <Icon className="h-5 w-5" strokeWidth={2} />
+                      </span>
+                      <h4 className="text-lg font-extrabold">{group.title}</h4>
+                    </div>
+                    <ul className="fx-plate-points !mt-4">
+                      {group.lead === "themes" && <li>{themesLine}</li>}
+                      {group.items.map((item) => (
+                        <li key={item}>{item}</li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="mt-4 list-disc space-y-2 pl-5 text-[15px] leading-relaxed text-(--ink-2) marker:text-(--muted)">
-                    {group.lead === "musicBot" && (
-                      <li>
-                        {copy.features.musicBotLead}{" "}
-                        <a href={MUSIC_BOT_REPO} className={link}>{copy.features.musicBotLink}</a>{" "}
-                        {copy.features.musicBotTail}
-                      </li>
-                    )}
-                    {group.lead === "themes" && <li>{themesLine}</li>}
-                    {group.items.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
                 );
               })}
             </div>
@@ -578,13 +649,14 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
         </section>
 
         {/* ── 3D Rooms ─────────────────────────────────────────────── */}
-        <section id="rooms" className="scroll-mt-4 border-t border-(--line) bg-(--paper-2) px-4 py-20 sm:px-6 sm:py-24">
+        <section id="rooms" className="scroll-mt-4 px-4 py-20 sm:px-6 sm:py-28">
           <div className="mx-auto max-w-6xl">
-            <h2 className={sectionTitle}>{copy.rooms.title}</h2>
-            <p className="mt-3 max-w-2xl leading-relaxed text-(--ink-2)">{copy.rooms.lead}</p>
-            <div className="mt-10 grid gap-6 sm:grid-cols-2">
+            <Tag tone="fx-tag-violet">{fun.tags.rooms}</Tag>
+            <h2 className={`${sectionTitle} mt-5`}>{copy.rooms.title}</h2>
+            <p className="mt-4 max-w-2xl text-lg leading-relaxed text-(--ink-2)">{copy.rooms.lead}</p>
+            <div className="mt-12 grid gap-8 sm:grid-cols-2 sm:gap-10">
               {copy.rooms.items.map((room) => (
-                <figure key={room.id} className="overflow-hidden rounded-2xl border border-(--line) bg-(--card)">
+                <figure key={room.id} className="fx-polaroid">
                   <img
                     src={ROOM_IMAGES[room.id]}
                     alt={room.alt}
@@ -592,11 +664,11 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
                     decoding="async"
                     className="block aspect-[16/10] w-full object-cover"
                   />
-                  <figcaption className="p-5">
-                    <h3 className="text-lg font-semibold">{room.title}</h3>
-                    <p className="mt-1.5 text-[15px] leading-relaxed text-(--ink-2)">{room.body}</p>
+                  <figcaption className="px-1 pt-4">
+                    <h3 className="fx-display text-2xl">{room.title}</h3>
+                    <p className="mt-1.5 text-[15px] leading-relaxed text-[#4b4063]">{room.body}</p>
                     {room.id === "tabletop" && (
-                      <a href={DND_LANDING_PATH[lang]} className={`${link} mt-2.5 inline-block text-sm`}>
+                      <a href={DND_LANDING_PATH[lang]} className="mt-2.5 inline-block text-sm font-bold underline decoration-dotted underline-offset-2">
                         {lang === "tr" ? "D&D ve VTT özelliklerini keşfet →" : "Explore D&D & VTT features →"}
                       </a>
                     )}
@@ -608,66 +680,97 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
         </section>
 
         {/* ── Theme tour ───────────────────────────────────────────── */}
-        <ThemeTour slides={tourSlides(copy.tour)} controls={copy.tour.controls} />
+        <div className="border-y-2 border-(--edge)">
+          <ThemeTour slides={tourSlides(copy.tour)} controls={copy.tour.controls} />
+        </div>
 
-        {/* ── Compared to Discord ──────────────────────────────────── */}
-        <section id="compare" className="scroll-mt-4 px-4 py-20 sm:px-6 sm:py-24">
-          {/* Same left edge as the other sections; the table itself stays narrower. */}
-          <div className="mx-auto max-w-6xl"><div className="max-w-4xl">
-            <h2 className={sectionTitle}>{copy.compare.title}</h2>
-            <p className="mt-3 max-w-2xl leading-relaxed text-(--ink-2)">{copy.compare.lead}</p>
-            <div className="mt-8 overflow-x-auto rounded-xl border border-(--line)">
-              <table className="w-full border-collapse text-left text-[13px] sm:min-w-[560px] sm:text-[15px]">
-                <caption className="sr-only">{copy.compare.caption}</caption>
-                <thead>
-                  <tr className="border-b border-(--line) bg-(--paper-2) text-sm">
-                    <th scope="col" className="w-[28%] px-3 py-3 font-semibold text-(--muted) sm:px-4"><span className="sr-only">{copy.compare.featureColumn}</span></th>
-                    <th scope="col" className="w-[34%] px-3 py-3 font-semibold sm:px-4">{copy.compare.discord}</th>
-                    <th scope="col" className="w-[38%] bg-(--violet-tint) px-3 py-3 font-semibold text-(--violet) sm:px-4">Hoffle</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {copy.compare.rows.map((row) => (
-                    <tr key={row.label} className="border-b border-(--line) last:border-b-0">
-                      <th scope="row" className="px-3 py-3 align-top font-semibold sm:px-4">{row.label}</th>
-                      <td className="px-3 py-3 align-top text-(--ink-2) sm:px-4">{row.discord}</td>
-                      <td className="bg-(--violet-tint) px-3 py-3 align-top font-medium sm:px-4">{row.hoffle}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        {/* ── Moving over + the bill ───────────────────────────────── */}
+        <section id="move" className="scroll-mt-4 px-4 py-20 sm:px-6 sm:py-28">
+          <div className="mx-auto grid max-w-6xl gap-14 lg:grid-cols-[1fr_1.1fr] lg:items-start">
+            <div>
+              <Tag tone="fx-tag-berry">{fun.tags.move}</Tag>
+              <h2 className={`${sectionTitle} mt-5`}>{copy.moving.title}</h2>
+              <p className="mt-4 max-w-md text-lg leading-relaxed text-(--ink-2)">{copy.moving.lead}</p>
+              <ol className="mt-10 grid gap-7">
+                {copy.moving.steps.map((step, i) => (
+                  <li key={step} className="fx-note">
+                    <span className="fx-note-num">{i + 1}</span>
+                    <p className="mt-2 text-[15px] font-medium leading-relaxed">{step}</p>
+                  </li>
+                ))}
+              </ol>
+              <a href={VS_DISCORD_PATH[lang]} className={`${link} mt-8 inline-block`}>{copy.moving.compare}</a>
             </div>
-            <a href={VS_DISCORD_PATH[lang]} className={`${link} mt-4 inline-block`}>{copy.compare.full}</a>
-            <p className="mt-3 text-sm text-(--muted)">{copy.compare.source}</p>
-          </div></div>
+
+            <div id="compare" className="scroll-mt-4">
+              <Tag>{fun.tags.bill}</Tag>
+              <h2 className="fx-display fx-h3 mt-5">{copy.compare.title}</h2>
+              <p className="mt-3 leading-relaxed text-(--ink-2)">{copy.compare.lead}</p>
+              <div className="fx-receipt mt-8">
+                <p className="fx-receipt-head">{fun.bill.head}</p>
+                <p className="fx-receipt-sub">{fun.bill.table}</p>
+                <hr />
+                <div className="overflow-x-auto">
+                  <table>
+                    <caption className="sr-only">{copy.compare.caption}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col"><span className="sr-only">{copy.compare.featureColumn}</span></th>
+                        <th scope="col">{copy.compare.discord}</th>
+                        <th scope="col" className="fx-hoffle-col">Hoffle</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {copy.compare.rows.map((row) => (
+                        <tr key={row.label}>
+                          <th scope="row">{row.label}</th>
+                          <td>{row.discord}</td>
+                          <td className="fx-hoffle-col">{row.hoffle}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <hr />
+                <p className="fx-receipt-total">
+                  <span>{fun.bill.total} · Hoffle</span>
+                  <b>{fun.bill.totalValue}</b>
+                </p>
+                <p className="fx-receipt-thanks">{fun.bill.thanks}</p>
+              </div>
+              <a href={VS_DISCORD_PATH[lang]} className={`${link} mt-10 inline-block`}>{copy.compare.full}</a>
+              <p className="mt-3 text-sm text-(--muted)">{copy.compare.source}</p>
+            </div>
+          </div>
         </section>
 
         {/* ── Download ─────────────────────────────────────────────── */}
-        <section id="download" className="scroll-mt-4 border-y border-(--line) bg-(--paper-2) px-4 py-20 sm:px-6 sm:py-24">
+        <section id="download" className="scroll-mt-4 border-y-2 border-(--edge) bg-(--paper-2) px-4 py-20 sm:px-6 sm:py-24">
           <div className="mx-auto grid max-w-6xl items-start gap-14 lg:grid-cols-[7fr_5fr]">
             <div>
-              <h2 className={sectionTitle}>{copy.download.title}</h2>
-              <p className="mt-3 max-w-xl leading-relaxed text-(--ink-2)">{copy.download.lead}</p>
+              <Tag tone="fx-tag-mint">{fun.tags.download}</Tag>
+              <h2 className={`${sectionTitle} mt-5`}>{copy.download.title}</h2>
+              <p className="mt-4 max-w-xl text-lg leading-relaxed text-(--ink-2)">{copy.download.lead}</p>
 
-              <div className="mt-8 rounded-xl border border-(--line) bg-(--card) p-5">
-                <h3 className="text-lg font-medium">{copy.download.browserTitle}</h3>
+              <div className="fx-card mt-8 p-6">
+                <h3 className="text-lg font-extrabold">{copy.download.browserTitle}</h3>
                 <p className="mt-1.5 max-w-xl text-[15px] leading-relaxed text-(--ink-2)">{copy.download.browserBody}</p>
-                <a href={INSTALL_URL} className={`${primaryButton} mt-4`}>{copy.download.browserButton}</a>
+                <a href={INSTALL_URL} className="fx-key mt-5">{copy.download.browserButton}</a>
               </div>
 
-              <h3 className="mt-10 text-lg font-medium">{copy.download.desktopTitle}</h3>
+              <h3 className="mt-12 text-lg font-extrabold">{copy.download.desktopTitle}</h3>
               <p className="mt-1.5 max-w-xl text-[15px] leading-relaxed text-(--ink-2)">{copy.download.desktopBody}</p>
-              <ul className="mt-4 divide-y divide-(--line) border-y border-(--line)">
+              <ul className="fx-card mt-5 divide-y-2 divide-dashed divide-(--line) px-5">
                 {downloadRows(copy.download, manifest).map((row) => (
                   <li key={row.name} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-4">
                     {/* On a phone: the name and links on one line, what it is on the next. */}
-                    <span className="font-bold max-sm:flex-1 sm:w-36 sm:shrink-0">{row.name}</span>
+                    <span className="font-extrabold max-sm:flex-1 sm:w-36 sm:shrink-0">{row.name}</span>
                     <span className="min-w-0 text-sm text-(--muted) max-sm:order-last max-sm:basis-full sm:flex-1">{row.file}</span>
-                    <a href={row.href} className="shrink-0 text-sm font-semibold text-(--violet) hover:underline">
+                    <a href={row.href} className="shrink-0 text-sm font-bold text-(--violet) hover:underline">
                       {row.extras ? "Windows" : copy.download.action} →
                     </a>
                     {row.extras?.map((extra) => (
-                      <a key={extra.label} href={extra.href} className="shrink-0 text-sm font-semibold text-(--violet) hover:underline">
+                      <a key={extra.label} href={extra.href} className="shrink-0 text-sm font-bold text-(--violet) hover:underline">
                         {extra.label} →
                       </a>
                     ))}
@@ -682,11 +785,11 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
                 </div>
               )}
 
-              <h3 id="on-your-phone" className="mt-10 scroll-mt-4 text-lg font-medium">{copy.download.phoneTitle}</h3>
+              <h3 id="on-your-phone" className="mt-12 scroll-mt-4 text-lg font-extrabold">{copy.download.phoneTitle}</h3>
               <p className="mt-1.5 max-w-xl text-[15px] leading-relaxed text-(--ink-2)">{copy.download.phoneBody}</p>
             </div>
-            <div className="mx-auto w-full max-w-[300px] lg:mt-20">
-              <div className="rounded-[44px] border-[10px] border-(--slab) bg-(--slab) shadow-[0_30px_60px_-35px_rgba(20,15,40,.5)]">
+            <div className="mx-auto w-full max-w-[300px] lg:mt-24">
+              <div className="fx-phone">
                 <img
                   src="/shots/hoffle-phone-780.webp"
                   width={390}
@@ -705,18 +808,19 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
         <section id="staying" className="scroll-mt-4 px-4 py-20 sm:px-6 sm:py-24">
           <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[2fr_3fr]">
             <div>
-              <h2 className={sectionTitle}>{copy.staying.title}</h2>
-              <p className="mt-4 max-w-md leading-relaxed text-(--ink-2)">{copy.staying.lead}</p>
-              <a href={STATUS_URL} className={`${secondaryButton} mt-6`}>
-                <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#3ba55d]" />
+              <Tag tone="fx-tag-violet">{fun.tags.serious}</Tag>
+              <h2 className={`${sectionTitle} mt-5`}>{copy.staying.title}</h2>
+              <p className="mt-4 max-w-md text-lg leading-relaxed text-(--ink-2)">{copy.staying.lead}</p>
+              <a href={STATUS_URL} className="fx-key fx-key-ghost fx-key-sm mt-7">
+                <span aria-hidden className="fx-live-dot" />
                 {copy.staying.status}
               </a>
             </div>
-            <dl className="grid gap-x-8 gap-y-7 sm:grid-cols-2">
+            <dl className="fx-points-grid">
               {copy.staying.points.map((point) => (
-                <div key={point.title}>
-                  <dt className="font-bold">{point.title}</dt>
-                  <dd className="mt-1.5 text-[15px] leading-relaxed text-(--ink-2)">{point.body}</dd>
+                <div key={point.title} className="fx-card fx-point">
+                  <dt>{point.title}</dt>
+                  <dd>{point.body}</dd>
                 </div>
               ))}
             </dl>
@@ -724,17 +828,18 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
         </section>
 
         {/* ── Voice (LiveKit) ──────────────────────────────────────── */}
-        <section id="voice" className="scroll-mt-4 border-t border-(--line) bg-(--paper-2) px-4 py-20 sm:px-6 sm:py-24">
+        <section id="voice" className="scroll-mt-4 border-t-2 border-(--edge) bg-(--paper-2) px-4 py-20 sm:px-6 sm:py-24">
           <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[2fr_3fr]">
             <div>
-              <h2 className={sectionTitle}>{copy.voice.title}</h2>
-              <p className="mt-4 max-w-md leading-relaxed text-(--ink-2)">{copy.voice.lead}</p>
+              <Tag tone="fx-tag-mint">{fun.tags.voice}</Tag>
+              <h2 className={`${sectionTitle} mt-5`}>{copy.voice.title}</h2>
+              <p className="mt-4 max-w-md text-lg leading-relaxed text-(--ink-2)">{copy.voice.lead}</p>
             </div>
-            <dl className="grid gap-x-8 gap-y-7 sm:grid-cols-2">
+            <dl className="fx-points-grid">
               {copy.voice.points.map((point) => (
-                <div key={point.title}>
-                  <dt className="font-bold">{point.title}</dt>
-                  <dd className="mt-1.5 text-[15px] leading-relaxed text-(--ink-2)">{point.body}</dd>
+                <div key={point.title} className="fx-card fx-point">
+                  <dt>{point.title}</dt>
+                  <dd>{point.body}</dd>
                 </div>
               ))}
             </dl>
@@ -742,24 +847,30 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
         </section>
 
         {/* ── Self-host ────────────────────────────────────────────── */}
-        <section id="self-host" className="scroll-mt-4 bg-(--slab) px-4 py-20 text-white sm:px-6 sm:py-24">
+        <section id="self-host" className="scroll-mt-4 border-y-2 border-(--edge) bg-(--slab) px-4 py-20 text-white sm:px-6 sm:py-24">
           <div className="mx-auto grid max-w-6xl items-center gap-12 lg:grid-cols-2">
             <div>
-              <h2 className={sectionTitle}>{copy.selfHost.title}</h2>
-              <p className="mt-4 max-w-lg leading-relaxed text-white/75">{copy.selfHost.body}</p>
-              <ul className="mt-5 list-disc space-y-1.5 pl-5 text-[15px] text-white/85 marker:text-white/40">
+              <Tag tone="fx-tag-violet">{fun.tags.selfHost}</Tag>
+              <h2 className={`${sectionTitle} mt-5`}>{copy.selfHost.title}</h2>
+              <p className="mt-4 max-w-lg text-lg leading-relaxed text-white/75">{copy.selfHost.body}</p>
+              <ul className="fx-plate-points">
                 {copy.selfHost.points.map((point) => (
-                  <li key={point}>{withCode(point)}</li>
+                  <li key={point} className="!text-white/85">{withCode(point)}</li>
                 ))}
               </ul>
-              <a href={SELF_HOST_GUIDE} className="mt-7 inline-block font-semibold text-white underline decoration-white/40 underline-offset-4 hover:decoration-white">
+              <a href={SELF_HOST_GUIDE} className="fx-key fx-key-butter mt-8">
                 {copy.selfHost.guide}
               </a>
             </div>
-            <div className="overflow-hidden rounded-xl border border-white/10 bg-[#0e0b14]">
-              <div className="flex h-11 items-center justify-between border-b border-white/10 px-4">
-                <span className="font-mono text-xs text-white/50">terminal</span>
-                <CopyButton text={SELF_HOST} labels={{ copy: copy.selfHost.copy, copied: copy.selfHost.copied }} />
+            <div className="fx-terminal">
+              <div className="fx-terminal-bar">
+                <i className="bg-[#ff5d6c]" />
+                <i className="bg-[#ffd84d]" />
+                <i className="bg-[#3ccf9e]" />
+                <span className="ml-2 font-mono text-xs text-white/50">terminal</span>
+                <span className="ml-auto">
+                  <CopyButton text={SELF_HOST} labels={{ copy: copy.selfHost.copy, copied: copy.selfHost.copied }} />
+                </span>
               </div>
               <pre className="overflow-x-auto p-5 font-mono text-[14px] leading-7 text-[#b8f5c9]">
                 {SELF_HOST.split("\n").map((line) => (
@@ -774,15 +885,18 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
         {/* ── FAQ ──────────────────────────────────────────────────── */}
         <section id="faq" className="scroll-mt-4 px-4 py-20 sm:px-6 sm:py-28">
           <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[1fr_2fr]">
-            <h2 className={sectionTitle}>{copy.faq.title}</h2>
-            <div className="lp-faq divide-y divide-(--line) border-y border-(--line)">
+            <div>
+              <Tag tone="fx-tag-berry">{fun.tags.faq}</Tag>
+              <h2 className={`${sectionTitle} mt-5`}>{copy.faq.title}</h2>
+            </div>
+            <div className="fx-faq">
               {copy.faq.items.map((item, i) => (
-                <details key={item.q} open={i === 0} className="group py-1">
-                  <summary className="flex items-center justify-between gap-6 py-4 text-lg font-semibold">{item.q}</summary>
+                <details key={item.q} open={i === 0}>
+                  <summary>{item.q}</summary>
                   <p className="max-w-[62ch] pb-5 leading-relaxed text-(--ink-2)">{item.a}</p>
                 </details>
               ))}
-              <p className="py-5 leading-relaxed text-(--ink-2)">
+              <p className="pt-6 leading-relaxed text-(--ink-2)">
                 {copy.faq.moreBefore}
                 <a href={helpPath(lang)} className="font-semibold text-(--violet) underline underline-offset-2">
                   {copy.faq.moreLink}
@@ -795,37 +909,42 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
 
         {/* ── One last nudge ───────────────────────────────────────── */}
         <section className="px-4 pb-20 sm:px-6 sm:pb-28">
-          <div className="mx-auto flex max-w-6xl flex-col items-center gap-8 rounded-3xl border border-(--line) bg-(--violet-tint) px-6 py-12 text-center md:flex-row md:gap-12 md:px-14 md:text-left">
-            <span className="shrink-0">
-              <Hoffy size={132} motion="wave" id="hoffy-closing" />
+          <div className="fx-closing mx-auto flex max-w-6xl flex-col items-center gap-8 px-6 py-14 text-center md:flex-row md:gap-12 md:px-14 md:text-left">
+            <span className="relative shrink-0">
+              <Hoffy size={170} motion="wave" pose="cheer" face="excited" costume="party" id="hoffy-closing" />
             </span>
-            <div className="min-w-0 flex-1">
-              <h2 className={sectionTitle}>{copy.closing.title}</h2>
-              <p className="mt-3 max-w-xl leading-relaxed text-(--ink-2) max-md:mx-auto">{copy.closing.body}</p>
+            <div className="relative min-w-0 flex-1">
+              <h2 className={sectionTitle}>
+                <Syrupy parts={fun.closing.title} />
+              </h2>
+              <p className="mt-8 max-w-xl text-lg leading-relaxed text-white/85 max-md:mx-auto">{fun.closing.body}</p>
             </div>
-            <div className="flex shrink-0 flex-wrap justify-center gap-3">
-              <a href={APP_URL} className={primaryButton}>{copy.hero.open}</a>
-              <a href={sectionHref(lang, "download")} className={secondaryButton}>{copy.hero.downloadGeneric}</a>
+            <div className="relative flex shrink-0 flex-col flex-wrap justify-center gap-4">
+              <a href={APP_URL} className="fx-key fx-key-butter">{copy.hero.open} →</a>
+              <a href={sectionHref(lang, "download")} className="fx-key fx-key-ghost">{copy.hero.downloadGeneric}</a>
             </div>
           </div>
         </section>
 
         {/* ── About ────────────────────────────────────────────────── */}
-        <section className="border-t border-(--line) px-4 py-16 sm:px-6">
+        <section className="border-t-2 border-(--edge) px-4 py-16 sm:px-6">
           <div className="mx-auto flex max-w-6xl flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-            <p className="max-w-2xl leading-relaxed text-(--ink-2)">{copy.about.body}</p>
+            <div className="flex items-center gap-4">
+              <Hoffy size={64} motion="idle" face="wink" pose="rest" legs={false} id="hoffy-about" />
+              <p className="max-w-2xl leading-relaxed text-(--ink-2)">{copy.about.body}</p>
+            </div>
             <div className="flex flex-wrap gap-3">
-              {lounge && <a href={COMMUNITY_URL} className={secondaryButton}>{copy.community.button}</a>}
-              <a href={REPO} className={secondaryButton}>
+              {lounge && <a href={COMMUNITY_URL} className="fx-key fx-key-sm fx-key-ghost">{copy.community.button}</a>}
+              <a href={REPO} className="fx-key fx-key-sm fx-key-ghost">
                 <GithubMark className="h-4 w-4" /> {copy.about.github}
               </a>
               {KOFI_URL && (
-                <a href={KOFI_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                <a href={KOFI_URL} target="_blank" rel="noopener noreferrer" className="fx-key fx-key-sm fx-key-ghost">
                   <Coffee className="h-4 w-4" /> {copy.about.kofi}
                 </a>
               )}
               {GITHUB_SPONSORS_URL && (
-                <a href={GITHUB_SPONSORS_URL} target="_blank" rel="noopener noreferrer" className={secondaryButton}>
+                <a href={GITHUB_SPONSORS_URL} target="_blank" rel="noopener noreferrer" className="fx-key fx-key-sm fx-key-ghost">
                   <Heart className="h-4 w-4 text-[#ea4aaa]" /> {copy.about.sponsors}
                 </a>
               )}
