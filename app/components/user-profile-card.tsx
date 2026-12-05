@@ -440,7 +440,7 @@ export function UserProfileCard({
                 {member.globalName} ·
               </span>
             )}
-            <span className="profile-username">@{member.username}</span>
+            <span className="profile-username">@{member.username}{member.home ? `@${member.home}` : ""}</span>
             {member.pronouns && (
               <span className="profile-pronouns-tag">• {member.pronouns}</span>
             )}

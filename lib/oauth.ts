@@ -292,7 +292,7 @@ export function sanitizeUsernameBase(candidate: string | null | undefined): stri
   return "hoffle_user";
 }
 
-async function allocateUniqueUsername(db: D1Database, preferred: string | null): Promise<string> {
+export async function allocateUniqueUsername(db: D1Database, preferred: string | null): Promise<string> {
   const base = sanitizeUsernameBase(preferred);
   const direct = await db
     .prepare("SELECT 1 FROM users WHERE username_lower = ?")

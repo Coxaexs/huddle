@@ -1,3 +1,4 @@
+import { isFederatedUser } from "@/lib/federation-join";
 import { currentUser, isInstanceAdmin, unauthorized } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import {
@@ -45,6 +46,10 @@ export async function POST(request: Request) {
   }
   const user = await currentUser(request);
   if (!user) return unauthorized();
+  // Visitors from another Hoffle make servers on their own Hoffle.
+  if (isFederatedUser(user)) {
+    return Response.json({ error: "Your account lives on another Hoffle. Make servers there." }, { status: 403 });
+  }
   await ensureSchema(db);
 
   const body = (await request.json().catch(() => ({}))) as {

@@ -119,7 +119,7 @@ export function ProfileCard({
               {online ? t("chat.profileCard.online") : t("chat.profileCard.offline")}
             </span>
           </div>
-          <div className="profile-handle">@{member.username}</div>
+          <div className="profile-handle">@{member.username}{member.home ? `@${member.home}` : ""}</div>
           {member.tagline && (
             <div className="profile-tagline" title={member.tagline}>
               {member.tagline}

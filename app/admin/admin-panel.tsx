@@ -25,16 +25,17 @@ import {
   Trash2,
   Flag,
   File,
-  TrendingUp, ShieldAlert } from "lucide-react";
+  TrendingUp, ShieldAlert, Network } from "lucide-react";
 import type { AdminAuditEntry, AdminFeature, AdminOverview, AdminServer, AdminUser } from "@/lib/admin";
 import type { PublicUser } from "@/lib/users";
 import { apiFetch, basePath } from "../lib/client";
 import { BigFilesTab } from "./big-files-tab";
 import { GrowthTab } from "./growth-tab";
+import { FederationTab } from "./federation-tab";
 import { ConfirmDialog, FilesTab, InvitesTab, MessagesTab, MusixmatchUsageCard, ReportsTab, ServerPeek, SongsTab, VoiceTab, type ConfirmRequest } from "./admin-tools";
 import "./admin.css";
 
-type Tab = "overview" | "growth" | "hosts" | "users" | "bigfiles" | "servers" | "messages" | "reports" | "takedowns" | "files" | "invites" | "voice" | "songs" | "audit" | "features";
+type Tab = "overview" | "growth" | "hosts" | "users" | "bigfiles" | "servers" | "messages" | "reports" | "takedowns" | "files" | "invites" | "voice" | "songs" | "audit" | "features" | "federation";
 
 interface AdminData {
   overview: AdminOverview;
@@ -167,6 +168,7 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Activity }> = [
   { id: "songs", label: "Songs", icon: Music },
   { id: "audit", label: "Audit log", icon: ScrollText },
   { id: "features", label: "Features", icon: ToggleLeft },
+  { id: "federation", label: "Federation", icon: Network },
 ];
 
 const SERVICE_LABELS: Record<string, string> = {
@@ -1134,6 +1136,8 @@ export function AdminPanel() {
         <SongsTab confirm={setConfirming} />
       ) : tab === "audit" ? (
         <AuditTab audit={data.audit} />
+      ) : tab === "federation" ? (
+        <FederationTab />
       ) : (
         <FeaturesTab features={data.features} onToggle={(id, off) => void toggleFeature(id, off)} busy={busy} />
       )}

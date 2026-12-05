@@ -171,6 +171,8 @@ function profileFields(user: User) {
     customCss: user.custom_css || null,
     // Instance admins' profile CSS is used as written (see scopeProfileCss).
     customTheme: user.custom_theme || null,
+    // People who came from another Hoffle (docs/federation.md): their home instance.
+    ...(user.signup_source?.startsWith("federation:") ? { home: user.signup_source.slice("federation:".length) } : {}),
   };
 }
 

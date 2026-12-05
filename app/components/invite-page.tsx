@@ -27,6 +27,10 @@ const COPY = {
     goneBody: "It may have expired or been used up. Ask whoever sent it for a new one.",
     open: "Open Hoffle",
     about: "What's Hoffle?",
+    remoteTitle: "Have a Hoffle account somewhere else?",
+    remoteBody: "Join with it, no new account needed. Type where your account lives:",
+    remotePlaceholder: "e.g. chat.hoffle.online",
+    remoteButton: "Join with that account",
   },
   tr: {
     invitedYou: (name: string) => `${name} seni davet etti:`,
@@ -42,6 +46,10 @@ const COPY = {
     goneBody: "Süresi dolmuş ya da kullanım hakkı bitmiş olabilir. Gönderen kişiden yenisini iste.",
     open: "Hoffle'ı aç",
     about: "Hoffle nedir?",
+    remoteTitle: "Başka bir Hoffle'da hesabın mı var?",
+    remoteBody: "Onunla katıl, yeni hesap gerekmez. Hesabının olduğu adresi yaz:",
+    remotePlaceholder: "örn. chat.hoffle.online",
+    remoteButton: "O hesapla katıl",
   },
 } as const;
 
@@ -93,7 +101,15 @@ function ServerIcon({ server }: { server: NonNullable<InvitePreview["server"]> }
 const button =
   "inline-flex h-12 w-full items-center justify-center rounded-xl bg-(--violet-fill) px-5 text-[16px] font-semibold text-white transition hover:bg-(--violet-fill-hover)";
 
-export function InvitePage({ preview, joinUrl, appUrl, lang }: { preview: InvitePreview | null; joinUrl: string; appUrl: string; lang: InviteLang }) {
+/** "Join with your Hoffle account": only when this server takes people from other Hoffles. */
+export interface RemoteJoin {
+  /** /api/federation/start on the server's own Hoffle. */
+  action: string;
+  code: string;
+  error: string | null;
+}
+
+export function InvitePage({ preview, joinUrl, appUrl, lang, remote }: { preview: InvitePreview | null; joinUrl: string; appUrl: string; lang: InviteLang; remote?: RemoteJoin | null }) {
   const t = COPY[lang];
   const counts = preview?.server ? shownCounts(preview.server) : null;
   return (
@@ -134,6 +150,30 @@ export function InvitePage({ preview, joinUrl, appUrl, lang }: { preview: Invite
                 {preview.server ? t.join(preview.server.name) : t.joinHoffle}
               </a>
               <p className="mt-3 text-[13px] text-(--muted)">{t.already}</p>
+              {remote && (
+                <form action={remote.action} method="get" className="mt-6 border-t border-(--line) pt-5 text-left">
+                  <p className="text-[15px] font-semibold">{t.remoteTitle}</p>
+                  <p className="mt-1 text-[14px] leading-relaxed text-(--ink-2)">{t.remoteBody}</p>
+                  <input type="hidden" name="invite" value={remote.code} />
+                  <div className="mt-3 flex gap-2">
+                    <input
+                      name="home"
+                      required
+                      inputMode="url"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      placeholder={t.remotePlaceholder}
+                      aria-label={t.remoteTitle}
+                      className="h-11 min-w-0 flex-1 rounded-xl border border-(--line) bg-(--paper) px-3 text-[15px] text-(--ink)"
+                    />
+                    <button type="submit" className="h-11 shrink-0 rounded-xl border border-(--line) px-4 text-[14px] font-semibold text-(--ink) hover:border-(--ink)">
+                      {t.remoteButton}
+                    </button>
+                  </div>
+                  {remote.error && <p role="alert" className="mt-2 text-[14px] text-[#c0392b]">{remote.error}</p>}
+                </form>
+              )}
               <p className="mt-6 border-t border-(--line) pt-5 text-left text-[14px] leading-relaxed text-(--ink-2)">{t.what}</p>
             </>
           ) : (

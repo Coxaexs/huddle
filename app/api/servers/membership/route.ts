@@ -1,3 +1,4 @@
+import { isFederatedUser, serverAllowsRemote } from "@/lib/federation-join";
 import { awardAndNotify } from "@/lib/achievements";
 import { afterResponse } from "@/lib/after-response";
 import { currentUser, unauthorized } from "@/lib/auth";
@@ -95,6 +96,13 @@ export async function POST(request: Request) {
         channelId: invite.channel_id,
         servers: await listServers(db, user.id),
       });
+    }
+    // People from another Hoffle only get into servers that said yes to them.
+    if (isFederatedUser(user) && !(await serverAllowsRemote(db, server.id))) {
+      return Response.json(
+        { error: "This server only takes accounts from this Hoffle." },
+        { status: 403 },
+      );
     }
     // A banned user cannot invite themselves back in.
     const banned = await db
