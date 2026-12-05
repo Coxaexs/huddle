@@ -394,6 +394,9 @@ async function handleRequest(
       }
       if (url.pathname === "/" && isLanding) {
         target.pathname = `${effectiveBasePath}/landing`;
+      } else if (url.pathname === "/.well-known/hoffle") {
+        // Federation: this instance's public key (docs/federation.md).
+        target.pathname = `${effectiveBasePath}/api/federation/instance`;
       } else {
         const sub = url.pathname.startsWith("/") ? url.pathname : `/${url.pathname}`;
         target.pathname = `${effectiveBasePath}${sub}`;
