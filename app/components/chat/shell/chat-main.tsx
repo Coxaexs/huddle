@@ -184,6 +184,7 @@ export function renderChatMain(v: ShellRenderState) {
       activeScreenShare={activeScreenShare}
       voiceParticipants={voiceParticipants}
       activeDm={activeDm}
+      currentUserId={user?.id}
       voice={voice}
       streamPreferenceFor={streamPreferenceFor}
       toggleStreamMute={toggleStreamMute}

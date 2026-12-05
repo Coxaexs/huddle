@@ -3,10 +3,14 @@ import {
   computeKeyFingerprint,
   computeSafetyNumber,
   decryptDmMessage,
+  decryptKeyBackup,
   E2EE_PREFIX,
   encryptDmMessage,
+  encryptKeyBackup,
   generateIdentityKeyPair,
+  generateRecoveryCode,
   isEncryptedContent,
+  isValidEncryptedBackup,
   isValidPublicJwk,
   parseE2eeEnvelope,
 } from "./e2ee";
@@ -110,5 +114,39 @@ describe("DM End-to-End Encryption (lib/e2ee)", () => {
     const snBA = await computeSafetyNumber([bob.publicKey, alice.publicKey]);
     expect(snAB).toBe(snBA);
     expect(snAB).toMatch(/^\d{5}( \d{5}){5}$/);
+  });
+
+  it("encrypts and restores a key backup with a recovery code and decrypts old DMs", async () => {
+    const alice = await generateIdentityKeyPair();
+    const bob = await generateIdentityKeyPair();
+    const channelId = "dm-backup-test";
+
+    const oldMessage = await encryptDmMessage("Old message before switching phones", channelId, [
+      { id: alice.keyId, publicKey: alice.publicKey },
+      { id: bob.keyId, publicKey: bob.publicKey },
+    ]);
+
+    const code = generateRecoveryCode();
+    expect(code).toMatch(/^[A-Z2-9]{4}(-[A-Z2-9]{4}){5}$/);
+
+    const backup = await encryptKeyBackup(alice, code);
+    expect(isValidEncryptedBackup(backup)).toBe(true);
+
+    // Wrong passphrase fails cleanly
+    expect(await decryptKeyBackup(backup, "WRONG-CODE-1234")).toBeNull();
+
+    // Correct passphrase restores Alice's keypair and decrypts the old DM
+    const restored = await decryptKeyBackup(backup, code);
+    expect(restored).not.toBeNull();
+    expect(restored!.keyId).toBe(alice.keyId);
+    expect(restored!.fingerprint).toBe(alice.fingerprint);
+
+    const decrypted = await decryptDmMessage(
+      oldMessage,
+      channelId,
+      restored!.keyId,
+      restored!.privateKey,
+    );
+    expect(decrypted).toBe("Old message before switching phones");
   });
 });

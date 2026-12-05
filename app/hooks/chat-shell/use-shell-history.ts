@@ -4,7 +4,10 @@ import { DM_HOME } from "../../lib/chat/constants";
 import { apiFetch, apiUrl } from "../../lib/client";
 import { getActiveThemeId, findThemeById, applyThemeToDocument, applyClientUiCss } from "@/lib/themes";
 import { mergeMessages } from "../../lib/chat/shell-helpers";
-import { decryptMessagesForUser } from "../../lib/dm-e2ee-store";
+import {
+  decryptMessagesForUser,
+  E2EE_KEYS_CHANGED_EVENT,
+} from "../../lib/dm-e2ee-store";
 import type { useShellVoice } from "./use-shell-voice";
 
 /**
@@ -113,6 +116,22 @@ export function useShellHistory(s: ReturnType<typeof useShellVoice>) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, activeChannelId]);
+
+  // Re-decrypt the open channel immediately after restoring an E2EE key backup.
+  useEffect(() => {
+    const onKeysChanged = () => {
+      const channelId = activeChannelRef.current;
+      if (!channelId || !user?.id) return;
+      void loadChannelPage(channelId)
+        .then((data) => {
+          if (activeChannelRef.current !== channelId) return;
+          setMessages(data.messages);
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener(E2EE_KEYS_CHANGED_EVENT, onKeysChanged);
+    return () => window.removeEventListener(E2EE_KEYS_CHANGED_EVENT, onKeysChanged);
+  }, [user?.id, loadChannelPage, activeChannelRef, setMessages]);
 
   // After a reconnect, catch up on what was missed without blanking the list
   // or losing the scroll position: merge the latest page into what is shown.

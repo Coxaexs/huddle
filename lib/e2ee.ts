@@ -60,6 +60,24 @@ export interface GeneratedIdentityKey {
   fingerprint: string;
 }
 
+/** Client-encrypted private key backup stored on the server (zero-knowledge). */
+export interface EncryptedKeyBackup {
+  v: 1;
+  kdf: "PBKDF2-SHA256";
+  iterations: number;
+  /** 16-byte random salt, base64url. */
+  salt: string;
+  /** 12-byte AES-GCM IV, base64url. */
+  iv: string;
+  /** AES-256-GCM ciphertext of JSON-encoded GeneratedIdentityKey, base64url. */
+  ct: string;
+}
+
+const BACKUP_KDF_ITERATIONS = 250_000;
+const BACKUP_AAD = "hoffle-e2ee-backup-v1";
+/** Unambiguous Crockford-like alphabet for human-readable recovery codes. */
+const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -377,6 +395,141 @@ export async function decryptDmMessage(
       fromBase64Url(envelope.ct),
     );
     return decoder.decode(plaintext);
+  } catch {
+    return null;
+  }
+}
+
+/** Validates the shape of a client-encrypted key backup payload. */
+export function isValidEncryptedBackup(raw: unknown): raw is EncryptedKeyBackup {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const obj = raw as Record<string, unknown>;
+  const b64url = /^[A-Za-z0-9_-]+$/;
+  return (
+    obj.v === 1 &&
+    obj.kdf === "PBKDF2-SHA256" &&
+    typeof obj.iterations === "number" &&
+    Number.isInteger(obj.iterations) &&
+    obj.iterations >= 100_000 &&
+    obj.iterations <= 2_000_000 &&
+    typeof obj.salt === "string" &&
+    obj.salt.length >= 16 &&
+    obj.salt.length <= 64 &&
+    b64url.test(obj.salt) &&
+    typeof obj.iv === "string" &&
+    obj.iv.length >= 12 &&
+    obj.iv.length <= 32 &&
+    b64url.test(obj.iv) &&
+    typeof obj.ct === "string" &&
+    obj.ct.length >= 32 &&
+    obj.ct.length <= 8192 &&
+    b64url.test(obj.ct)
+  );
+}
+
+/** Generates a 24-character human-readable recovery code (6 groups of 4 chars, ~120 bits entropy). */
+export function generateRecoveryCode(): string {
+  const bytes = randomBytes(24);
+  let raw = "";
+  for (let i = 0; i < 24; i += 1) {
+    raw += RECOVERY_ALPHABET[bytes[i] % RECOVERY_ALPHABET.length];
+  }
+  return raw.match(/.{1,4}/g)?.join("-") ?? raw;
+}
+
+async function deriveBackupKey(
+  passphrase: string,
+  salt: Uint8Array<ArrayBuffer>,
+  iterations: number,
+): Promise<CryptoKey> {
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(passphrase),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+/**
+ * Encrypts a device's identity keypair with a user-chosen passphrase or recovery code.
+ * The server stores only the returned ciphertext blob and never sees the passphrase or private key.
+ */
+export async function encryptKeyBackup(
+  identity: GeneratedIdentityKey,
+  passphrase: string,
+): Promise<EncryptedKeyBackup> {
+  const secret = passphrase.trim();
+  if (secret.length < 6) {
+    throw new Error("Recovery passphrase must be at least 6 characters.");
+  }
+  const salt = randomBytes(16);
+  const iv = randomBytes(12);
+  const key = await deriveBackupKey(secret, salt, BACKUP_KDF_ITERATIONS);
+  const payload = JSON.stringify({
+    keyId: identity.keyId,
+    publicKey: sanitizePublicJwk(identity.publicKey),
+    privateKey: identity.privateKey,
+    fingerprint: identity.fingerprint,
+  });
+  const ct = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv, additionalData: encoder.encode(BACKUP_AAD) },
+      key,
+      encoder.encode(payload),
+    ),
+  );
+  return {
+    v: 1,
+    kdf: "PBKDF2-SHA256",
+    iterations: BACKUP_KDF_ITERATIONS,
+    salt: toBase64Url(salt),
+    iv: toBase64Url(iv),
+    ct: toBase64Url(ct),
+  };
+}
+
+/**
+ * Decrypts a stored key backup using the user's recovery passphrase/code.
+ * Returns the restored identity keypair, or `null` if the passphrase is wrong.
+ */
+export async function decryptKeyBackup(
+  backup: EncryptedKeyBackup,
+  passphrase: string,
+): Promise<GeneratedIdentityKey | null> {
+  if (!isValidEncryptedBackup(backup)) return null;
+  const secret = passphrase.trim();
+  if (!secret) return null;
+  try {
+    const key = await deriveBackupKey(secret, fromBase64Url(backup.salt), backup.iterations);
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: fromBase64Url(backup.iv), additionalData: encoder.encode(BACKUP_AAD) },
+      key,
+      fromBase64Url(backup.ct),
+    );
+    const parsed = JSON.parse(decoder.decode(plain)) as Partial<GeneratedIdentityKey>;
+    if (
+      typeof parsed.keyId !== "string" ||
+      !isValidPublicJwk(parsed.publicKey) ||
+      !parsed.privateKey ||
+      typeof parsed.privateKey !== "object" ||
+      typeof parsed.fingerprint !== "string"
+    ) {
+      return null;
+    }
+    return {
+      keyId: parsed.keyId,
+      publicKey: sanitizePublicJwk(parsed.publicKey),
+      privateKey: parsed.privateKey,
+      fingerprint: parsed.fingerprint,
+    };
   } catch {
     return null;
   }

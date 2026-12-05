@@ -18,7 +18,7 @@ export const DEFAULT_SERVER_ID = "hangout";
  * reports which version its schema matches. All statements in `migrate()` stay
  * idempotent, so applying an older version to a newer DB is a no-op.
  */
-export const SCHEMA_VERSION = 37;
+export const SCHEMA_VERSION = 38;
 
 /**
  * DM conversations live in the channels table so messages, pins and deletes all
@@ -1893,6 +1893,14 @@ async function migrate(db: D1Database): Promise<void> {
       last_seen_at TEXT NOT NULL
     )`),
     db.prepare("CREATE INDEX IF NOT EXISTS user_e2ee_keys_user_idx ON user_e2ee_keys(user_id)"),
+    // Zero-knowledge client-encrypted key backups (PBKDF2-SHA256 + AES-256-GCM)
+    // so users can restore their DM history on new devices with their recovery passphrase.
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_e2ee_backups (
+      user_id TEXT PRIMARY KEY,
+      key_id TEXT NOT NULL,
+      encrypted_backup TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
   ]);
 
   await seedDefaultServer(db);

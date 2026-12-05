@@ -36,6 +36,7 @@ export function ChatHeader({
   activeScreenShare,
   voiceParticipants,
   activeDm,
+  currentUserId,
   voice,
   streamPreferenceFor,
   toggleStreamMute,
@@ -91,6 +92,7 @@ export function ChatHeader({
   activeScreenShare: { streamerName: string; isScreen: boolean; streamId?: string; participantId?: string; self?: boolean; } | null;
   voiceParticipants: VoiceParticipant[];
   activeDm: DmSummary | null;
+  currentUserId?: string;
   voice: VoiceApi;
   streamPreferenceFor: (streamId: string, userId?: string) => { volume: number; muted: boolean; };
   toggleStreamMute: (streamId: string, userId: string | undefined) => void;
@@ -223,7 +225,7 @@ export function ChatHeader({
                 ) : null;
               })()}
               {!stageChannel && inDmHome && activeDm && (
-                <DmE2eeBadge channelId={activeDm.channelId} />
+                <DmE2eeBadge channelId={activeDm.channelId} userId={currentUserId} />
               )}
             </div>
             <div className="header-actions items-center" {...tb.bar()}>

@@ -22,7 +22,11 @@ import { installEcoMode } from "@/app/lib/eco-mode";
 import { adoptLayout, installLayout } from "@/app/lib/layout-store";
 import { avatarForShownName } from "@/lib/avatar-initial";
 import { adoptNotifyPrefs } from "../../lib/notify-prefs-store";
-import { decryptDmSummariesForUser, ensureMyE2eeKey } from "../../lib/dm-e2ee-store";
+import {
+  decryptDmSummariesForUser,
+  E2EE_KEYS_CHANGED_EVENT,
+  ensureMyE2eeKey,
+} from "../../lib/dm-e2ee-store";
 
 /** ChatShell, part 2 of 9. The signed-in session: loading servers, members, friends, prefs and unread counts; message and invite links; permissions and the active server/channel/DM. */
 export function useShellSession(s: ReturnType<typeof useShellState>) {
@@ -81,6 +85,16 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     setDms(decrypted);
     return decrypted;
   }, []);
+
+  // Re-decrypt DM sidebar previews immediately after restoring an E2EE key backup.
+  useEffect(() => {
+    if (!user?.id) return;
+    const onKeysChanged = () => {
+      void loadDms().catch(() => undefined);
+    };
+    window.addEventListener(E2EE_KEYS_CHANGED_EVENT, onKeysChanged);
+    return () => window.removeEventListener(E2EE_KEYS_CHANGED_EVENT, onKeysChanged);
+  }, [user?.id, loadDms]);
 
   const loadFriendsCount = useCallback(async () => {
     try {

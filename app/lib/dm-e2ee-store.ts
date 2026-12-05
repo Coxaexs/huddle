@@ -9,13 +9,16 @@
 import {
   computeSafetyNumber,
   decryptDmMessage,
+  decryptKeyBackup,
   ENCRYPTED_FALLBACK_TEXT,
   encryptDmMessage,
+  encryptKeyBackup,
   generateIdentityKeyPair,
   isEncryptedContent,
   isValidPublicJwk,
   type E2eeDeviceKey,
   type E2eePublicJwk,
+  type EncryptedKeyBackup,
 } from "@/lib/e2ee";
 import type { PublicDeviceKey } from "@/app/api/e2ee/keys/route";
 import { apiFetch } from "./client";
@@ -27,6 +30,8 @@ const IDB_VERSION = 1;
 const LS_PREFIX = "hoffle_e2ee_v1:";
 const KEY_BUNDLE_TTL_MS = 60_000;
 
+export const E2EE_KEYS_CHANGED_EVENT = "hoffle:e2ee-keys-changed";
+
 export interface StoredIdentity {
   keyId: string;
   publicKey: E2eePublicJwk;
@@ -34,6 +39,17 @@ export interface StoredIdentity {
   fingerprint: string;
   /** Cached non-extractable CryptoKey handle for fast decryption. */
   privateCryptoKey?: CryptoKey;
+  /** Additional local keys retained after restoring a backup so no messages are lost. */
+  extraKeys?: StoredIdentity[];
+}
+
+export interface KeyBackupStatus {
+  hasBackup: boolean;
+  /** True when this device already holds the backed-up keyId (either primary or extra). */
+  matchesThisDevice: boolean;
+  keyId?: string;
+  updatedAt?: string;
+  backup?: EncryptedKeyBackup;
 }
 
 export interface DmKeyMember {
@@ -125,13 +141,27 @@ async function readStoredRecord(userId: string): Promise<StoredIdentity | null> 
   return null;
 }
 
-async function writeStoredRecord(userId: string, record: StoredIdentity): Promise<void> {
-  const serializable = {
+function serializeIdentity(record: StoredIdentity): Record<string, unknown> {
+  return {
     keyId: record.keyId,
     publicKey: record.publicKey,
     privateKey: record.privateKey,
     fingerprint: record.fingerprint,
+    ...(record.extraKeys?.length
+      ? {
+          extraKeys: record.extraKeys.map((k) => ({
+            keyId: k.keyId,
+            publicKey: k.publicKey,
+            privateKey: k.privateKey,
+            fingerprint: k.fingerprint,
+          })),
+        }
+      : {}),
   };
+}
+
+async function writeStoredRecord(userId: string, record: StoredIdentity): Promise<void> {
+  const serializable = serializeIdentity(record);
   const db = await openKeyDb();
   if (db) {
     try {
@@ -373,10 +403,26 @@ export async function decryptDmText(
     identity.keyId,
     identity.privateCryptoKey || identity.privateKey,
   );
-  if (decrypted === null) {
-    return { text: ENCRYPTED_FALLBACK_TEXT, state: "undecryptable" };
+  if (decrypted !== null) {
+    return { text: decrypted, state: "decrypted" };
   }
-  return { text: decrypted, state: "decrypted" };
+  if (identity.extraKeys?.length) {
+    for (const extra of identity.extraKeys) {
+      if (!extra.privateCryptoKey) {
+        extra.privateCryptoKey = await importPrivateKeyHandle(extra.privateKey);
+      }
+      const alt = await decryptDmMessage(
+        text,
+        channelId,
+        extra.keyId,
+        extra.privateCryptoKey || extra.privateKey,
+      );
+      if (alt !== null) {
+        return { text: alt, state: "decrypted" };
+      }
+    }
+  }
+  return { text: ENCRYPTED_FALLBACK_TEXT, state: "undecryptable" };
 }
 
 /** Transparently decrypts a single Message object if its text is an E2EE envelope. */
@@ -468,4 +514,136 @@ export async function decryptDmSummariesForUser(
       return { ...dm, lastMessage: res.text };
     }),
   );
+}
+
+function hasKeyId(identity: StoredIdentity | null, keyId: string | undefined): boolean {
+  if (!identity || !keyId) return false;
+  if (identity.keyId === keyId) return true;
+  return Boolean(identity.extraKeys?.some((k) => k.keyId === keyId));
+}
+
+/** Checks whether the signed-in user has an encrypted key backup on the server. */
+export async function getKeyBackupStatus(userId: string): Promise<KeyBackupStatus> {
+  if (!userId || !isWebCryptoAvailable()) {
+    return { hasBackup: false, matchesThisDevice: false };
+  }
+  const [identity, res] = await Promise.all([
+    ensureMyE2eeKey(userId),
+    apiFetch<{
+      hasBackup: boolean;
+      keyId?: string;
+      updatedAt?: string;
+      backup?: EncryptedKeyBackup;
+    }>("/api/e2ee/backup").catch(() => ({ hasBackup: false as const })),
+  ]);
+  if (!res.hasBackup || !res.keyId || !res.backup) {
+    return { hasBackup: false, matchesThisDevice: false };
+  }
+  return {
+    hasBackup: true,
+    matchesThisDevice: hasKeyId(identity, res.keyId),
+    keyId: res.keyId,
+    updatedAt: res.updatedAt,
+    backup: res.backup,
+  };
+}
+
+/**
+ * Encrypts this device's primary identity keypair with `passphrase` and saves
+ * the zero-knowledge ciphertext backup on the server.
+ */
+export async function createKeyBackup(
+  userId: string,
+  passphrase: string,
+): Promise<{ ok: true; updatedAt: string }> {
+  const identity = await ensureMyE2eeKey(userId);
+  if (!identity) {
+    throw new Error("Encryption is not available on this device.");
+  }
+  const backup = await encryptKeyBackup(
+    {
+      keyId: identity.keyId,
+      publicKey: identity.publicKey,
+      privateKey: identity.privateKey,
+      fingerprint: identity.fingerprint,
+    },
+    passphrase,
+  );
+  const res = await apiFetch<{ ok: true; updatedAt: string }>("/api/e2ee/backup", {
+    method: "POST",
+    body: JSON.stringify({ keyId: identity.keyId, backup }),
+  });
+  return res;
+}
+
+/**
+ * Restores the user's backed-up identity keypair onto this device using their
+ * recovery passphrase/code. Preserves any existing local key in `extraKeys` so
+ * no messages are lost in either direction.
+ */
+export async function restoreKeyBackup(
+  userId: string,
+  passphrase: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const status = await getKeyBackupStatus(userId);
+  if (!status.hasBackup || !status.backup) {
+    return { ok: false, error: "No encrypted backup found." };
+  }
+  const restored = await decryptKeyBackup(status.backup, passphrase);
+  if (!restored) {
+    return { ok: false, error: "Wrong recovery passphrase or code." };
+  }
+
+  const current = identityCache.get(userId) || (await readStoredRecord(userId));
+  const extraMap = new Map<string, StoredIdentity>();
+  if (current && current.keyId !== restored.keyId) {
+    extraMap.set(current.keyId, {
+      keyId: current.keyId,
+      publicKey: current.publicKey,
+      privateKey: current.privateKey,
+      fingerprint: current.fingerprint,
+      privateCryptoKey: current.privateCryptoKey,
+    });
+  }
+  for (const k of current?.extraKeys || []) {
+    if (k.keyId !== restored.keyId) extraMap.set(k.keyId, k);
+  }
+
+  const nextIdentity: StoredIdentity = {
+    keyId: restored.keyId,
+    publicKey: restored.publicKey,
+    privateKey: restored.privateKey,
+    fingerprint: restored.fingerprint,
+    privateCryptoKey: await importPrivateKeyHandle(restored.privateKey),
+    extraKeys: Array.from(extraMap.values()),
+  };
+
+  await writeStoredRecord(userId, nextIdentity);
+  identityCache.set(userId, nextIdentity);
+
+  // Register the restored key so it stays active on the server.
+  try {
+    await apiFetch("/api/e2ee/keys", {
+      method: "POST",
+      body: JSON.stringify({
+        keyId: nextIdentity.keyId,
+        publicKey: nextIdentity.publicKey,
+        deviceLabel: detectDeviceLabel(),
+      }),
+    });
+    registeredKeys.add(`${userId}:${nextIdentity.keyId}`);
+  } catch {
+    // Non-fatal: local decryption still works immediately.
+  }
+
+  invalidateDmKeyBundle();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(E2EE_KEYS_CHANGED_EVENT));
+  }
+  return { ok: true };
+}
+
+/** Deletes the encrypted key backup from the server. */
+export async function deleteKeyBackup(): Promise<void> {
+  await apiFetch("/api/e2ee/backup", { method: "DELETE" });
 }
