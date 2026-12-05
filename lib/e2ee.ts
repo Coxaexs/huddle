@@ -60,11 +60,15 @@ export interface GeneratedIdentityKey {
   fingerprint: string;
 }
 
+export type KeyBackupMode = "password" | "pin";
+
 /** Client-encrypted private key backup stored on the server (zero-knowledge). */
 export interface EncryptedKeyBackup {
   v: 1;
   kdf: "PBKDF2-SHA256";
   iterations: number;
+  /** "password" = auto-unlocked with account login password; "pin" = protected by a 6-digit PIN or custom passphrase. */
+  mode?: KeyBackupMode;
   /** 16-byte random salt, base64url. */
   salt: string;
   /** 12-byte AES-GCM IV, base64url. */
@@ -408,6 +412,7 @@ export function isValidEncryptedBackup(raw: unknown): raw is EncryptedKeyBackup 
   return (
     obj.v === 1 &&
     obj.kdf === "PBKDF2-SHA256" &&
+    (obj.mode === undefined || obj.mode === "password" || obj.mode === "pin") &&
     typeof obj.iterations === "number" &&
     Number.isInteger(obj.iterations) &&
     obj.iterations >= 100_000 &&
@@ -465,10 +470,11 @@ async function deriveBackupKey(
 export async function encryptKeyBackup(
   identity: GeneratedIdentityKey,
   passphrase: string,
+  mode: KeyBackupMode = "pin",
 ): Promise<EncryptedKeyBackup> {
-  const secret = passphrase.trim();
-  if (secret.length < 6) {
-    throw new Error("Recovery passphrase must be at least 6 characters.");
+  const secret = mode === "password" ? passphrase : passphrase.trim();
+  if (mode === "password" ? secret.length < 1 : secret.length < 6) {
+    throw new Error("Recovery PIN or passphrase must be at least 6 characters.");
   }
   const salt = randomBytes(16);
   const iv = randomBytes(12);
@@ -490,6 +496,7 @@ export async function encryptKeyBackup(
     v: 1,
     kdf: "PBKDF2-SHA256",
     iterations: BACKUP_KDF_ITERATIONS,
+    mode,
     salt: toBase64Url(salt),
     iv: toBase64Url(iv),
     ct: toBase64Url(ct),
@@ -497,15 +504,15 @@ export async function encryptKeyBackup(
 }
 
 /**
- * Decrypts a stored key backup using the user's recovery passphrase/code.
- * Returns the restored identity keypair, or `null` if the passphrase is wrong.
+ * Decrypts a stored key backup using the user's recovery passphrase/code or account password.
+ * Returns the restored identity keypair, or `null` if the secret is wrong.
  */
 export async function decryptKeyBackup(
   backup: EncryptedKeyBackup,
   passphrase: string,
 ): Promise<GeneratedIdentityKey | null> {
   if (!isValidEncryptedBackup(backup)) return null;
-  const secret = passphrase.trim();
+  const secret = backup.mode === "password" ? passphrase : passphrase.trim();
   if (!secret) return null;
   try {
     const key = await deriveBackupKey(secret, fromBase64Url(backup.salt), backup.iterations);

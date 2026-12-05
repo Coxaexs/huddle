@@ -42,6 +42,7 @@ import { takeProfileEditorRequest } from "@/lib/profile-editor-request";
 import { takeSettingsTabRequest } from "@/lib/settings-request";
 import { VoiceTab } from "./settings/voice-tab";
 import { PasswordTab } from "./settings/password-tab";
+import { rekeyPasswordBackupIfActive } from "../lib/dm-e2ee-store";
 import { isNativeApp } from "../lib/native-app";
 import { InvitesTab } from "./settings/invites-tab";
 import { AppearanceTab } from "./settings/appearance-tab";
@@ -929,6 +930,7 @@ export function SettingsDialog({
         method: "POST",
         body: JSON.stringify({ current, next }),
       });
+      await rekeyPasswordBackupIfActive(user.id, next);
       setCurrent("");
       setNext("");
       setStatus("Password changed. Other devices were signed out.");

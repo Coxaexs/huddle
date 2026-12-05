@@ -6,6 +6,7 @@ import type { AccountSummary } from "@/lib/multi-account";
 import { apiFetch, apiUrl } from "../lib/client";
 import { useI18n } from "../lib/i18n-context";
 import { Avatar } from "./avatar";
+import { syncE2eeBackupWithPassword } from "../lib/dm-e2ee-store";
 
 interface AccountsPayload {
   accounts: AccountSummary[];
@@ -222,13 +223,15 @@ export function AddAccountModal({
     setError(null);
     setBusy(true);
     try {
+      let signedInUserId: string | undefined;
       if (twoFactorTicket) {
-        await apiFetch("/api/auth/two-factor", {
+        const res = await apiFetch<{ user?: { id: string } }>("/api/auth/two-factor", {
           method: "POST",
           body: JSON.stringify({ ticket: twoFactorTicket, code: code.trim() }),
         });
+        signedInUserId = res.user?.id;
       } else {
-        const res = await apiFetch<LoginResult>("/api/auth/login", {
+        const res = await apiFetch<LoginResult & { user?: { id: string } }>("/api/auth/login", {
           method: "POST",
           body: JSON.stringify({ username: identifier.trim(), password }),
         });
@@ -237,6 +240,10 @@ export function AddAccountModal({
           setBusy(false);
           return;
         }
+        signedInUserId = res.user?.id;
+      }
+      if (signedInUserId && password) {
+        await syncE2eeBackupWithPassword(signedInUserId, password);
       }
       window.location.reload();
     } catch (err) {

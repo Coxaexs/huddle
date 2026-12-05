@@ -19,6 +19,7 @@ import {
   type E2eeDeviceKey,
   type E2eePublicJwk,
   type EncryptedKeyBackup,
+  type KeyBackupMode,
 } from "@/lib/e2ee";
 import type { PublicDeviceKey } from "@/app/api/e2ee/keys/route";
 import { apiFetch } from "./client";
@@ -47,6 +48,8 @@ export interface KeyBackupStatus {
   hasBackup: boolean;
   /** True when this device already holds the backed-up keyId (either primary or extra). */
   matchesThisDevice: boolean;
+  /** "password" = automatic via account password; "pin" = user-enabled 6-digit PIN / passphrase. */
+  mode?: KeyBackupMode;
   keyId?: string;
   updatedAt?: string;
   backup?: EncryptedKeyBackup;
@@ -542,6 +545,7 @@ export async function getKeyBackupStatus(userId: string): Promise<KeyBackupStatu
   return {
     hasBackup: true,
     matchesThisDevice: hasKeyId(identity, res.keyId),
+    mode: res.backup.mode || "pin",
     keyId: res.keyId,
     updatedAt: res.updatedAt,
     backup: res.backup,
@@ -555,6 +559,7 @@ export async function getKeyBackupStatus(userId: string): Promise<KeyBackupStatu
 export async function createKeyBackup(
   userId: string,
   passphrase: string,
+  mode: KeyBackupMode = "pin",
 ): Promise<{ ok: true; updatedAt: string }> {
   const identity = await ensureMyE2eeKey(userId);
   if (!identity) {
@@ -568,6 +573,7 @@ export async function createKeyBackup(
       fingerprint: identity.fingerprint,
     },
     passphrase,
+    mode,
   );
   const res = await apiFetch<{ ok: true; updatedAt: string }>("/api/e2ee/backup", {
     method: "POST",
@@ -646,4 +652,52 @@ export async function restoreKeyBackup(
 /** Deletes the encrypted key backup from the server. */
 export async function deleteKeyBackup(): Promise<void> {
   await apiFetch("/api/e2ee/backup", { method: "DELETE" });
+}
+
+/**
+ * Automatic zero-friction sync called right after password login or signup:
+ *   - If no backup exists yet, encrypts this device's DM key with the account password
+ *     (`mode: "password"`) and stores it so future devices unlock automatically.
+ *   - If a `"password"`-mode backup exists from another device, unlocks & restores it
+ *     automatically so all past DMs appear immediately with zero prompts.
+ *   - If the user enabled a 6-digit PIN (`mode: "pin"`), leaves it alone so the PIN
+ *     stays in control.
+ * Never throws so login/signup is never blocked.
+ */
+export async function syncE2eeBackupWithPassword(
+  userId: string,
+  password: string,
+): Promise<void> {
+  if (!userId || !password || !isWebCryptoAvailable()) return;
+  try {
+    const status = await getKeyBackupStatus(userId);
+    if (!status.hasBackup) {
+      await createKeyBackup(userId, password, "password");
+      return;
+    }
+    if (status.mode === "password" && !status.matchesThisDevice) {
+      await restoreKeyBackup(userId, password);
+    }
+  } catch {
+    // Non-fatal: DMs still work and user can manage backup anytime.
+  }
+}
+
+/**
+ * When a user changes their account password, re-encrypts their `"password"`-mode
+ * DM key backup with the new password so future logins keep auto-unlocking.
+ */
+export async function rekeyPasswordBackupIfActive(
+  userId: string,
+  newPassword: string,
+): Promise<void> {
+  if (!userId || !newPassword || !isWebCryptoAvailable()) return;
+  try {
+    const status = await getKeyBackupStatus(userId);
+    if (status.hasBackup && status.mode === "password" && status.matchesThisDevice) {
+      await createKeyBackup(userId, newPassword, "password");
+    }
+  } catch {
+    // Non-fatal.
+  }
 }

@@ -118,7 +118,7 @@ export function DmE2eeBadge({ channelId, userId }: DmE2eeBadgeProps) {
     setError(null);
     setSuccess(null);
     try {
-      await createKeyBackup(userId, trimmed);
+      await createKeyBackup(userId, trimmed, "pin");
       setSuccess(t("header.e2eeBackupSaved"));
       setChangingPassphrase(false);
       await refreshState();
@@ -294,32 +294,36 @@ export function DmE2eeBadge({ channelId, userId }: DmE2eeBadgeProps) {
                 ) : isBackedUp && !changingPassphrase ? (
                   <div className="space-y-2.5">
                     <p className="text-xs text-emerald-400/90 leading-relaxed m-0">
-                      {t("header.e2eeBackupActive")}
+                      {backupStatus.mode === "password"
+                        ? t("header.e2eeBackupAutoActive")
+                        : t("header.e2eeBackupActive")}
                     </p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChangingPassphrase(true);
-                          setPassphrase("");
-                          setError(null);
-                          setSuccess(null);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--panel)] border border-[var(--line)] hover:border-[var(--lavender)] cursor-pointer"
-                      >
-                        <RefreshCw size={12} />
-                        <span>{t("header.e2eeBackupChange")}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleDeleteBackup()}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-400 bg-[var(--panel)] border border-[var(--line)] hover:border-rose-400/50 cursor-pointer"
-                      >
-                        <Trash2 size={12} />
-                        <span>{t("header.e2eeBackupDelete")}</span>
-                      </button>
-                    </div>
+                    {backupStatus.mode === "pin" && (
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChangingPassphrase(true);
+                            setPassphrase("");
+                            setError(null);
+                            setSuccess(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--panel)] border border-[var(--line)] hover:border-[var(--lavender)] cursor-pointer"
+                        >
+                          <RefreshCw size={12} />
+                          <span>{t("header.e2eeBackupChange")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleDeleteBackup()}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-rose-400 bg-[var(--panel)] border border-[var(--line)] hover:border-rose-400/50 cursor-pointer"
+                        >
+                          <Trash2 size={12} />
+                          <span>{t("header.e2eeBackupDelete")}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <form onSubmit={handleSaveBackup} className="space-y-2.5">

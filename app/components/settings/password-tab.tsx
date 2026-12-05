@@ -2,6 +2,7 @@
 
 import { type PublicUser } from "@/lib/users";
 import { SecuritySection } from "./security-section";
+import { DmEncryptionBackupSection } from "./dm-e2ee-section";
 import { Tab } from "./types";
 import { useI18n } from "../../lib/i18n-context";
 
@@ -201,6 +202,7 @@ export function PasswordTab({
                 </button>
               </section>
               <SecuritySection />
+              <DmEncryptionBackupSection userId={user.id} />
               {!user.isAdmin && (
                 <section className="profile-studio-section danger-zone" data-settings-anchor="delete" data-settings-label={t("account.deleteTitle")}>
                   <h3 className="profile-studio-section-title">{t("account.deleteTitle")}</h3>

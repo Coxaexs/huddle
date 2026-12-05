@@ -18,6 +18,7 @@ import {
 } from "../lib/passkeys";
 import type { PublicUser } from "@/lib/users";
 import { FIRST_RUN_KEY, type FirstRun } from "./welcome-tutorial";
+import { syncE2eeBackupWithPassword } from "../lib/dm-e2ee-store";
 import { SITE } from "./site-chrome";
 import { rememberTermsAccepted } from "./terms-consent";
 import { Hoffy } from "./hoffy";
@@ -385,6 +386,9 @@ export function AuthGate({
           }
         }
       }
+      if (password) {
+        await syncE2eeBackupWithPassword(data.user.id, password);
+      }
       onSignedIn(data.user, data.defaultTheme || null);
     } catch (failure) {
       setError(
@@ -414,6 +418,9 @@ export function AuthGate({
         method: "POST",
         body: JSON.stringify({ ticket: twoFactor.ticket, code }),
       });
+      if (password) {
+        await syncE2eeBackupWithPassword(data.user.id, password);
+      }
       onSignedIn(data.user);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t("gate.failed"));
