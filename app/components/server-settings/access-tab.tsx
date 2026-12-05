@@ -8,6 +8,7 @@ import { FEATURE_MODULES, FEATURE_MODULE_KEYS, normalizeDisabledModules, type Fe
 import { apiFetch } from "../../lib/client";
 import { useI18n } from "../../lib/i18n-context";
 import type { Tab } from "./types";
+import { FederationAccess } from "./federation-access";
 
 export function ServerAccessTab({
   tab,
@@ -221,6 +222,8 @@ export function ServerAccessTab({
           })}
         </div>
       </div>
+
+      <FederationAccess server={server} canManageServer={canManageServer} setNotice={setNotice} />
     </div>
   );
 }

@@ -13,6 +13,7 @@
  * Runs in workerd and in Node 22 tests: WebCrypto Ed25519 only.
  */
 import type { D1Database } from "@cloudflare/workers-types";
+import { bindings } from "./storage";
 
 export type FederationMode = "off" | "allowlist" | "open";
 
@@ -41,9 +42,10 @@ const DOC_MAX_BYTES = 32 * 1024;
 
 function cleanHosts(list: unknown): string[] {
   if (!Array.isArray(list)) return [];
+  const dev = federationDev();
   const hosts = new Set<string>();
   for (const item of list) {
-    const host = typeof item === "string" ? normalizeInstanceHost(item) : null;
+    const host = typeof item === "string" ? normalizeInstanceHost(item, { dev }) : null;
     if (host) hosts.add(host);
   }
   return [...hosts].slice(0, 500);
@@ -75,8 +77,8 @@ export async function setFederationSettings(db: D1Database, settings: Federation
 }
 
 /** Whether this instance will deal with `host` at all. */
-export function peerAllowed(settings: FederationSettings, host: string): boolean {
-  const peer = normalizeInstanceHost(host);
+export function peerAllowed(settings: FederationSettings, host: string, dev = false): boolean {
+  const peer = normalizeInstanceHost(host, { dev });
   if (!peer || settings.mode === "off" || settings.block.includes(peer)) return false;
   return settings.mode === "open" || settings.allow.includes(peer);
 }
@@ -84,12 +86,30 @@ export function peerAllowed(settings: FederationSettings, host: string): boolean
 /* ─── Hosts ───────────────────────────────────────────────────────────── */
 
 /**
+ * FEDERATION_DEV=1 (dev copies only): instances may be plain http, on a port,
+ * on localhost or an IP, and are reached at /hangout/api/federation/instance
+ * because Vite dev has no worker to serve /.well-known. Never set it live.
+ */
+export function federationDev(): boolean {
+  try {
+    return (bindings() as unknown as Record<string, unknown>).FEDERATION_DEV === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** http(s)://host for an instance host from normalizeInstanceHost. */
+export function instanceOrigin(host: string, dev = federationDev()): string {
+  return `${dev ? "http" : "https"}://${host}`;
+}
+
+/**
  * "https://Chat.Hoffle.online/i/abc" → "chat.hoffle.online". Only real
  * hostnames: no IP addresses, no localhost, no single-label names, so a
  * federation lookup can't be pointed at something on the private network.
  * A port is kept only when `allowPort` (dev copies on one machine).
  */
-export function normalizeInstanceHost(input: string, { allowPort = false } = {}): string | null {
+export function normalizeInstanceHost(input: string, { allowPort = false, dev = false } = {}): string | null {
   let text = input.trim().toLowerCase();
   if (!text) return null;
   if (!/^[a-z][a-z0-9+.-]*:\/\//.test(text)) text = `https://${text}`;
@@ -99,7 +119,12 @@ export function normalizeInstanceHost(input: string, { allowPort = false } = {})
   } catch {
     return null;
   }
-  if (url.protocol !== "https:" || url.username || url.password) return null;
+  if (url.username || url.password) return null;
+  if (dev) {
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    return url.port ? `${url.hostname}:${url.port}` : url.hostname;
+  }
+  if (url.protocol !== "https:") return null;
   const hostname = url.hostname.replace(/\.$/, "");
   if (!hostname.includes(".") || hostname.endsWith(".localhost") || hostname.endsWith(".local") || hostname.endsWith(".internal")) return null;
   // IPv4 literals and anything bracketed (IPv6) are refused outright.
@@ -193,11 +218,13 @@ export interface InstanceDocument {
   host: string;
   name: string;
   federation: Exclude<FederationMode, "off">;
+  /** Where the app lives, e.g. "https://chat.hoffle.online/hangout"; same origin as host. */
+  appUrl: string;
   keys: { id: string; alg: "Ed25519"; publicKey: string }[];
 }
 
 /** What /.well-known/hoffle serves, or null while federation is off. */
-export async function instanceDocument(db: D1Database, host: string, name: string): Promise<InstanceDocument | null> {
+export async function instanceDocument(db: D1Database, host: string, name: string, appUrl = `https://${host}/hangout`): Promise<InstanceDocument | null> {
   const settings = await getFederationSettings(db);
   if (settings.mode === "off") return null;
   const key = await instanceKey(db);
@@ -207,11 +234,12 @@ export async function instanceDocument(db: D1Database, host: string, name: strin
     host,
     name: name.slice(0, 80) || host,
     federation: settings.mode,
+    appUrl,
     keys: [{ id: key.id, alg: "Ed25519", publicKey: key.publicKey }],
   };
 }
 
-export function parseInstanceDocument(raw: unknown, expectedHost: string): InstanceDocument | null {
+export function parseInstanceDocument(raw: unknown, expectedHost: string, dev = false): InstanceDocument | null {
   if (!raw || typeof raw !== "object") return null;
   const doc = raw as Partial<InstanceDocument>;
   if (doc.software !== "hoffle" || doc.version !== 1 || doc.host !== expectedHost) return null;
@@ -222,12 +250,25 @@ export function parseInstanceDocument(raw: unknown, expectedHost: string): Insta
       !!k && typeof k.id === "string" && k.id.length <= 64 && k.alg === "Ed25519" && typeof k.publicKey === "string" && k.publicKey.length === 43,
   );
   if (keys.length === 0) return null;
+  // The app must be on the instance's own origin, so a document can't send people elsewhere.
+  const origin = instanceOrigin(expectedHost, dev);
+  let appUrl = `${origin}/hangout`;
+  if (typeof doc.appUrl === "string") {
+    try {
+      const parsed = new URL(doc.appUrl);
+      if (parsed.origin !== origin) return null;
+      appUrl = `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+    } catch {
+      return null;
+    }
+  }
   return {
     software: "hoffle",
     version: 1,
     host: expectedHost,
     name: typeof doc.name === "string" ? doc.name.slice(0, 80) : expectedHost,
     federation: doc.federation,
+    appUrl,
     keys,
   };
 }
@@ -242,23 +283,25 @@ const docCache = new Map<string, { at: number; doc: InstanceDocument | null }>()
  */
 export async function fetchInstanceDocument(
   hostInput: string,
-  { fetcher = fetch, now = Date.now(), allowPort = false }: { fetcher?: typeof fetch; now?: number; allowPort?: boolean } = {},
+  { fetcher = fetch, now = Date.now(), allowPort = false, dev = federationDev() }: { fetcher?: typeof fetch; now?: number; allowPort?: boolean; dev?: boolean } = {},
 ): Promise<InstanceDocument | null> {
-  const host = normalizeInstanceHost(hostInput, { allowPort });
+  const host = normalizeInstanceHost(hostInput, { allowPort, dev });
   if (!host) return null;
   const cached = docCache.get(host);
   if (cached && now - cached.at < (cached.doc ? DOC_CACHE_MS : 60_000)) return cached.doc;
   let doc: InstanceDocument | null = null;
   try {
-    const response = await fetcher(`https://${host}/.well-known/hoffle`, {
+    const url = dev ? `${instanceOrigin(host, true)}/hangout/api/federation/instance` : `https://${host}/.well-known/hoffle`;
+    const response = await fetcher(url, {
       headers: { accept: "application/json" },
-      redirect: "error",
+      // workerd has no redirect: "error"; a redirect is simply not an answer (ok is false for 3xx).
+      redirect: "manual",
       signal: AbortSignal.timeout(DOC_TIMEOUT_MS),
     });
     const declared = Number(response.headers.get("content-length") || 0);
     if (response.ok && declared <= DOC_MAX_BYTES) {
       const text = await response.text();
-      if (text.length <= DOC_MAX_BYTES) doc = parseInstanceDocument(JSON.parse(text), host);
+      if (text.length <= DOC_MAX_BYTES) doc = parseInstanceDocument(JSON.parse(text), host, dev);
     }
   } catch {
     doc = null;
@@ -325,7 +368,8 @@ export async function verifyAssertion(
     settings,
     fetchDocument = (host) => fetchInstanceDocument(host),
     now = Date.now(),
-  }: { audience: string; state: string; settings: FederationSettings; fetchDocument?: DocumentFetcher; now?: number },
+    dev = false,
+  }: { audience: string; state: string; settings: FederationSettings; fetchDocument?: DocumentFetcher; now?: number; dev?: boolean },
 ): Promise<VerifyResult> {
   const parts = token.split(".");
   if (parts.length !== 2 || token.length > 4096) return { ok: false, reason: "malformed" };
@@ -345,7 +389,7 @@ export async function verifyAssertion(
   if (claims.exp < seconds - SKEW_SECONDS || claims.iat > seconds + SKEW_SECONDS || claims.exp - claims.iat > ASSERTION_TTL_SECONDS) {
     return { ok: false, reason: "expired" };
   }
-  if (!peerAllowed(settings, claims.iss)) return { ok: false, reason: "instance not allowed" };
+  if (!peerAllowed(settings, claims.iss, dev)) return { ok: false, reason: "instance not allowed" };
   const doc = await fetchDocument(claims.iss);
   const published = doc?.keys.find((k) => k.id === claims.kid);
   if (!published) return { ok: false, reason: "unknown key" };

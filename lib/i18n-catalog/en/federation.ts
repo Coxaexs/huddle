@@ -1,0 +1,22 @@
+/** Federation: joining servers on other Hoffles with your own account (docs/federation.md). */
+export const federation = {
+  "federation.consent.title": "Join {server}",
+  "federation.consent.on": "on {host}, another Hoffle",
+  "federation.consent.body": "{host} wants to know it's really you. If you continue, it will see:",
+  "federation.consent.seesName": "Your name: {name}",
+  "federation.consent.seesHandle": "Your handle: {handle}",
+  "federation.consent.seesPicture": "Your profile picture",
+  "federation.consent.notShared": "Not your email, your password, your messages or your DMs. Your account stays here; over there you're a guest from this Hoffle.",
+  "federation.consent.continue": "Continue",
+  "federation.consent.cancel": "Cancel",
+  "federation.consent.failed": "Something went wrong. Go back and try again.",
+  "federation.consent.notAllowed": "This Hoffle doesn't let its people join servers on {host}. Ask your Hoffle's admin to allow it.",
+  "federation.server.title": "Let people from other Hoffles join",
+  "federation.server.desc": "People with an account on another Hoffle can join with an invite, without making a new account. They show up as name@their-hoffle. Bans and roles work the same.",
+  "federation.server.on": "People from other Hoffles can join with an invite now.",
+  "federation.server.off": "Only accounts from this Hoffle can join now.",
+  "federation.server.error": "Couldn't change that.",
+  "federation.rail.title": "{server} (on {host})",
+  "federation.rail.forget": "Take {server} off your server list? You stay a member over there.",
+  "federation.badge": "From another Hoffle",
+} as const;

@@ -1,7 +1,24 @@
 # Federation: one account, every Hoffle
 
-Status: design, plus phase 0 (instance identity) on branch `federation`.
-Nothing here is switched on unless an instance admin turns it on.
+Status: phases 0–2 are built (instance identity, joining a server on another
+Hoffle with your own account, remote servers on your home rail). Phases 3–6
+are still plans. Nothing here is switched on unless an instance admin turns it
+on (Admin → Federation), and then each server opts in for itself
+(Server Settings → Access).
+
+Where things are: `lib/federation.ts` (keys, the instance document,
+assertions), `lib/federation-join.ts` (both sides of a remote join, shadow
+accounts, remote memberships), `app/api/federation/*`, the consent screen
+`app/federation/authorize`, the invite page form (`app/i/[code]`), the admin
+tab `app/admin/federation-tab.tsx`, the server switch
+`app/components/server-settings/federation-access.tsx` and the rail icons
+`app/components/chat/remote-servers-rail.tsx`.
+
+Testing two instances on one machine: set `FEDERATION_DEV=1` in both copies'
+`.dev.vars` (allows http, ports and localhost; never set it live), run one on
+`localhost:3043` and one on `127.0.0.1:3044` (different hostnames, so their
+cookies don't mix), and give one of them `inspectorPort: false` in
+vite.config.ts locally so both can start.
 
 ## What we want
 
@@ -176,9 +193,13 @@ bans their `(iss, sub)`; it does not touch their home account.
 6. **Maybe**: an ActivityPub bridge so Mastodon people can follow announcement
    channels.
 
-## Testing
+## Known limits (phases 1–2)
 
-Two dev copies on one machine (ports 3037 and 3038, different `HOFFLE_HOST`),
-each with its own state folder, federation `allowlist` with the other. The
-phase 1 test signs up on one, joins a server on the other by invite, posts,
-joins voice, then gets banned and checks the ban holds.
+- A visitor's session on the other Hoffle is a normal cookie there, so opening
+  a remote server from the home rail opens that Hoffle's own app in the tab.
+- The home rail learns about a remote server when you say yes on the consent
+  screen, not when the join itself succeeds; right-click removes a stale one.
+- Fetching another instance's document blocks IP literals and local names, but
+  a public hostname that resolves to a private address isn't caught. The fetch
+  is a fixed-path GET whose answer must parse as an instance document, so it
+  can't read anything else.

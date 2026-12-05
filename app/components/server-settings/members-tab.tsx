@@ -110,7 +110,7 @@ export function ServerMembersTab({
                             </span>
                           )}
                         </span>
-                        <span className="member-info-user">@{member.username}</span>
+                        <span className="member-info-user">@{member.username}{member.home ? `@${member.home}` : ""}</span>
                       </div>
                     </div>
 

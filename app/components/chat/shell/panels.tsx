@@ -30,6 +30,7 @@ import { MiniVoiceBar } from "../mini-voice-bar";
 import { WidgetArea } from "../../widgets/widget-area";
 import { useLayoutPrefs } from "@/app/lib/layout-store";
 import { RailQuickDms } from "../rail";
+import { RemoteServersRail } from "../remote-servers-rail";
 import { StatusMenu } from "../status-menu";
 import { AddAccountModal } from "../../account-switcher";
 import { UserFooter } from "../../user-footer";
@@ -155,6 +156,7 @@ export function ServerRail({
           ? renderRailServer(entry.server)
           : renderRailFolder(entry.folder, entry.servers),
       )}
+      <RemoteServersRail />
       <button
         className="space-mark add-space"
         aria-label={t("rail.createServer")}

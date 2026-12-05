@@ -134,6 +134,8 @@ export interface PublicUser {
   id: string;
   /** Joined with just a name from an invite link (app/api/auth/guest), not saved yet. */
   isGuest?: boolean;
+  /** Set for people from another Hoffle: their home instance, e.g. "chat.hoffle.online". */
+  home?: string;
   /** When the account was made (ISO). */
   createdAt?: string;
   username: string;
@@ -185,6 +187,8 @@ export interface PublicUser {
 export interface Member {
   id: string;
   username: string;
+  /** Set for people from another Hoffle: their home instance (docs/federation.md). */
+  home?: string;
   /** The name to show here: the per-server nickname when set, else globalName. */
   displayName: string;
   /** The account-wide display name. */

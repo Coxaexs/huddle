@@ -37,6 +37,7 @@ import { miscMore } from "./miscMore";
 import { loungeMore } from "./loungeMore";
 import { clubMore } from "./clubMore";
 import { buddyMore } from "./buddyMore";
+import { federation } from "./federation";
 
 export const EN_APP = {
   ...auth,
@@ -72,4 +73,5 @@ export const EN_APP = {
   ...loungeMore,
   ...clubMore,
   ...buddyMore,
+  ...federation,
 } as const;
