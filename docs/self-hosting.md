@@ -1,6 +1,6 @@
 # Self-hosting guide
 
-This guide takes you from nothing to a running Hoffle that your friends can join. No previous self-hosting experience is assumed. If you already know Docker, the [quick start in the README](../README.md#quick-start) is all you need.
+This guide takes you from nothing to a running Hoffle that your friends can join. No previous self-hosting experience is assumed. For a checklist made for your situation (commands and a ready-made settings file), try the [setup helper](https://hoffle.online/setup). If you already know Docker, the [quick start in the README](../README.md#quick-start) is all you need.
 
 - [What you need](#what-you-need)
 - [1. Install Docker](#1-install-docker)

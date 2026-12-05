@@ -23,6 +23,7 @@ export const HELP_TOC = {
     { slug: "temalar", title: "Temalar ve Y2K / MSN", icon: "🎨" },
     { slug: "oyunlar", title: "Oyunlar, aktiviteler ve etkinlikler", icon: "🎲" },
     { slug: "botlar", title: "Botlar ve entegrasyonlar", icon: "🤖" },
+    { slug: "kendi-sunucun", title: "Kendi Hoffle'ını kur", icon: "🏠" },
   ],
   en: [
     { slug: "getting-started", title: "Getting Started", icon: "👋" },
@@ -44,6 +45,7 @@ export const HELP_TOC = {
     { slug: "themes", title: "Themes & Y2K / MSN", icon: "🎨" },
     { slug: "games", title: "Games, Activities & Events", icon: "🎲" },
     { slug: "bots", title: "Bots & Integrations", icon: "🤖" },
+    { slug: "self-hosting", title: "Host your own Hoffle", icon: "🏠" },
   ],
 } as const;
 

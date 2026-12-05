@@ -119,4 +119,16 @@
     <xhtml:link rel="alternate" hreflang="en" href="https://hoffle.online/vs-discord"/>
     <xhtml:link rel="alternate" hreflang="tr" href="https://hoffle.online/tr/vs-discord"/>
   </url>
+  <url>
+    <loc>https://hoffle.online/setup</loc>
+  </url>
+  <url>
+    <loc>https://hoffle.online/tr/setup</loc>
+  </url>
+  <url>
+    <loc>https://hoffle.online/help/kendi-sunucun</loc>
+  </url>
+  <url>
+    <loc>https://hoffle.online/en/help/self-hosting</loc>
+  </url>
 </urlset>

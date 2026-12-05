@@ -65,7 +65,7 @@ export interface LandingCopy {
     phoneAlt: string;
   };
   voice: { title: string; lead: string; points: { title: string; body: string }[] };
-  selfHost: { title: string; body: string; points: string[]; guide: string; after: string; copy: string; copied: string };
+  selfHost: { title: string; body: string; points: string[]; guide: string; helper: string; after: string; copy: string; copied: string };
   faq: { title: string; items: { q: string; a: string }[]; moreBefore: string; moreLink: string; moreAfter: string };
   /** The last call to action, above the note about who makes Hoffle. */
   closing: { title: string; body: string };
@@ -467,6 +467,7 @@ const en: LandingCopy = {
       "The desktop app can point at your server from its menu",
     ],
     guide: "Self-hosting guide, step by step",
+    helper: "Setup helper: your own checklist",
     after: "# then open http://localhost:8730 and make your account",
     copy: "Copy",
     copied: "Copied",
@@ -995,6 +996,7 @@ const tr: LandingCopy = {
       "Masaüstü uygulaması menüsünden senin sunucuna bağlanabilir",
     ],
     guide: "Adım adım kurulum rehberi (İngilizce)",
+    helper: "Kurulum yardımcısı: sana özel liste",
     after: "# sonra http://localhost:8730 adresini aç ve hesabını oluştur",
     copy: "Kopyala",
     copied: "Kopyalandı",

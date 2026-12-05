@@ -18,6 +18,7 @@ import oyunlar from "../../docs/help/oyunlar.md?raw";
 import botlar from "../../docs/help/botlar.md?raw";
 import tavern from "../../docs/help/tavern.md?raw";
 import ikinciEkran from "../../docs/help/ikinci-ekran.md?raw";
+import kendiSunucun from "../../docs/help/kendi-sunucun.md?raw";
 
 import enGettingStarted from "../../docs/help/en/getting-started.md?raw";
 import enServers from "../../docs/help/en/servers.md?raw";
@@ -38,6 +39,7 @@ import enProfile from "../../docs/help/en/profile.md?raw";
 import enThemes from "../../docs/help/en/themes.md?raw";
 import enGames from "../../docs/help/en/games.md?raw";
 import enBots from "../../docs/help/en/bots.md?raw";
+import enSelfHosting from "../../docs/help/en/self-hosting.md?raw";
 
 /**
  * The user manual at hoffle.online/help (Turkish) and hoffle.online/en/help (English).
@@ -218,6 +220,14 @@ export const HELP_CHAPTERS_TR: HelpChapter[] = [
     icon: "🤖",
     source: botlar,
   },
+  {
+    slug: "kendi-sunucun",
+    alternateSlug: "self-hosting",
+    title: "Kendi Hoffle'ını kur",
+    description: "Docker ile kendi bilgisayarında Hoffle: kurulum, sahiplenme, arkadaşlar için internete açma (port açmadan da olur) ve herkesin duyulması için ücretsiz ses aktarıcısı.",
+    icon: "🏠",
+    source: kendiSunucun,
+  },
 ];
 
 export const HELP_CHAPTERS_EN: HelpChapter[] = [
@@ -372,6 +382,14 @@ export const HELP_CHAPTERS_EN: HelpChapter[] = [
     description: "Feeds, webhooks, server bots, building your own bot in the Developer Portal, and the Minecraft server widget.",
     icon: "🤖",
     source: enBots,
+  },
+  {
+    slug: "self-hosting",
+    alternateSlug: "kendi-sunucun",
+    title: "Host your own Hoffle",
+    description: "Hoffle on your own computer with Docker: installing, claiming it, putting it online for friends (even without opening ports) and a free voice relay so everyone can hear.",
+    icon: "🏠",
+    source: enSelfHosting,
   },
 ];
 

@@ -7,6 +7,7 @@ import { CopyButton, DownloadButton } from "./landing-client";
 import { LiveChannel, MatrixRain, ThemeTour, type JoinLinks } from "./landing-demo";
 import { HeroPlayground, TonightMenu, type MenuPlate } from "./landing-fun";
 import { LANDING_FUN_CSS } from "./landing-styles";
+import { SETUP_PATH } from "./setup-copy";
 import { LANDING_COPY, LANDING_PATH, type LandingCopy, type LandingLang } from "./landing-copy";
 import {
   APP_URL,
@@ -858,9 +859,14 @@ export async function LandingPage({ lang = "en" }: { lang?: LandingLang }) {
                   <li key={point} className="!text-white/85">{withCode(point)}</li>
                 ))}
               </ul>
-              <a href={SELF_HOST_GUIDE} className="fx-key fx-key-butter mt-8">
-                {copy.selfHost.guide}
-              </a>
+              <div className="mt-8 flex flex-wrap gap-4">
+                <a href={SETUP_PATH[lang]} className="fx-key fx-key-butter">
+                  {copy.selfHost.helper}
+                </a>
+                <a href={SELF_HOST_GUIDE} className="fx-key fx-key-ghost">
+                  {copy.selfHost.guide}
+                </a>
+              </div>
             </div>
             <div className="fx-terminal">
               <div className="fx-terminal-bar">

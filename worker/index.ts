@@ -419,6 +419,8 @@ async function handleRequest(
           url.pathname === "/tr/dnd" ||
           url.pathname === "/discover" ||
           url.pathname === "/tr/discover" ||
+          url.pathname === "/setup" ||
+          url.pathname === "/tr/setup" ||
           url.pathname === "/docs" ||
           url.pathname.startsWith("/docs/") ||
           url.pathname === "/help" ||
