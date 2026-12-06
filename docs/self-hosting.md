@@ -147,6 +147,8 @@ Pick one. All three are free, and the first two need **no router changes at all*
 
 Then do [voice for everyone](#voice-for-everyone-free-relay) (two lines in `.env`) so friends on mobile data or strict Wi-Fi can hear each other too.
 
+> **Shortcut: the Finish setting up page.** Right after you claim your Hoffle it opens a page (later: **/admin → Setup**) that does most of this with buttons: **Get an instant address** starts option A for you, a token field connects option B (in Cloudflare, set the public hostname's URL to `localhost:8730`, because Hoffle runs that tunnel itself), the voice relay keys can be pasted there instead of into `.env`, and one click joins the [Hoffle network](#joining-the-hoffle-network). A tunnel started there comes back by itself after a restart.
+
 ### A. Quick tunnel: try it tonight
 
 ```bash
@@ -222,6 +224,10 @@ You can combine profiles, for example `docker compose --profile https --profile 
 - **Tailscale Funnel** and **ngrok** also give you an `https://` address with no open ports. Point them at port 8730.
 - **Already run nginx, Traefik or Nginx Proxy Manager?** Point them at port 8730 and turn on WebSocket support. [`deploy/nginx.example.conf`](../deploy/nginx.example.conf) is a starting point: keep the WebSocket upgrade headers for `/api/realtime` and set `client_max_body_size` high enough for uploads.
 
+### Joining the Hoffle network
+
+Hoffles can link up: someone with an account on another Hoffle (for example chat.hoffle.online) can join your servers without making a new account, and your people can do the same there. They sign in on your login screen with **Have an account on another Hoffle?**, or through an invite. Turn it on in **/admin → Federation** (or on the Finish setting up page): **Any Hoffle**, **Only Hoffles I pick**, or off. Each server then decides for itself under **Server Settings → Access → Let people from other Hoffles join**. Visitors show up as `name@their-hoffle`; bans and roles work as usual. How it works: [docs/federation.md](federation.md).
+
 ### Voice for everyone (free relay)
 
 Voice goes straight between browsers, which works on most home networks. It fails for friends on very strict networks (mobile data, campus or office Wi-Fi, carrier-grade NAT): they join, but some people can't hear each other. A **relay** fixes that, and Cloudflare runs one that is free up to 1,000 GB a month (a voice call uses roughly 30 MB an hour per person, and only for the people who need it):
@@ -235,6 +241,8 @@ Voice goes straight between browsers, which works on most home networks. It fail
    ```
 
 3. Restart Hoffle: `docker compose up -d`
+
+(Or paste the two values on the Finish setting up page, **/admin → Setup**: it checks them with Cloudflare before saving, and needs no restart.)
 
 Nothing to forward and nothing else to run: every person who joins voice gets their own short-lived relay login, and the API token never leaves your server. To check it, open Hoffle, press F12 and look at the Console when you join a voice room: there should be no "no TURN server" warning. Prefer your own relay? See [running your own relay](#voice-when-calls-do-not-connect).
 

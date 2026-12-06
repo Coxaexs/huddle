@@ -1,6 +1,6 @@
 # Federation: one account, every Hoffle
 
-Status: phases 0–2 are built (instance identity, joining a server on another
+Status: phases 0–2 are built, plus signing in from the login screen (no invite needed) and the Finish setting up page's one-click switch; hoffle.online takes part in `open` mode. Phases 0–2 are (instance identity, joining a server on another
 Hoffle with your own account, remote servers on your home rail). Phases 3–6
 are still plans. Nothing here is switched on unless an instance admin turns it
 on (Admin → Federation), and then each server opts in for itself
@@ -192,6 +192,10 @@ bans their `(iss, sub)`; it does not touch their home account.
    from the home instance; messages delivered server to server).
 6. **Maybe**: an ActivityPub bridge so Mastodon people can follow announcement
    channels.
+
+## Signing in from the login screen
+
+When federation is on, the sign-in screen shows **Have an account on another Hoffle?**. It runs the same assertion flow as an invite, without one: a returning visitor signs back in; a new one gets an account with no servers and can join public servers whose switch allows visitors (Discover checks the switch too). Typing a site address that isn't the app (hoffle.online) works: `discoverInstance` follows the document's `host` one hop, and that host must confirm itself.
 
 ## Known limits (phases 1–2)
 

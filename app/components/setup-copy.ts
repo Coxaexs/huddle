@@ -132,7 +132,7 @@ const en: SetupCopy = {
       lan: "Open http://localhost:8730 on this computer (from other devices at home: http://THIS-COMPUTER'S-IP:8730).",
       quick: "Your address is in the box that says “Your Hoffle is online for friends at”. It appears about ten seconds after the start; run the command again if it isn't there yet.",
       domain: "Open https://{domain}.",
-      code: "Choose Claim this Hoffle, pick a username and password, and enter the setup code. That first account owns the place.",
+      code: "Choose Claim this Hoffle, pick a username and password, and enter the setup code. That first account owns the place, and you land on a Finish setting up page that can get you an address, save the voice relay keys and join the Hoffle network with buttons.",
     },
     invite: {
       title: "Invite your friends",
@@ -248,7 +248,7 @@ const tr: SetupCopy = {
       lan: "Bu bilgisayarda http://localhost:8730 adresini aç (evdeki diğer cihazlardan: http://BU-BILGISAYARIN-IP-ADRESI:8730).",
       quick: "Adresin “Your Hoffle is online for friends at” yazan kutuda. Başlattıktan on saniye kadar sonra çıkar; henüz yoksa komutu tekrar çalıştır.",
       domain: "https://{domain} adresini aç.",
-      code: "Bu Hoffle'ı sahiplen'i seç (ekran İngilizceyse Claim this Hoffle), kullanıcı adı ve şifre belirle, kurulum kodunu gir. Bu ilk hesap sunucunun sahibi olur.",
+      code: "Bu Hoffle'ı sahiplen'i seç (ekran İngilizceyse Claim this Hoffle), kullanıcı adı ve şifre belirle, kurulum kodunu gir. Bu ilk hesap sunucunun sahibi olur ve seni, adres almayı, ses aktarıcısı anahtarlarını ve Hoffle ağına katılmayı düğmelerle yapan Kurulumu bitir sayfası karşılar.",
     },
     invite: {
       title: "Arkadaşlarını çağır",

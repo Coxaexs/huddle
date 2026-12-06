@@ -66,6 +66,8 @@ Tarayıcıda `http://localhost:8730` adresini aç (Hoffle başka bir bilgisayard
 
 Hoffle **The Hangout** adında hazır bir sunucuyla başlar: birkaç yazı ve ses kanalı var, sahibi de sensin. Adını ve resmini **Sunucu Ayarları**'ndan değiştirebilirsin. Arkadaşlarını çağırmak için **Sunucu Ayarları → Davetler**'de **Create Invite Code**'a bas (bu düğme şimdilik İngilizce). İlk hesaptan sonra herkesin kayıt olmak için bir davet koduna ihtiyacı var.
 
+Sahiplendikten hemen sonra **Kurulumu bitir** sayfası açılır (sonradan yönetim panelindeki **Setup** sekmesinde). Aşağıdaki adımların çoğunu düğmelerle yapar: tek tıkla internet adresi, Cloudflare Tunnel kodu, ses aktarıcısı anahtarları ve Hoffle ağına katılma.
+
 Kodu kaybettiysen:
 
 ```bash
@@ -83,6 +85,8 @@ Aynı Wi-Fi'daki arkadaşların `http://<ip-adresin>:8730` ile hemen girebilir. 
 | **A. Hızlı tünel** | Tek komutla `https://rastgele-kelimeler.trycloudflare.com` | Gerekmez | Gerekmez |
 | **B. Cloudflare Tunnel** | Kalıcı `https://chat.alanadin.com` | Ücretsiz Cloudflare hesabı + alan adı | Gerekmez |
 | **C. Caddy ile kendi alan adın** | Kalıcı `https://chat.alanadin.com` | Alan adı (DuckDNS'ten ücretsizi de olur) | 80 ve 443 portlarını yönlendir |
+
+**En kolayı:** Kurulumu bitir sayfasındaki **Anında adres al** düğmesi aşağıdaki A seçeneğini senin yerine başlatır; adres orada ve `docker compose logs hoffle` içinde görünür. Hoffle yeniden başladığında tünel de kendiliğinden geri gelir (yeni bir adresle).
 
 **A. Hızlı tünel: bu akşam dene**
 
@@ -154,7 +158,13 @@ Ses doğrudan tarayıcılar arasında gider ve çoğu ev ağında çalışır. A
    docker compose up -d
    ```
 
+İstersen bu iki değeri `.env` yerine Kurulumu bitir sayfasına da yapıştırabilirsin: önce Cloudflare'le denenir, sonra kaydedilir, yeniden başlatma gerekmez.
+
 Port yönlendirmesi ya da başka bir program gerekmez. Sesli odaya giren herkese kısa ömürlü kendi aktarıcı girişi verilir; API anahtarı sunucundan hiç çıkmaz.
+
+## Hoffle ağına katıl
+
+Hoffle'lar birbirine bağlanabilir: başka bir Hoffle'da (örneğin chat.hoffle.online) hesabı olanlar yeni hesap açmadan senin sunucularına katılabilir, seninkiler de onlarınkine. Giriş ekranında **Başka bir Hoffle'da hesabın mı var?** kutusundan ya da bir davetle girerler ve `ad@kendi-hoffle'ı` olarak görünürler. Kurulumu bitir sayfasında (ya da yönetim panelinin **Federation** sekmesinde) **Her Hoffle**'ı seç; sonra her sunucu **Sunucu Ayarları → Access**'te "Başka Hoffle'lardan gelenler katılabilsin" kutusuyla kendisi karar verir.
 
 ## Güncelleme ve yedek
 

@@ -66,6 +66,8 @@ Open `http://localhost:8730` in your browser (or the computer's IP address if Ho
 
 Hoffle starts with a server called **The Hangout**, with a few text and voice channels, and you own it. Rename it or change its picture in **Server Settings**. To bring friends, open **Server Settings → Invites** and press **Create Invite Code**. Everyone after the first account needs an invite code to sign up.
 
+Right after claiming, a **Finish setting up** page opens (later: the **Setup** tab in the admin panel). It does most of the steps below with buttons: an instant internet address, your Cloudflare Tunnel token, the voice relay keys, and joining the Hoffle network.
+
 Lost the code?
 
 ```bash
@@ -83,6 +85,8 @@ Three ways, all free. The first two need **no router changes** (they also work i
 | **A. Quick tunnel** | `https://random-words.trycloudflare.com` in one command | None | Nothing |
 | **B. Cloudflare Tunnel** | `https://chat.yourdomain.com`, permanent | Free Cloudflare account + a domain | Nothing |
 | **C. Your own domain with Caddy** | `https://chat.yourdomain.com`, permanent | A domain (a free DuckDNS one works) | Forward ports 80 and 443 |
+
+**Easiest:** the **Get an instant address** button on the Finish setting up page starts option A for you; the address shows there and in `docker compose logs hoffle`. When Hoffle restarts, the tunnel comes back by itself (with a new address).
 
 **A. Quick tunnel: try it tonight**
 
@@ -154,7 +158,13 @@ Voice goes straight between browsers and works on most home networks. Friends on
    docker compose up -d
    ```
 
+You can also paste the two values on the Finish setting up page instead of `.env`: they're checked with Cloudflare first, then saved, no restart needed.
+
 No port forwarding and nothing else to run. Everyone who joins voice gets their own short-lived relay login; the API token never leaves your server.
+
+## Join the Hoffle network
+
+Hoffles can link up: people with an account on another Hoffle (like chat.hoffle.online) can join your servers without a new account, and yours can do the same there. They sign in with **Have an account on another Hoffle?** on the login screen, or through an invite, and show up as `name@their-hoffle`. Pick **Any Hoffle** on the Finish setting up page (or the **Federation** tab in the admin panel); then each server decides with **Server Settings → Access → Let people from other Hoffles join**.
 
 ## Updating and backups
 

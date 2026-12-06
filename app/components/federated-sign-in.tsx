@@ -23,21 +23,26 @@ export function FederatedSignIn({ invite }: { invite: string }) {
   }, []);
 
   if (!enabled) return null;
-  const query = new URLSearchParams({ home: home.trim(), ...(invite.trim() ? { invite: invite.trim() } : {}) });
+  const go = () => {
+    if (!home.trim()) return;
+    const query = new URLSearchParams({ home: home.trim(), ...(invite.trim() ? { invite: invite.trim() } : {}) });
+    window.location.assign(apiUrl(`/api/federation/start?${query}`));
+  };
+  // A div, not a form: this sits inside the sign-in form, and forms can't nest.
   return (
-    <form
-      className="auth-oauth-box auth-federated"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (home.trim()) window.location.assign(apiUrl(`/api/federation/start?${query}`));
-      }}
-    >
+    <div className="auth-oauth-box auth-federated">
       <div className="auth-oauth-divider">{t("federation.gate.title")}</div>
       <div className="auth-oauth-row">
         <input
           className="auth-federated-input"
           value={home}
           onChange={(event) => setHome(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              go();
+            }
+          }}
           placeholder={t("federation.gate.placeholder")}
           aria-label={t("federation.gate.title")}
           inputMode="url"
@@ -45,11 +50,11 @@ export function FederatedSignIn({ invite }: { invite: string }) {
           autoCorrect="off"
           spellCheck={false}
         />
-        <button type="submit" className="auth-passkey auth-oauth-btn" disabled={!home.trim()}>
+        <button type="button" className="auth-passkey auth-oauth-btn" disabled={!home.trim()} onClick={go}>
           <Globe size={16} aria-hidden /> {t("federation.gate.button")}
         </button>
       </div>
       <p className="auth-federated-hint">{t("federation.gate.hint")}</p>
-    </form>
+    </div>
   );
 }

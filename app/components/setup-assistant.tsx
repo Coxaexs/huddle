@@ -156,6 +156,8 @@ export function SetupAssistant({ embedded = false }: { embedded?: boolean }) {
   async function serverRemote(allowRemote: boolean) {
     if (!status?.server) return;
     setBusy("server");
+    // Tick at once; load() below confirms (or puts it back if the save failed).
+    setStatus((s) => (s && s.server ? { ...s, server: { ...s.server, allowRemote } } : s));
     try {
       await apiFetch(`/api/servers/${encodeURIComponent(status.server.id)}/federation`, { method: "PUT", body: JSON.stringify({ allowRemote }) });
       await load();

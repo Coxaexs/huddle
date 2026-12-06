@@ -54,7 +54,7 @@ export async function cloudflareIceServers(
   } catch {
     return { error: "Couldn't reach Cloudflare's TURN service." };
   }
-  if (response.status === 401 || response.status === 403) {
+  if (response.status === 401 || response.status === 403 || response.status === 404) {
     return { error: "Cloudflare refused the TURN key: check CLOUDFLARE_TURN_KEY_ID and CLOUDFLARE_TURN_API_TOKEN." };
   }
   if (!response.ok) return { error: `Cloudflare's TURN service answered ${response.status}.` };
