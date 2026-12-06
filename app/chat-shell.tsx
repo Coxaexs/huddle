@@ -1,4 +1,5 @@
 "use client";
+import { basePath } from "./lib/client";
 import { AuthGate } from "./components/auth-gate";
 import { findThemeById } from "@/lib/themes";
 import { useShellState } from "./hooks/chat-shell/use-shell-state";
@@ -62,6 +63,11 @@ export function ChatShell() {
           onSignedIn={(signedIn, defaultTheme) => {
             const startTheme = defaultTheme && findThemeById(defaultTheme);
             if (startTheme) applyTheme(startTheme);
+            // Whoever just claimed a fresh Hoffle goes straight to Finish setting up.
+            if (bootstrap && signedIn.isInstanceAdmin) {
+              window.location.assign(`${basePath}/finish-setup`);
+              return;
+            }
             setUser(signedIn);
             setBootstrap(false);
           }}

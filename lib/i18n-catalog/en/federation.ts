@@ -19,4 +19,8 @@ export const federation = {
   "federation.rail.title": "{server} (on {host})",
   "federation.rail.forget": "Take {server} off your server list? You stay a member over there.",
   "federation.badge": "From another Hoffle",
+  "federation.gate.title": "Have an account on another Hoffle?",
+  "federation.gate.placeholder": "e.g. chat.hoffle.online",
+  "federation.gate.button": "Sign in with it",
+  "federation.gate.hint": "No new account needed: your own Hoffle confirms it's you.",
 } as const;

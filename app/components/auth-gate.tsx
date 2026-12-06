@@ -1,5 +1,6 @@
 "use client";
 
+import { FederatedSignIn } from "./federated-sign-in";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { KeyRound, Mail } from "lucide-react";
 import { apiFetch, apiUrl } from "../lib/client";
@@ -148,6 +149,14 @@ export function AuthGate({
         url.searchParams.delete("reset");
         window.history.replaceState(null, "", url.toString());
         return;
+      }
+
+      // Back from signing in through another Hoffle, and it didn't work.
+      const federationError = url.searchParams.get("federationError");
+      if (federationError) {
+        setError(federationError.slice(0, 300));
+        url.searchParams.delete("federationError");
+        window.history.replaceState(null, "", url.toString());
       }
 
       const oauthError = url.searchParams.get("oauthError");
@@ -816,6 +825,8 @@ export function AuthGate({
             </div>
           </div>
         )}
+
+        {(mode === "signin" || mode === "signup") && !bootstrap && <FederatedSignIn invite={invite} />}
 
         {savedAccounts.length > 0 && (
           <div className="auth-saved-accounts">

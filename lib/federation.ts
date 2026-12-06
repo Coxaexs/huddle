@@ -311,6 +311,35 @@ export async function fetchInstanceDocument(
   return doc;
 }
 
+/**
+ * Finds the instance someone typed, following one hop when the document there
+ * names another host as the real one (hoffle.online's says chat.hoffle.online).
+ * The second host must confirm itself, so a page can't point at someone else.
+ */
+export async function discoverInstance(
+  hostInput: string,
+  { fetcher = fetch, dev = federationDev() }: { fetcher?: typeof fetch; dev?: boolean } = {},
+): Promise<{ host: string; doc: InstanceDocument } | null> {
+  const host = normalizeInstanceHost(hostInput, { dev });
+  if (!host) return null;
+  const direct = await fetchInstanceDocument(host, { fetcher, dev });
+  if (direct) return { host, doc: direct };
+  // Not a document for this host; maybe one for its real home.
+  try {
+    const url = dev ? `${instanceOrigin(host, true)}/hangout/api/federation/instance` : `https://${host}/.well-known/hoffle`;
+    const res = await fetcher(url, { headers: { accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(DOC_TIMEOUT_MS) });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (text.length > DOC_MAX_BYTES) return null;
+    const named = normalizeInstanceHost(String((JSON.parse(text) as { host?: unknown }).host ?? ""), { dev, allowPort: dev });
+    if (!named || named === host) return null;
+    const real = await fetchInstanceDocument(named, { fetcher, dev });
+    return real ? { host: named, doc: real } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** For tests. */
 export function clearFederationCaches() {
   docCache.clear();

@@ -1,3 +1,4 @@
+import { isFederatedUser, serverAllowsRemote } from "@/lib/federation-join";
 import { afterResponse } from "@/lib/after-response";
 import { currentUser, unauthorized } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
@@ -102,6 +103,9 @@ export async function POST(request: Request) {
       serverId: server.id,
       servers: await listServers(db, user.id),
     });
+  }
+  if (isFederatedUser(user) && !(await serverAllowsRemote(db, server.id))) {
+    return Response.json({ error: "This server only takes accounts from this Hoffle." }, { status: 403 });
   }
   const banned = await db
     .prepare("SELECT user_id FROM bans WHERE server_id = ? AND user_id = ?")

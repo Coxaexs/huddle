@@ -1,5 +1,6 @@
 import { currentUser, unauthorized } from "@/lib/auth";
 import { cloudflareIceServers } from "@/lib/cloudflare-turn";
+import { turnKeys } from "@/lib/setup-assistant";
 import { bindings } from "@/lib/storage";
 import { withTurnLogins } from "@/lib/turn-login";
 
@@ -55,11 +56,11 @@ export async function GET(request: Request) {
     }
   }
 
-  const keyId = bindings().CLOUDFLARE_TURN_KEY_ID?.trim();
-  const apiToken = bindings().CLOUDFLARE_TURN_API_TOKEN?.trim();
+  // From .env, or saved on the Finish setting up page.
+  const keys = await turnKeys(bindings().DB);
   let cloudflare = false;
-  if (keyId && apiToken) {
-    const relay = await cloudflareIceServers(keyId, apiToken);
+  if (keys) {
+    const relay = await cloudflareIceServers(keys.keyId, keys.apiToken);
     if ("error" in relay) {
       console.error(`Cloudflare TURN: ${relay.error}`);
       notes.push(relay.error);

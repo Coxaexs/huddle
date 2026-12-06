@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   clearFederationCaches,
+  discoverInstance,
   fetchInstanceDocument,
   instanceDocument,
   normalizeInstanceHost,
@@ -146,5 +147,23 @@ describe("fetching another instance's document", () => {
     }) as unknown as typeof fetch;
     expect(await fetchInstanceDocument("127.0.0.1", { fetcher })).toBeNull();
     expect(called).toBe(false);
+  });
+});
+
+describe("finding an instance from what someone typed", () => {
+  beforeEach(() => clearFederationCaches());
+  const doc = (host: string) => ({ software: "hoffle", version: 1, host, name: host, federation: "open", appUrl: `https://${host}/hangout`, keys: [{ id: "k1", alg: "Ed25519", publicKey: "x".repeat(43) }] });
+
+  it("follows a site address to the app's real host, once", async () => {
+    const fetcher = (async (url: string) =>
+      new Response(JSON.stringify(doc(url.includes("chat.example.com") ? "chat.example.com" : "chat.example.com")))) as unknown as typeof fetch;
+    const found = await discoverInstance("example.com", { fetcher, dev: false });
+    expect(found?.host).toBe("chat.example.com");
+  });
+
+  it("won't follow to a host that doesn't confirm itself", async () => {
+    const fetcher = (async (url: string) =>
+      new Response(JSON.stringify(doc(url.includes("liar.example") ? "someone-else.example" : "liar.example")))) as unknown as typeof fetch;
+    expect(await discoverInstance("example.com", { fetcher, dev: false })).toBeNull();
   });
 });

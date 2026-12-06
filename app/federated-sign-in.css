@@ -1,0 +1,19 @@
+/* "Have an account on another Hoffle?" on the sign-in screen (app/components/federated-sign-in.tsx). */
+.auth-federated-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.18));
+  background: var(--field, rgba(0, 0, 0, 0.2));
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+}
+.auth-federated .auth-oauth-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.auth-federated .auth-oauth-btn:disabled { opacity: 0.5; cursor: default; }
+.auth-federated-hint { margin: 6px 0 0; font-size: 12px; opacity: 0.65; text-align: center; }

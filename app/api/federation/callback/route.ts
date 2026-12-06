@@ -33,6 +33,6 @@ export async function GET(request: Request) {
   await touchUser(db, result.user.id);
   const token = await createSession(db, result.user.id, request);
   const headers = new Headers(await sessionResponseHeaders(db, request, result.user.id, token));
-  headers.set("Location", `${base}/?invite=${encodeURIComponent(result.inviteCode)}`);
+  headers.set("Location", result.inviteCode ? `${base}/?invite=${encodeURIComponent(result.inviteCode)}` : `${base}/`);
   return new Response(null, { status: 302, headers });
 }

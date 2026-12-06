@@ -19,6 +19,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { AVATAR_COLORS, hashPassword, userColumns, type User } from "./auth";
 import {
+  discoverInstance,
   fetchInstanceDocument,
   federationDev,
   getFederationSettings,
@@ -137,20 +138,23 @@ export type StartResult = { redirect: string } | { error: string; status: number
  */
 export async function startRemoteJoin(
   db: D1Database,
-  { homeInput, inviteCode, appUrl, fetchDocument = (h) => fetchInstanceDocument(h) }: { homeInput: string; inviteCode: string; appUrl: string; fetchDocument?: DocumentFetcher },
+  { homeInput, inviteCode, appUrl }: { homeInput: string; inviteCode: string | null; appUrl: string },
 ): Promise<StartResult> {
   const dev = federationDev();
   const settings = await getFederationSettings(db);
   if (settings.mode === "off") return { error: "This Hoffle doesn't take accounts from other Hoffles.", status: 403 };
-  const home = normalizeInstanceHost(homeInput, { dev });
+  const typed = normalizeInstanceHost(homeInput, { dev });
   const self = hostOf(appUrl);
-  if (!home || !self) return { error: "That doesn't look like a Hoffle address. Try something like chat.hoffle.online.", status: 400 };
-  if (home === self) return { error: "That's this Hoffle. Use the normal Join button.", status: 400 };
+  if (!typed || !self) return { error: "That doesn't look like a Hoffle address. Try something like chat.hoffle.online.", status: 400 };
+  // With an invite: it must be one whose server takes people from other Hoffles.
+  // Without one (the sign-in screen): the person comes back, or arrives with no servers yet.
+  const invite = inviteCode ? await remoteJoinableInvite(db, inviteCode) : null;
+  if (inviteCode && !invite) return { error: "This invite doesn't take people from other Hoffles.", status: 403 };
+  const found = await discoverInstance(typed);
+  if (!found) return { error: `Couldn't reach a Hoffle at ${typed}, or it doesn't take part in federation.`, status: 502 };
+  const { host: home, doc } = found;
+  if (home === self) return { error: "That's this Hoffle. Sign in normally.", status: 400 };
   if (!peerAllowed(settings, home, dev)) return { error: `This Hoffle doesn't accept accounts from ${home}.`, status: 403 };
-  const invite = await remoteJoinableInvite(db, inviteCode);
-  if (!invite) return { error: "This invite doesn't take people from other Hoffles.", status: 403 };
-  const doc = await fetchDocument(home);
-  if (!doc) return { error: `Couldn't reach a Hoffle at ${home}, or it doesn't federate.`, status: 502 };
 
   const now = Date.now();
   await db.prepare("DELETE FROM oauth_states WHERE expires_at <= ?").bind(now).run();
@@ -160,19 +164,21 @@ export async function startRemoteJoin(
       `INSERT INTO oauth_states (state, provider, mode, code_verifier, invite_code, user_id, redirect_to, created_at, expires_at)
        VALUES (?, ?, 'signin', '', ?, NULL, NULL, ?, ?)`,
     )
-    .bind(state, `${PROVIDER_PREFIX}${home}`, invite.code, now, now + STATE_TTL_MS)
+    .bind(state, `${PROVIDER_PREFIX}${home}`, invite?.code ?? null, now, now + STATE_TTL_MS)
     .run();
 
   const params = new URLSearchParams({
     aud: self,
     state,
     return: `${appUrl}/api/federation/callback`,
-    // Only for the consent screen and the home rail; the home side treats them as labels.
-    server: invite.serverId,
-    server_name: invite.serverName,
     app: appUrl,
   });
-  if (invite.iconUrl && /^https?:\/\//.test(invite.iconUrl)) params.set("server_icon", invite.iconUrl);
+  // Only for the consent screen and the home rail; the home side treats them as labels.
+  if (invite) {
+    params.set("server", invite.serverId);
+    params.set("server_name", invite.serverName);
+    if (invite.iconUrl && /^https?:\/\//.test(invite.iconUrl)) params.set("server_icon", invite.iconUrl);
+  }
   return { redirect: `${doc.appUrl}/federation/authorize?${params}` };
 }
 

@@ -20,4 +20,8 @@ export const federation: Record<keyof typeof en, string> = {
   "federation.rail.title": "{server} ({host} üzerinde)",
   "federation.rail.forget": "{server} sunucu listenden kaldırılsın mı? Orada üye olarak kalırsın.",
   "federation.badge": "Başka bir Hoffle'dan",
+  "federation.gate.title": "Başka bir Hoffle'da hesabın mı var?",
+  "federation.gate.placeholder": "örn. chat.hoffle.online",
+  "federation.gate.button": "Onunla giriş yap",
+  "federation.gate.hint": "Yeni hesap gerekmez: kendi Hoffle'ın senin olduğunu doğrular.",
 };

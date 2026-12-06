@@ -99,6 +99,14 @@ if ! grep -q '^MUSICWATCH_PASSWORD=' "$SECRETS_FILE"; then
   umask 022
 fi
 
+# Token the web app uses to ask the setup agent (scripts/setup-agent.mjs) to
+# start a tunnel. Only Hoffle itself has it; the agent listens on 127.0.0.1.
+if ! grep -q '^SETUP_AGENT_TOKEN=' "$SECRETS_FILE"; then
+  umask 077
+  echo "SETUP_AGENT_TOKEN=$(random_string 'a-zA-Z0-9' 48)" >> "$SECRETS_FILE"
+  umask 022
+fi
+
 # LiveKit API key pair, shared with the livekit container through the
 # livekit.yaml written below. A key pair set in .env wins over the generated one.
 if ! grep -q '^LIVEKIT_API_SECRET=' "$SECRETS_FILE"; then
@@ -240,10 +248,19 @@ if [ "${HOFFLE_START_MUSIC_HELPER:-0}" = "1" ]; then
   HELPER_PID=$!
 fi
 
+# The setup agent: runs cloudflared when the owner asks for it from the
+# Finish setting up page, and brings a chosen tunnel back after a restart.
+AGENT_PID=""
+if [ -f /app/scripts/setup-agent.mjs ]; then
+  SETUP_AGENT_TOKEN="$(env_value SETUP_AGENT_TOKEN)" PERSIST_DIR="$STATE_DIR" node /app/scripts/setup-agent.mjs &
+  AGENT_PID=$!
+fi
+
 cleanup() {
   echo "Stopping Hoffle..."
   [ -n "$SERVER_PID" ] && kill -TERM "$SERVER_PID" 2>/dev/null || true
   [ -n "$HELPER_PID" ] && kill -TERM "$HELPER_PID" 2>/dev/null || true
+  [ -n "$AGENT_PID" ] && kill -TERM "$AGENT_PID" 2>/dev/null || true
   wait 2>/dev/null || true
   exit 0
 }

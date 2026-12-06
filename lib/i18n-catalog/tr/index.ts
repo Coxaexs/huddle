@@ -34,6 +34,7 @@ import { loungeMore } from "./loungeMore";
 import { clubMore } from "./clubMore";
 import { buddyMore } from "./buddyMore";
 import { federation } from "./federation";
+import { setupAssistant } from "./setupAssistant";
 
 export const TR = {
   ...core,
@@ -71,4 +72,5 @@ export const TR = {
   ...clubMore,
   ...buddyMore,
   ...federation,
+  ...setupAssistant,
 };

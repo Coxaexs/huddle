@@ -25,17 +25,19 @@ import {
   Trash2,
   Flag,
   File,
-  TrendingUp, ShieldAlert, Network } from "lucide-react";
+  TrendingUp, ShieldAlert, Network, Rocket } from "lucide-react";
 import type { AdminAuditEntry, AdminFeature, AdminOverview, AdminServer, AdminUser } from "@/lib/admin";
 import type { PublicUser } from "@/lib/users";
 import { apiFetch, basePath } from "../lib/client";
 import { BigFilesTab } from "./big-files-tab";
 import { GrowthTab } from "./growth-tab";
 import { FederationTab } from "./federation-tab";
+import { SetupAssistant } from "../components/setup-assistant";
+import "../setup-assistant.css";
 import { ConfirmDialog, FilesTab, InvitesTab, MessagesTab, MusixmatchUsageCard, ReportsTab, ServerPeek, SongsTab, VoiceTab, type ConfirmRequest } from "./admin-tools";
 import "./admin.css";
 
-type Tab = "overview" | "growth" | "hosts" | "users" | "bigfiles" | "servers" | "messages" | "reports" | "takedowns" | "files" | "invites" | "voice" | "songs" | "audit" | "features" | "federation";
+type Tab = "overview" | "growth" | "hosts" | "users" | "bigfiles" | "servers" | "messages" | "reports" | "takedowns" | "files" | "invites" | "voice" | "songs" | "audit" | "features" | "federation" | "setup";
 
 interface AdminData {
   overview: AdminOverview;
@@ -153,6 +155,7 @@ interface HostStatus {
 }
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof Activity }> = [
+  { id: "setup", label: "Setup", icon: Rocket },
   { id: "overview", label: "Overview", icon: Activity },
   { id: "growth", label: "Growth", icon: TrendingUp },
   { id: "hosts", label: "Hosts & backups", icon: HardDrive },
@@ -1138,6 +1141,10 @@ export function AdminPanel() {
         <AuditTab audit={data.audit} />
       ) : tab === "federation" ? (
         <FederationTab />
+      ) : tab === "setup" ? (
+        <section className="portal-card admin-section">
+          <SetupAssistant embedded />
+        </section>
       ) : (
         <FeaturesTab features={data.features} onToggle={(id, off) => void toggleFeature(id, off)} busy={busy} />
       )}

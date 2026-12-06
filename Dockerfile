@@ -35,6 +35,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     tini \
     && rm -rf /var/lib/apt/lists/*
 
+# cloudflared, which the setup agent (scripts/setup-agent.mjs) starts when the
+# owner presses "Get an instant address" on the Finish setting up page.
+ARG TARGETARCH
+RUN curl -fsSL -o /usr/local/bin/cloudflared \
+      "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${TARGETARCH:-amd64}" \
+    && chmod +x /usr/local/bin/cloudflared
+
 WORKDIR /app
 
 # Dependencies for the target platform (wrangler runs a native workerd)
