@@ -210,7 +210,7 @@ impl Shell {
                         this.forum.editing_list = None;
                         this.load_servers(cx);
                     }
-                    Err(e) => this.forum.error = if e.to_string().is_empty() { "Could not save the tags.".into() } else { e.to_string() },
+                    Err(e) => this.forum.error = if e.to_string().is_empty() { crate::i18n::t("chat.forum.saveTagsError").into() } else { e.to_string() },
                 }
                 cx.notify();
             })
@@ -268,7 +268,7 @@ impl Shell {
         );
         let mut actions = div().flex().flex_none().items_center().gap(px(6.));
         if can_manage && !editing_list {
-            actions = actions.child(quiet_button("forum-edit-tags").child(ui::icon("tag", 13., muted)).child(if tags.is_empty() { "Add tags" } else { "Edit tags" }).on_click(cx.listener(|this, _, window, cx| this.start_tag_list(window, cx))));
+            actions = actions.child(quiet_button("forum-edit-tags").child(ui::icon("tag", 13., muted)).child(if tags.is_empty() { crate::i18n::t("chat.forum.addTags") } else { crate::i18n::t("chat.forum.editTags") }).on_click(cx.listener(|this, _, window, cx| this.start_tag_list(window, cx))));
         }
         if can_post {
             actions = actions.child(accent_button("forum-new-post").child(ui::icon("plus", 14., rgb(0x15121f))).child(t("chat.forum.newPost")).on_click(cx.listener(|this, _, window, cx| {
@@ -377,7 +377,7 @@ impl Shell {
                                 this.forum.editing_list = None;
                                 cx.notify();
                             })))
-                            .child(accent_button("tag-save").child(if self.forum.saving { "Saving…" } else { "Save tags" }).on_click(cx.listener(|this, _, _, cx| this.save_tag_list(cx)))),
+                            .child(accent_button("tag-save").child(if self.forum.saving { crate::i18n::t("chat.forum.saving") } else { crate::i18n::t("chat.forum.saveTags") }).on_click(cx.listener(|this, _, _, cx| this.save_tag_list(cx)))),
                     )
                     .when(!self.forum.error.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(Theme::coral()).child(self.forum.error.clone()))),
             );
@@ -432,9 +432,9 @@ impl Shell {
 
         if posts.is_empty() {
             let (title, text) = if filter.is_empty() {
-                ("No posts yet", if can_post { "Write the first one below. Every post here starts its own thread, so replies stay together." } else { "Nothing has been posted here yet." })
+                (crate::i18n::t("chat.forum.emptyTitle"), if can_post { crate::i18n::t("chat.forum.emptyCanPost") } else { crate::i18n::t("chat.forum.emptyReadOnly") })
             } else {
-                ("No posts with these tags", "Pick other tags, or show all posts.")
+                (crate::i18n::t("chat.forum.emptyFilteredTitle"), crate::i18n::t("chat.forum.emptyFilteredDesc"))
             };
             board = board.child(
                 div()
@@ -571,7 +571,7 @@ impl Shell {
                                         this.forum.editing_post = None;
                                         cx.notify();
                                     })))
-                                    .child(accent_button("retag-save").child(if self.forum.saving { "Saving…" } else { "Save" }).on_click(cx.listener(|this, _, _, cx| this.save_post_tags(cx)))),
+                                    .child(accent_button("retag-save").child(if self.forum.saving { crate::i18n::t("chat.forum.saving") } else { crate::i18n::t("common.save") }).on_click(cx.listener(|this, _, _, cx| this.save_post_tags(cx)))),
                             ),
                     );
                 }

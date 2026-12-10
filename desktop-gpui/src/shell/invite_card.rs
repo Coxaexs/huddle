@@ -122,7 +122,7 @@ impl Shell {
             this.update(cx, |this, cx| {
                 match result {
                     Ok(v) => {
-                        this.set_notice(if v["alreadyMember"] == true { "Switched to server.".to_string() } else { "Joined the server.".to_string() }, cx);
+                        this.set_notice(if v["alreadyMember"] == true { crate::i18n::t("serverAction.switched").to_string() } else { crate::i18n::t("serverAction.joined").to_string() }, cx);
                         let server = v["serverId"].as_str().map(String::from);
                         let channel = v["channelId"].as_str().map(String::from);
                         this.load_servers(cx);
@@ -168,7 +168,7 @@ impl Shell {
                 .items_center()
                 .gap(px(10.))
                 .child(div().text_size(px(20.)).child("⚠️"))
-                .child(div().flex().flex_col().child(div().font_weight(FontWeight::BOLD).text_size(px(14.)).child(t("chat.invite.invalidTitle"))).child(div().text_size(px(11.)).text_color(rgb(0x949ba4)).child(invite["error"].as_str().unwrap_or("This invite may be expired or invalid.").to_string())))
+                .child(div().flex().flex_col().child(div().font_weight(FontWeight::BOLD).text_size(px(14.)).child(t("chat.invite.invalidTitle"))).child(div().text_size(px(11.)).text_color(rgb(0x949ba4)).child(invite["error"].as_str().unwrap_or(&crate::i18n::t("chat.invite.invalidDesc")).to_string())))
                 .into_any_element();
         }
         let server = &invite["server"];
@@ -176,7 +176,7 @@ impl Shell {
             // An account invite: the code to copy.
             let code_text = code.to_string();
             return card()
-                .child(div().px(px(16.)).pt(px(12.)).child(eyebrow_line(invite["inviter"]["displayName"].as_str().map(|n| tv("chat.invite.sharedAccount", &[("name", &(n).to_string())])).unwrap_or_else(|| "Account registration invite".into()), muted)))
+                .child(div().px(px(16.)).pt(px(12.)).child(eyebrow_line(invite["inviter"]["displayName"].as_str().map(|n| tv("chat.invite.sharedAccount", &[("name", &(n).to_string())])).unwrap_or_else(|| crate::i18n::t("chat.invite.accountReg")), muted)))
                 .child(
                     div()
                         .px(px(16.))
@@ -194,7 +194,7 @@ impl Shell {
         let member = self.servers.iter().any(|s| s.id == server_id);
         let name = server["name"].as_str().unwrap_or_default().to_string();
         let color = server["color"].as_str().and_then(crate::theme::css_color).unwrap_or(rgb(0x5865f2).into());
-        let eyebrow = invite["inviter"]["displayName"].as_str().map(|n| tv("chat.invite.invitedBy", &[("name", &(n).to_string())])).unwrap_or_else(|| "You've been invited to join a server".into());
+        let eyebrow = invite["inviter"]["displayName"].as_str().map(|n| tv("chat.invite.invitedBy", &[("name", &(n).to_string())])).unwrap_or_else(|| crate::i18n::t("chat.invite.invitedGeneric").into());
         // shownCounts(): members from 10, online (from 3) only beside them.
         let members = server["memberCount"].as_i64().unwrap_or(0);
         let online = server["onlineCount"].as_i64().unwrap_or(0);
@@ -266,8 +266,8 @@ impl Shell {
                                         .line_height(px(18.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(rgb(0x949ba4))
-                                        .when(show_online, |d| d.child(count(rgb(0x23a55a).into(), online, "Online")))
-                                        .child(count(rgb(0x80848e).into(), members, "Members")),
+                                        .when(show_online, |d| d.child(count(rgb(0x23a55a).into(), online, &crate::i18n::t("chat.invite.online"))))
+                                        .child(count(rgb(0x80848e).into(), members, &crate::i18n::t("chat.invite.members"))),
                                 )
                             }),
                     )

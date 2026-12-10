@@ -109,7 +109,7 @@ impl Shell {
             .child(ui::css_background(css, 16.))
     }
 
-    fn music_header(icon: &'static str, title: &str, small: &str, pill: Option<(&str, Hsla)>, window: &Window) -> gpui::Div {
+    fn music_header(icon: &'static str, title: &str, small: &str, pill: Option<(String, Hsla)>, window: &Window) -> gpui::Div {
         let muted: Hsla = Theme::muted().into();
         div()
             .relative()
@@ -141,10 +141,10 @@ impl Shell {
                     .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(small.to_string())),
             )
             .when_some(pill, |d, (label, color)| {
-                let edged = label == "WRAPPED";
+                let edged = label == t("music.card.wrappedBadge").upper();
                 // Letter-spacing 0.08em, which GPUI cannot draw: the pill keeps its width anyway.
                 let spacing = label.chars().count() as f32 * 0.8;
-                let text = f32::from(ui::text_width(window, label, FontWeight::BLACK, 10.));
+                let text = f32::from(ui::text_width(window, &label, FontWeight::BLACK, 10.));
                 d.child(
                     div()
                         .flex_none()
@@ -161,7 +161,7 @@ impl Shell {
                         .line_height(px(15.))
                         .font_weight(FontWeight::BLACK)
                         .text_color(color)
-                        .child(label.to_string()),
+                        .child(label.clone()),
                 )
             })
     }
@@ -171,14 +171,14 @@ impl Shell {
     }
 
     /// `.music-quick-actions`: a rule, then the shortcut buttons.
-    fn music_actions(&self, message: &Message, buttons: Vec<(&'static str, &'static str, &'static str)>, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
+    fn music_actions(&self, message: &Message, buttons: Vec<(&'static str, &'static str, String)>, width: f32, window: &Window, cx: &mut Context<Self>) -> gpui::Div {
         let room = message.payload.as_ref().and_then(|p| p.get("voiceChannelId")).and_then(Value::as_str).map(str::to_string);
         let widths: Vec<f32> = buttons.iter().map(|(_, _, label)| 12. + 14. + 4. + f32::from(ui::text_width(window, label, FontWeight::EXTRA_BOLD, 11.)) + 12. + 2.).collect();
         let mut out = div().mt(px(18.)).pt(px(14.)).border_t_1().border_color(Theme::line()).flex().flex_col().gap(px(8.));
         for row in pack(&widths, width, 8.) {
             let mut line = div().flex().gap(px(8.));
             for i in row {
-                let (command, icon, label) = buttons[i];
+                let (command, icon, label) = buttons[i].clone();
                 let room = room.clone();
                 line = line.child(
                     div()
@@ -219,15 +219,15 @@ impl Shell {
         let muted: Hsla = Theme::muted().into();
         let ink: Hsla = Theme::ink().into();
         let inner = width.min(720.) - 40. - 2.;
-        let label = s("label").unwrap_or_else(|| if wrapped { "Annual music recap & highlights".into() } else { "All time in this room".into() });
+        let label = s("label").unwrap_or_else(|| if wrapped { t("music.card.wrappedSub") } else { t("music.card.statsSub") });
         let mut card = Self::music_frame(wrapped, width).child(Self::music_header(
             if wrapped { "sparkles" } else { "bar-chart-2" },
-            if wrapped { "Room Wrapped 2026" } else { "Room listening stats" },
+            &if wrapped { t("music.card.wrapped2026") } else { t("music.card.listeningStatsTitle") },
             &label,
-            Some(if wrapped { ("WRAPPED", rgb(0xff9d6c).into()) } else { ("LIVE STATS", Theme::mint().into()) }),
+            Some(if wrapped { (t("music.card.wrappedBadge").upper(), rgb(0xff9d6c).into()) } else { (t("music.card.liveStatsBadge").upper(), Theme::mint().into()) }),
             window,
         ));
-        let highlights: Vec<(&str, &str, String)> = [("sparkles", "Room Personality", s("personality")), ("crown", "Top Artist", s("topArtist")), ("music-2", "Top Genre", s("topGenre")), ("moon-star", "Peak Listening", s("peakHour"))]
+        let highlights: Vec<(&str, String, String)> = [("sparkles", t("music.card.roomPersonality"), s("personality")), ("crown", t("music.card.topArtist"), s("topArtist")), ("music-2", t("music.card.topGenre"), s("topGenre")), ("moon-star", t("music.card.peakListening"), s("peakHour"))]
             .into_iter()
             .filter_map(|(i, l, v)| v.map(|v| (i, l, v)))
             .collect();
@@ -267,9 +267,9 @@ impl Shell {
             card = card.child(grid);
         }
         // Totals: plays, unique, hours (and the streak).
-        let mut totals: Vec<(String, &str)> = vec![(s("plays").unwrap_or_else(|| "0".into()), "Total Plays"), (s("unique").unwrap_or_else(|| "0".into()), "Unique Tracks"), (s("hours").unwrap_or_else(|| "0".into()), "Listening Hours")];
+        let mut totals: Vec<(String, String)> = vec![(s("plays").unwrap_or_else(|| "0".into()), t("music.card.totalPlays")), (s("unique").unwrap_or_else(|| "0".into()), t("music.card.uniqueTracks")), (s("hours").unwrap_or_else(|| "0".into()), t("music.card.listeningHours"))];
         if let Some(days) = s("streakDays").filter(|d| d != "0") {
-            totals.push((format!("{days}d"), "Active Streak"));
+            totals.push((format!("{days}d"), t("music.card.activeStreak")));
         }
         let cols = auto_fit(inner, 100., 10., totals.len());
         let cell = (inner - 10. * (cols as f32 - 1.)) / cols as f32;
@@ -303,11 +303,11 @@ impl Shell {
             .unwrap_or_default();
         let maximum = songs.iter().map(|(_, c)| *c).fold(1., f64::max);
         let room = p.get("voiceChannelId").and_then(Value::as_str).map(str::to_string);
-        let mut chart = div().relative().mt(px(18.)).flex().flex_col().child(Self::music_section_title("Top tracks").mb(px(10.)));
+        let mut chart = div().relative().mt(px(18.)).flex().flex_col().child(Self::music_section_title(&t("music.card.topTracks")).mb(px(10.)));
         if songs.is_empty() {
             chart = chart.child(div().text_size(px(12.)).italic().text_color(muted).child(t("music.card.statsEmpty")));
         }
-        let button_w = 10. + 13. + 5. + f32::from(ui::text_width(window, "Play", FontWeight::EXTRA_BOLD, 11.)) + 10. + 2.;
+        let button_w = 10. + 13. + 5. + f32::from(ui::text_width(window, &t("music.card.playBtn"), FontWeight::EXTRA_BOLD, 11.)) + 10. + 2.;
         let info_w = inner - 12. - 28. - 40. - button_w - 30.;
         for (n, (title, count)) in songs.iter().enumerate() {
             let rank: AnyElement = if n < 3 { ui::icon("trophy", 14., rgb(0xf3bd5d)).into_any_element() } else { div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BLACK).text_color(muted).child((n + 1).to_string()).into_any_element() };
@@ -401,19 +401,19 @@ impl Shell {
                 }
                 tags = tags.child(line);
             }
-            card = card.child(div().relative().mt(px(18.)).flex().flex_col().gap(px(8.)).child(Self::music_section_title("Top listeners").mb(px(10.))).child(tags));
+            card = card.child(div().relative().mt(px(18.)).flex().flex_col().gap(px(8.)).child(Self::music_section_title(&t("music.card.topListeners")).mb(px(10.))).child(tags));
         }
         let actions = if wrapped {
-            vec![("/stats", "bar-chart-2", "Listening Stats"), ("/settings", "settings", "Room Settings"), ("/lyricsnow", "music-2", "Lyrics")]
+            vec![("/stats", "bar-chart-2", t("music.card.listeningStatsBtn")), ("/settings", "settings", t("music.card.roomSettingsBtn")), ("/lyricsnow", "music-2", t("music.card.lyrics"))]
         } else {
-            vec![("/wrapped", "sparkles", "Room Wrapped"), ("/settings", "settings", "Room Settings"), ("/lyricsnow", "music-2", "Lyrics")]
+            vec![("/wrapped", "sparkles", t("music.card.roomWrappedBtn")), ("/settings", "settings", t("music.card.roomSettingsBtn")), ("/lyricsnow", "music-2", t("music.card.lyrics"))]
         };
         card = card.child(self.music_actions(message, actions, inner, window, cx).relative());
         card.into_any_element()
     }
 
     /// The small bordered button of the chart rows (`.music-play-track-btn`).
-    fn music_small_button(&self, id: String, icon: &'static str, label: &'static str, command: String, room: Option<String>, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    fn music_small_button(&self, id: String, icon: &'static str, label: String, command: String, room: Option<String>, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let ink: Hsla = Theme::ink().into();
         div()
             .id(SharedString::from(id))
@@ -450,10 +450,10 @@ impl Shell {
         let room = p.get("voiceChannelId").and_then(Value::as_str).map(str::to_string);
         let queue: Vec<Value> = p.get("queue").and_then(Value::as_array).cloned().unwrap_or_default();
         let n = queue.len();
-        let title = "Room Music Queue";
-        let small = if n > 0 { format!("{n} track{} waiting in queue", if n == 1 { "" } else { "s" }) } else { "The queue is currently empty".into() };
-        let pill = if n > 0 { tv("music.card.queuedBadge", &[("count", &(n).to_string())]) } else { "READY".into() };
-        let title_w = f32::from(ui::text_width(window, title, FontWeight::BOLD, 16.));
+        let title = t("musicCard.roomQueue");
+        let small = if n > 0 { if n == 1 { t("music.card.tracksWaitingSingle") } else { tv("music.card.tracksWaitingPlural", &[("count", &n.to_string())]) } } else { t("music.card.queueEmptySub") };
+        let pill = if n > 0 { tv("music.card.queuedBadge", &[("count", &(n).to_string())]) } else { t("music.card.readyBadge") };
+        let title_w = f32::from(ui::text_width(window, &title, FontWeight::BOLD, 16.));
         let small_w = f32::from(ui::text_width(window, &small, FontWeight::NORMAL, 12.8));
         let pill_text = f32::from(ui::text_width(window, &pill, FontWeight::BLACK, 10.)) + pill.chars().count() as f32 * 0.8;
         let widths = ui::css_shrink(&[px(42.), px(title_w + small_w), px(pill_text + 22.)], &[px(18.), px(0.), px(22. + 8.)], px(inner - 24.));
@@ -483,7 +483,7 @@ impl Shell {
                     .h(px(24.))
                     .flex()
                     .items_baseline()
-                    .when(with_title, |d| d.child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(ink).child(title)))
+                    .when(with_title, |d| d.child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(ink).child(title.clone())))
                     .child(div().text_size(px(12.8)).line_height(px(19.2)).text_color(ink).child(part)),
             );
         }
@@ -544,7 +544,7 @@ impl Shell {
         if let Some(track) = p.get("currentTrack").filter(|t| t.is_object()) {
             let title = track.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
             let artist = track.get("artist").and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_string);
-            let skip_w = 10. + 13. + 5. + f32::from(ui::text_width(window, "Skip", FontWeight::EXTRA_BOLD, 11.)) + 10. + 2.;
+            let skip_w = 10. + 13. + 5. + f32::from(ui::text_width(window, &t("music.card.skipBtn"), FontWeight::EXTRA_BOLD, 11.)) + 10. + 2.;
             let details_w = inner - 28. - 2. - 18. - 24. - skip_w;
             card = card.child(
                 div()
@@ -569,7 +569,7 @@ impl Shell {
                             .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(ui::fit(window, &title, FontWeight::EXTRA_BOLD, 13., px(details_w))))
                             .when_some(artist, |d, a| d.child(div().text_size(px(11.)).line_height(px(16.5)).text_color(muted).child(a))),
                     )
-                    .child(self.music_small_button(format!("mskip-{}", message.id), "skip-forward", "Skip", "/skip".into(), room.clone(), cx)),
+                    .child(self.music_small_button(format!("mskip-{}", message.id), "skip-forward", t("music.card.skipBtn"), "/skip".into(), room.clone(), cx)),
             );
         }
         let mut chart = div().relative().mt(px(18.)).flex().flex_col().child(Self::music_section_title(&tv("music.card.upNext", &[("count", &(n).to_string())])).mb(px(10.)));
@@ -585,7 +585,7 @@ impl Shell {
             let runs = vec![run(before.len(), ui_font.clone()), run(code.len(), mono), run(after.len(), ui_font)];
             chart = chart.child(div().pt(px(1.)).text_size(px(16.)).line_height(px(24.8)).text_color(ink).child(gpui::StyledText::new(text).with_runs(runs)));
         }
-        let jump_w = 10. + 13. + 5. + f32::from(ui::text_width(window, "Jump", FontWeight::EXTRA_BOLD, 11.)) + 10. + 2.;
+        let jump_w = 10. + 13. + 5. + f32::from(ui::text_width(window, &t("music.card.jumpBtn"), FontWeight::EXTRA_BOLD, 11.)) + 10. + 2.;
         let info_w = inner - 12. - 28. - (jump_w + 6. + 32.) - 20.;
         for item in &queue {
             let index = item.get("index").and_then(Value::as_i64).unwrap_or(0);
@@ -617,7 +617,7 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(6.))
-                            .child(self.music_small_button(format!("mjump-{}-{index}", message.id), "play", "Jump", format!("/skipto {index}"), room.clone(), cx))
+                            .child(self.music_small_button(format!("mjump-{}-{index}", message.id), "play", t("music.card.jumpBtn"), format!("/skipto {index}"), room.clone(), cx))
                             .child(
                                 div()
                                     .id(SharedString::from(format!("mrm-{}-{index}", message.id)))
@@ -636,7 +636,7 @@ impl Shell {
             );
         }
         card = card.child(chart);
-        let actions = vec![("/shuffle", "shuffle", "Shuffle"), ("/removedupes", "rotate-ccw", "Remove Dupes"), ("/clear", "trash-2", "Clear Queue"), ("/settings", "settings", "Settings")];
+        let actions = vec![("/shuffle", "shuffle", t("music.card.shuffle")), ("/removedupes", "rotate-ccw", t("music.card.removeDupes")), ("/clear", "trash-2", t("musicCard.clearQueue")), ("/settings", "settings", t("music.card.settingsBtn"))];
         card = card.child(self.music_actions(message, actions, inner, window, cx).relative());
         card.into_any_element()
     }
@@ -760,18 +760,18 @@ impl Shell {
         let disabled = room.is_none();
         let mut card = Self::music_frame(false, width).child(Self::music_header(
             "settings",
-            "Music room settings",
-            "Configure audio, playback, and AI DJ features for this room",
-            Some(if disabled { ("JOIN VOICE", muted) } else { ("LIVE ROOM", Theme::mint().into()) }),
+            &t("music.card.settingsTitle"),
+            &t("music.card.settingsSub"),
+            Some(if disabled { (t("music.card.joinVoice").upper(), muted) } else { (t("music.card.liveRoom").upper(), Theme::mint().into()) }),
             window,
         ));
         let cell = (inner - 10.) / 2.;
         // Playback & AI controls, two to a row; a row is as tall as its taller toggle.
-        let toggles: Vec<(&str, &str, &str, &str)> = vec![
-            ("autoplay", "Smart Autoplay", "Keep room playing related tracks", "/autoplay"),
-            ("automix", "AutoMix DJ", "Spotify-style auto transitions", "/automix"),
-            ("artist_diversity", "Artist diversity", "Avoid repeat artist tracks", "/artistdiversity"),
-            ("vibe_match", "Vibe matching", "Maintain mood energy", "/vibematch"),
+        let toggles: Vec<(&str, String, String, &str)> = vec![
+            ("autoplay", t("music.card.autoplay"), t("music.card.autoplayHint"), "/autoplay"),
+            ("automix", t("music.card.automix"), t("music.card.automixHint"), "/automix"),
+            ("artist_diversity", t("music.card.artistDiversity"), t("music.card.artistDiversityHint"), "/artistdiversity"),
+            ("vibe_match", t("music.card.vibeMatch"), t("music.card.vibeMatchHint"), "/vibematch"),
         ];
         let mut grid = div().relative().flex().flex_col().gap(px(10.));
         for (r, pair) in toggles.chunks(2).enumerate() {
@@ -803,7 +803,7 @@ impl Shell {
                 })
                 .collect();
             if radio.is_some() {
-                items.push(("/radio off".into(), "Off".into(), false));
+                items.push(("/radio off".into(), t("music.card.off"), false));
             }
             card = card.child(Self::music_label(&t("music.card.moodRadio")).relative().mt(px(14.)).mb(px(8.))).child(self.music_filter_row(message, "mr", items, room.clone(), inner, window, cx));
         }
@@ -854,26 +854,27 @@ impl Shell {
         );
         // Audio effects & filters.
         let filter = settings.get("audio_filter").and_then(Value::as_str).filter(|f| !f.is_empty()).unwrap_or("off").to_string();
-        let presets = [("off", "Clean"), ("bassboost", "Bass Boost"), ("nightcore", "Nightcore"), ("slowed", "Slowed"), ("8d", "8D Spatial"), ("karaoke", "Karaoke")];
-        let items: Vec<(String, String, bool)> = presets.iter().map(|(id, label)| (format!("/filter {id}"), label.to_string(), filter == *id)).collect();
+        let presets = [("off", t("music.card.filter.off")), ("bassboost", t("music.card.filter.bassboost")), ("nightcore", t("music.card.filter.nightcore")), ("slowed", t("music.card.filter.slowed")), ("8d", t("music.card.filter.8d")), ("karaoke", t("music.card.filter.karaoke"))];
+        let items: Vec<(String, String, bool)> = presets.iter().map(|(id, label)| (format!("/filter {id}"), label.clone(), filter == *id)).collect();
         card = card.child(Self::music_label(&t("music.card.audioEffects")).relative().mt(px(14.)).mb(px(8.))).child(self.music_filter_row(message, "mf", items, room.clone(), inner, window, cx));
         // Your mic: the singing voice (autotune) is not in this app's voice chain yet.
-        let hint = if filter == "karaoke" { "Sing along with autotune" } else { "Autotune on your mic" };
-        let height = Self::toggle_height(window, "Singing voice", hint, cell);
+        let hint = if filter == "karaoke" { t("music.card.singingKaraokeHint") } else { t("music.card.singingDefaultHint") };
+        let sing = t("music.card.singingVoice");
+        let height = Self::toggle_height(window, &sing, &hint, cell);
         card = card.child(Self::music_label(&t("music.card.yourMic")).relative().mt(px(14.)).mb(px(8.))).child(
             div().relative().flex().child(
-                Self::music_toggle(format!("msing-{}", message.id), "Singing voice", hint, false, cell, height)
+                Self::music_toggle(format!("msing-{}", message.id), &sing, &hint, false, cell, height)
                     .on_click(cx.listener(|this, _, _, cx| this.set_notice("The singing voice is not in this app yet.", cx))),
             ),
         );
         let actions = vec![
-            ("/wrapped", "sparkles", "Wrapped"),
-            ("/stats", "bar-chart-2", "Stats"),
-            ("/like", "heart", "Like"),
-            ("/dislike", "thumbs-down", "Avoid"),
-            ("/lyricsnow", "music-2", "Lyrics"),
-            ("/queue", "list", "Queue"),
-            ("/shuffle", "shuffle", "Shuffle"),
+            ("/wrapped", "sparkles", t("music.card.wrapped")),
+            ("/stats", "bar-chart-2", t("music.card.stats")),
+            ("/like", "heart", t("music.card.like")),
+            ("/dislike", "thumbs-down", t("music.card.avoid")),
+            ("/lyricsnow", "music-2", t("music.card.lyrics")),
+            ("/queue", "list", t("musicCard.queue")),
+            ("/shuffle", "shuffle", t("music.card.shuffle")),
         ];
         card = card.child(self.music_actions(message, actions, inner, window, cx).relative());
         card.into_any_element()

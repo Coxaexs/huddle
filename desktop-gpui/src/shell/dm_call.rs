@@ -399,10 +399,10 @@ impl Shell {
                 .gap(px(10.))
                 .child(
                     group()
-                        .child(ctrl("dmc-mute", if self.muted { "mic-off" } else { "mic" }, if self.muted { Theme::coral() } else { Theme::ink() }).tooltip(ui::tooltip(if self.muted { "Unmute" } else { "Mute" })).on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
+                        .child(ctrl("dmc-mute", if self.muted { "mic-off" } else { "mic" }, if self.muted { Theme::coral() } else { Theme::ink() }).tooltip(ui::tooltip(if self.muted { crate::i18n::t("retro.winamp.unmuteAria") } else { crate::i18n::t("retro.winamp.muteAria") })).on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
                         .child(
                             ctrl("dmc-deafen", if self.deafened { "headphone-off" } else { "headphones" }, if self.deafened { Theme::coral() } else { Theme::ink() })
-                                .tooltip(ui::tooltip(if self.deafened { "Undeafen" } else { "Deafen" }))
+                                .tooltip(ui::tooltip(if self.deafened { crate::i18n::t("footer.undeafen") } else { crate::i18n::t("footer.deafen") }))
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx))),
                         ),
                 )
@@ -424,7 +424,7 @@ impl Shell {
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .tooltip(ui::tooltip(if ringing.is_some() { "Cancel call" } else { "Leave call" }))
+                        .tooltip(ui::tooltip(if ringing.is_some() { crate::i18n::t("voice.dmCall.cancelCall") } else { crate::i18n::t("voice.dmCall.leaveCall") }))
                         .child(ui::icon("phone-off", 21., gpui::white()))
                         .on_click(cx.listener(|this, _, _, cx| this.end_dm_call(false, cx))),
                 )

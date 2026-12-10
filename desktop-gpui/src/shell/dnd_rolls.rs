@@ -219,7 +219,7 @@ fn badge(text: String, accent: Hsla, kind: &str) -> gpui::Div {
     )
 }
 
-fn again_button(id: String, label: &'static str, tip: String, accent: Hsla) -> gpui::Stateful<gpui::Div> {
+fn again_button(id: String, label: String, tip: String, accent: Hsla) -> gpui::Stateful<gpui::Div> {
     div()
         .id(SharedString::from(id))
         .flex_none()
@@ -256,7 +256,7 @@ impl Shell {
         let seed = p.get("rollSeed").and_then(Value::as_str).unwrap_or("");
         if let Some(mut mine) = recall_secret_roll(seed) {
             mine["label"] = json!(label);
-            mine["roller"] = json!("only you can see this");
+            mine["roller"] = json!(crate::i18n::t("dndCard.onlyYou"));
             // A /gmv: the roller's own V5 card; Willpower is for open rolls.
             if mine.get("type").and_then(Value::as_str) == Some("v5") {
                 mine["rollCommand"] = json!("gmv");
@@ -268,7 +268,7 @@ impl Shell {
         }
         let accent: Hsla = rgb(0x7c6aa8).into();
         let roller = p.get("roller").and_then(Value::as_str).map(|r| format!(" · {r}")).unwrap_or_default();
-        let body = div().flex().flex_col().gap(px(3.)).child(kicker(format!("{}{roller}", label.unwrap_or_else(|| "Secret roll".into())))).child(expression("Rolled behind the DM screen".into()));
+        let body = div().flex().flex_col().gap(px(3.)).child(kicker(format!("{}{roller}", label.unwrap_or_else(|| crate::i18n::t("dndExtra.secretRoll").into())))).child(expression(crate::i18n::t("dndCard.behindScreen").into()));
         roll_frame(accent, "eye-off", "?".into(), None, body, None)
     }
 
@@ -361,20 +361,20 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(3.))
-            .child(kicker(format!("{}{roller}", label.clone().unwrap_or_else(|| "V5 roll".into()))))
+            .child(kicker(format!("{}{roller}", label.clone().unwrap_or_else(|| crate::i18n::t("v5.rollFallback").into()))))
             .child(expression(detail))
             .child(badge(shown.get("outcome").and_then(Value::as_str).unwrap_or("").to_string(), accent, kind))
-            .when(flag("bestialRisk"), |d| d.child(note("A Hunger die shows 1: bestial if this fails.".into(), false)))
+            .when(flag("bestialRisk"), |d| d.child(note(crate::i18n::t("v5.bestialRisk").into(), false)))
             .child(faces);
         if can_spend {
             let busy = self.willpower.busy.as_deref() == Some(key);
             let n = picks.len();
             let text = if busy {
-                "Rerolling…".to_string()
+                crate::i18n::t("v5.rerolling").to_string()
             } else if n > 0 {
                 tv("v5.willpowerReroll", &[("count", &(n).to_string()), ("unit", &(if n == 1 { "die" } else { "dice" }).to_string())])
             } else {
-                "Willpower: pick dice".to_string()
+                crate::i18n::t("v5.willpowerPick").to_string()
             };
             let k = key.to_string();
             let picks2 = picks.clone();
@@ -386,7 +386,7 @@ impl Shell {
                     .items_center()
                     .gap(px(8.))
                     .child(
-                        again_button(format!("wp-{key}"), "", "Take 1 Superficial Willpower damage".into(), accent)
+                        again_button(format!("wp-{key}"), String::new(), crate::i18n::t("v5.willpowerDmgTitle").into(), accent)
                             .child(text)
                             .when(n == 0 || busy, |d| d.opacity(0.5))
                             .when(n > 0 && !busy, |d| d.on_click(cx.listener(move |this, _, _, cx| this.spend_willpower(k.clone(), picks2.clone(), cx)))),
@@ -410,7 +410,7 @@ impl Shell {
         }
         again.extend(label);
         let command = again.join(" ");
-        let button = again_button(format!("v5-again-{key}"), "Roll again", "Roll the same pool yourself".into(), accent)
+        let button = again_button(format!("v5-again-{key}"), crate::i18n::t("dndExtra.rollAgain"), crate::i18n::t("dndExtra.rollPoolTitle").into(), accent)
             .on_click(cx.listener(move |this, _, _, cx| this.run_command(command.clone(), cx)))
             .into_any_element();
         roll_frame(accent, "droplet", successes.to_string(), Some(if successes == 1 { "success" } else { "successes" }), body, Some(button))
@@ -434,11 +434,11 @@ impl Shell {
                         this.willpower.spent.insert(key, v["payload"].clone());
                     }
                     Ok(v) => {
-                        this.willpower.error.insert(key, v.get("error").and_then(Value::as_str).unwrap_or("The reroll failed.").to_string());
+                        this.willpower.error.insert(key, v.get("error").and_then(Value::as_str).unwrap_or(&crate::i18n::t("v5.rerollFailed")).to_string());
                     }
                     Err(e) => {
                         let text = e.to_string();
-                        this.willpower.error.insert(key, if text.is_empty() { "The reroll failed.".into() } else { text });
+                        this.willpower.error.insert(key, if text.is_empty() { crate::i18n::t("v5.rerollFailed").into() } else { text });
                     }
                 }
                 this.remeasure_messages(cx);
@@ -479,7 +479,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap(px(3.))
-            .child(kicker(format!("{}{roller}", label.clone().unwrap_or_else(|| "Rouse check".into()))))
+            .child(kicker(format!("{}{roller}", label.clone().unwrap_or_else(|| crate::i18n::t("v5.rouseCheck").into()))))
             .child(badge(card.get("outcome").and_then(Value::as_str).unwrap_or("").to_string(), accent, kind))
             .child(faces);
         let mut again = vec!["/rouse".to_string()];
@@ -491,8 +491,8 @@ impl Shell {
         }
         again.extend(label);
         let command = again.join(" ");
-        let tip = hunger_after.map(|h| tv("v5.rouseAgainAt", &[("hunger", &(h).to_string())])).unwrap_or_else(|| "Rouse again".into());
-        let button = again_button(format!("rouse-again-{key}"), "Rouse again", tip, accent).on_click(cx.listener(move |this, _, _, cx| this.run_command(command.clone(), cx))).into_any_element();
+        let tip = hunger_after.map(|h| tv("v5.rouseAgainAt", &[("hunger", &(h).to_string())])).unwrap_or_else(|| crate::i18n::t("v5.rouseAgain").into());
+        let button = again_button(format!("rouse-again-{key}"), crate::i18n::t("v5.rouseAgain"), tip, accent).on_click(cx.listener(move |this, _, _, cx| this.run_command(command.clone(), cx))).into_any_element();
         roll_frame(accent, "droplet", best.to_string(), Some("rouse"), body, Some(button))
     }
 }

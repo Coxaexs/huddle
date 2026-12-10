@@ -166,7 +166,7 @@ impl Shell {
                     }
                     Err(e) => {
                         let text = e.to_string();
-                        this.qa.error = Some(if text.is_empty() { "That did not work.".into() } else { text });
+                        this.qa.error = Some(if text.is_empty() { crate::i18n::t("voice.qa.error").into() } else { text });
                     }
                 }
                 cx.notify();
@@ -254,7 +254,7 @@ impl Shell {
                         .shadow(shadow_md())
                         .text_color(Theme::ink())
                         .child(ui::icon("message-circle-question-mark", 16., coral))
-                        .child(div().flex_none().text_size(px(11.2)).font_weight(FontWeight::BOLD).text_color(coral).child("NOW ANSWERING"))
+                        .child(div().flex_none().text_size(px(11.2)).font_weight(FontWeight::BOLD).text_color(coral).child(crate::i18n::Upper::upper(&crate::i18n::t("voice.qa.nowAnswering"))))
                         .child(div().min_w_0().font_weight(FontWeight::SEMIBOLD).child(pinned.text.clone()))
                         .child(div().flex_none().text_size(px(12.8)).text_color(Theme::muted()).child(format!("— {}", pinned.author))),
                 )
@@ -272,7 +272,7 @@ impl Shell {
         let lavender: Hsla = Theme::lavender().into();
         let coral: Hsla = Theme::coral().into();
         let can_send = !input.read(cx).text().trim().is_empty() && !self.qa.busy;
-        let small_button = |id: String, glyph: &'static str, tip: &'static str| {
+        let small_button = |id: String, glyph: &'static str, tip: String| {
             div()
                 .id(SharedString::from(id))
                 .p(px(4.))
@@ -326,7 +326,7 @@ impl Shell {
                             .child(div().text_size(px(11.2)).text_color(muted).child(format!(
                                 "{}{}",
                                 q.author,
-                                if q.pinned { " · on stage now" } else if q.answered { " · answered" } else { "" }
+                                if q.pinned { crate::i18n::t("voice.qa.onStage") } else if q.answered { crate::i18n::t("voice.qa.answered") } else { String::new() }
                             ))),
                     )
                     .child(
@@ -334,10 +334,10 @@ impl Shell {
                             .flex()
                             .gap(px(2.))
                             .when(self.qa.can_host, |d| {
-                                d.child(small_button(format!("qa-pin-{}", q.id), "pin", if q.pinned { "Take off stage" } else { "Show on stage" }).on_click(cx.listener(move |this, _, _, cx| this.qa_host("pin", pin_id.clone(), cx))))
-                                    .child(small_button(format!("qa-ans-{}", q.id), "check", if q.answered { "Reopen" } else { "Mark answered" }).on_click(cx.listener(move |this, _, _, cx| this.qa_host("answer", answer_id.clone(), cx))))
+                                d.child(small_button(format!("qa-pin-{}", q.id), "pin", crate::i18n::t(if q.pinned { "voice.qa.takeOffStage" } else { "voice.qa.showOnStage" })).on_click(cx.listener(move |this, _, _, cx| this.qa_host("pin", pin_id.clone(), cx))))
+                                    .child(small_button(format!("qa-ans-{}", q.id), "check", crate::i18n::t(if q.answered { "voice.qa.reopen" } else { "voice.qa.markAnswered" })).on_click(cx.listener(move |this, _, _, cx| this.qa_host("answer", answer_id.clone(), cx))))
                             })
-                            .when(self.qa.can_host || mine, |d| d.child(small_button(format!("qa-hide-{}", q.id), "eye-off", "Hide").on_click(cx.listener(move |this, _, _, cx| this.qa_host("hide", hide_id.clone(), cx))))),
+                            .when(self.qa.can_host || mine, |d| d.child(small_button(format!("qa-hide-{}", q.id), "eye-off", crate::i18n::t("voice.qa.hide")).on_click(cx.listener(move |this, _, _, cx| this.qa_host("hide", hide_id.clone(), cx))))),
                     ),
             );
         }

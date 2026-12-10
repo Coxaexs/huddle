@@ -69,8 +69,8 @@ fn max_name(kind: &str) -> usize {
 }
 
 /// withArticle(): "a text channel", "an announcement".
-pub(super) fn with_article(label: &str) -> String {
-    let lower = label.to_lowercase();
+pub(super) fn with_article(label: impl AsRef<str>) -> String {
+    let lower = label.as_ref().to_lowercase();
     format!("{} {lower}", if lower.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" })
 }
 
@@ -81,8 +81,10 @@ pub(super) fn convertible(kind: &str) -> Vec<&'static str> {
     family.into_iter().filter(|k| !k.is_empty() && *k != kind).collect()
 }
 
-pub(super) fn kind_label(kind: &str) -> &'static str {
-    CHANNEL_KINDS.iter().find(|k| k.0 == kind).map(|k| k.1).unwrap_or("Text channel")
+/// The kind's translated label (`channelKind.<kind>`).
+pub(super) fn kind_label(kind: &str) -> String {
+    let kind = if CHANNEL_KINDS.iter().any(|k| k.0 == kind) { kind } else { "text" };
+    crate::i18n::t(&format!("channelKind.{kind}"))
 }
 
 pub(super) fn kind_icon(kind: &str) -> &'static str {
@@ -130,8 +132,8 @@ impl Shell {
     /// createChannel(): the kind's prompt; the new text-like channel opens.
     pub(super) fn prompt_create_channel(&mut self, kind: &'static str, category: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.kind_menu = None;
-        let (_, _, _, title, message, placeholder) = CHANNEL_KINDS.iter().find(|k| k.0 == kind).copied().unwrap_or(CHANNEL_KINDS[0]);
-        self.open_prompt(PromptKind::CreateChannel(kind, category), title.into(), message.into(), String::new(), placeholder, "Create Channel", Some(max_name(kind)), window, cx);
+        let placeholder = crate::i18n::t(&format!("channelCreate.{kind}.placeholder"));
+        self.open_prompt(PromptKind::CreateChannel(kind, category), crate::i18n::t(&format!("channelCreate.{kind}.title")), crate::i18n::t(&format!("channelCreate.{kind}.message")), String::new(), &placeholder, &crate::i18n::t("createChannel.create"), Some(max_name(kind)), window, cx);
     }
 
     pub(super) fn prompt_add_category(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -139,7 +141,7 @@ impl Shell {
     }
 
     pub(super) fn prompt_rename_category(&mut self, id: String, current: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_prompt(PromptKind::RenameCategory(id, current.clone()), "Rename Category".into(), format!("Enter new name for category \"{current}\":"), current, "", "Save Name", None, window, cx);
+        self.open_prompt(PromptKind::RenameCategory(id, current.clone()), "Rename Category".into(), format!("Enter new name for category \"{current}\":"), current, "", &crate::i18n::t("sidebar.menu.saveName"), None, window, cx);
     }
 
     /// The channel menu's tools, by name.
@@ -147,7 +149,7 @@ impl Shell {
         self.notify_menu = None;
         let Some(c) = self.channel_by_id(&channel_id).cloned() else { return };
         match tool {
-            "rename" => self.open_prompt(PromptKind::RenameChannel(c.id.clone()), "Rename Channel".into(), format!("Enter a new name for {}:", c.name), c.name.clone(), "", "Save Name", Some(25), window, cx),
+            "rename" => self.open_prompt(PromptKind::RenameChannel(c.id.clone()), "Rename Channel".into(), format!("Enter a new name for {}:", c.name), c.name.clone(), "", &crate::i18n::t("sidebar.menu.saveName"), Some(25), window, cx),
             "topic" => self.open_prompt(PromptKind::Topic(c.id.clone()), "Edit Channel Topic".into(), format!("Set topic description for #{}:", c.name), c.topic.clone(), "e.g. Plans, chaos, and meme sharing", "Save Topic", None, window, cx),
             "slowmode" => self.open_prompt(
                 PromptKind::Slowmode(c.id.clone()),
@@ -155,7 +157,7 @@ impl Shell {
                 "Seconds each member waits between messages here (0 turns it off, up to 300). Moderators are not slowed down.".into(),
                 c.slowmode.unwrap_or(0).to_string(),
                 "0",
-                "Set Slowmode",
+                &crate::i18n::t("channelMenu.setSlowmode"),
                 None,
                 window,
                 cx,

@@ -169,7 +169,7 @@ impl Shell {
                 // A screen share is a tile from the moment it is offered (to tune in to).
                 if self.videos.contains_key(&(identity.clone(), screen)) || (screen && self.offered_screens.contains(&identity)) {
                     let me = self.connection_id.as_deref() == Some(person.connection_id.as_str());
-                    let who = if me { "You" } else { person.name() };
+                    let who = if me { crate::i18n::t("voiceStage.you") } else { person.name().to_string() };
                     videos.push((identity.clone(), screen, format!("{who} · {}", if screen { "screen" } else { "camera" })));
                 }
             }
@@ -614,7 +614,7 @@ impl Shell {
                     .flex_col()
                     .items_center()
                     .child(div().mt(px(-2.5)).child(ui::avatar_with(self.picture(&person.avatar_url), &person.avatar, &person.color, person.name(), 44., 16., FontWeight::NORMAL, Theme::ink().into())))
-                    .child(div().mt(px(6.)).max_w_full().truncate().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(if me { "You".to_string() } else { person.name().to_string() }))
+                    .child(div().mt(px(6.)).max_w_full().truncate().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(if me { crate::i18n::t("voiceStage.you").to_string() } else { person.name().to_string() }))
                     .child(div().mt(px(6.)).text_size(px(11.)).line_height(px(16.5)).text_color(Theme::ink()).opacity(0.8).child(super::sidebar::duration(elapsed))),
             );
         }
@@ -704,7 +704,7 @@ impl Shell {
                         .font_weight(FontWeight::BOLD)
                         .text_color(Theme::ink())
                         .truncate()
-                        .child(if me { "You".to_string() } else { p.name().to_string() }),
+                        .child(if me { crate::i18n::t("voiceStage.you").to_string() } else { p.name().to_string() }),
                 )
                 .child(div().text_size(px(10.)).line_height(px(15.)).text_color(muted).opacity(0.8).child(super::sidebar::duration(elapsed)))
                 .when(speaking, |d| d.child(div().text_size(px(10.)).font_weight(FontWeight::BOLD).text_color(lavender).child("speaking")));
@@ -722,7 +722,7 @@ impl Shell {
             .justify_center()
             .gap(px(10.))
             .overflow_hidden()
-            .child(ui::tracked(window, "VOICE TABLE", 11., FontWeight::EXTRA_BOLD, 11. * 0.14, 16.5, 400.).mb(px(44.)).text_color(muted))
+            .child(ui::tracked(window, &crate::i18n::Upper::upper(&crate::i18n::t("voiceStage.voiceTable")), 11., FontWeight::EXTRA_BOLD, 11. * 0.14, 16.5, 400.).mb(px(44.)).text_color(muted))
             .child(wrapper)
             .child(
                 div()
@@ -742,7 +742,7 @@ impl Shell {
         let me = self.connection_id.as_deref() == Some(person.connection_id.as_str());
         let elapsed = ((self.hub_now() - person.joined_at) / 1000.).max(0.) as u64;
         let face = ui::avatar_with(self.picture(&person.avatar_url), &person.avatar, &person.color, person.name(), 88., 34., FontWeight::BOLD, rgb(0x1c1c22).into());
-        let name = if me { "You".to_string() } else { person.name().to_string() };
+        let name = if me { crate::i18n::t("voiceStage.you").to_string() } else { person.name().to_string() };
         let style = if me { None } else { self.name_style(&person.id) };
         let tile = div()
             .id(SharedString::from(format!("tile-{}", person.connection_id)))
@@ -818,7 +818,7 @@ impl Shell {
             return None;
         }
         let me_on = speaking.iter().any(|p| Some(&p.connection_id) == self.connection_id.as_ref());
-        let names = speaking.iter().map(|p| if Some(&p.connection_id) == self.connection_id.as_ref() { "You".to_string() } else { p.name().to_string() }).collect::<Vec<_>>().join(", ");
+        let names = speaking.iter().map(|p| if Some(&p.connection_id) == self.connection_id.as_ref() { crate::i18n::t("voiceStage.you").to_string() } else { p.name().to_string() }).collect::<Vec<_>>().join(", ");
         Some(
             div()
                 .flex_none()

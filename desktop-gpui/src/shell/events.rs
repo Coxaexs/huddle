@@ -510,7 +510,7 @@ impl Shell {
         let mut head_actions = div().flex().items_center().gap(px(8.));
         if p.draft.is_none() {
             head_actions = head_actions
-                .child(ev_button("ev-subscribe", if p.subscribing { "chosen" } else { "secondary" }).child(ui::icon("calendar-plus", 14., ink)).child(String::from("Subscribe")).on_click(cx.listener(|this, _, _, cx| this.toggle_subscribe(cx))))
+                .child(ev_button("ev-subscribe", if p.subscribing { "chosen" } else { "secondary" }).child(ui::icon("calendar-plus", 14., ink)).child(String::from(crate::i18n::t("events.subscribe"))).on_click(cx.listener(|this, _, _, cx| this.toggle_subscribe(cx))))
                 .child(ev_button("ev-new", "primary").child(ui::icon("plus", 14., rgb(0x15121f))).child(t("events.newEvent")).on_click(cx.listener(|this, _, window, cx| this.start_draft(None, window, cx))));
         }
         head_actions = head_actions.child(icon_btn("ev-close", "x", 16., false).on_click(cx.listener(|this, _, _, cx| this.close_events(cx))));
@@ -641,7 +641,7 @@ impl Shell {
             };
             let focused = |input: &Entity<TextInput>| input.focus_handle(cx).is_focused(window);
             let date_field = |input: &Entity<TextInput>| field(input, focused(input)).gap(px(8.)).child(ui::icon("calendar", 16., ink));
-            let channel_name = voice.iter().find(|c| c.0 == d.channel).map(|c| c.1.clone()).unwrap_or_else(|| "None".into());
+            let channel_name = voice.iter().find(|c| c.0 == d.channel).map(|c| c.1.clone()).unwrap_or_else(|| crate::i18n::t("events.none").into());
             let mut select = div().relative().child(
                 div()
                     .id("ev-channel")
@@ -667,7 +667,7 @@ impl Shell {
             );
             if d.channel_open {
                 let mut menu = div().absolute().top(px(44.)).left_0().right_0().max_h(px(240.)).p(px(4.)).rounded(px(8.)).bg(Theme::panel()).border_1().border_color(Theme::line()).shadow(ui::card_shadow()).flex().flex_col();
-                let mut options = vec![(String::new(), "None".to_string())];
+                let mut options = vec![(String::new(), crate::i18n::t("events.none").to_string())];
                 options.extend(voice.iter().cloned());
                 for (n, (id, name)) in options.into_iter().enumerate() {
                     menu = menu.child(div().id(SharedString::from(format!("ev-ch-{n}"))).px(px(10.)).py(px(5.)).rounded(px(6.)).text_size(px(15.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.08))).child(name).on_click(cx.listener(move |this, _, _, cx| {
@@ -697,8 +697,8 @@ impl Shell {
                         div()
                             .flex()
                             .gap(px(12.))
-                            .child(div().flex_1().min_w_0().child(inline_label("Starts")).child(date_field(&d.starts)))
-                            .child(div().flex_1().min_w_0().child(inline_label("Ends (optional)")).child(date_field(&d.ends))),
+                            .child(div().flex_1().min_w_0().child(inline_label(&crate::i18n::t("events.starts"))).child(date_field(&d.starts)))
+                            .child(div().flex_1().min_w_0().child(inline_label(&crate::i18n::t("events.ends"))).child(date_field(&d.ends))),
                     )
                     .child(label(&t("events.voiceChannel")))
                     .child(select)
@@ -718,7 +718,7 @@ impl Shell {
                             })))
                             .child(
                                 ev_button("ev-save", "primary")
-                                    .child(if p.saving { "Saving…" } else if editing { "Save changes" } else { "Create event" })
+                                    .child(if p.saving { crate::i18n::t("events.saving") } else if editing { crate::i18n::t("events.saveChanges") } else { crate::i18n::t("events.createEvent") })
                                     .when(!ok, |b| ui::faded(b, lavender, rgb(0x15121f), Theme::panel()).opacity(1.).cursor_default())
                                     .when(ok, |b| b.on_click(cx.listener(|this, _, _, cx| this.save_event(cx)))),
                             ),
@@ -816,7 +816,7 @@ impl Shell {
                     card = card.child(row);
                 }
                 let mut actions = div().mt(px(12.)).flex().flex_wrap().gap(px(6.));
-                for (status, label, icon) in [("going", "Going", "check"), ("maybe", "Maybe", "circle-help"), ("no", "Can't", "x")] {
+                for (status, label, icon) in [("going", crate::i18n::t("events.rsvp.going"), "check"), ("maybe", crate::i18n::t("events.rsvp.maybe"), "circle-help"), ("no", crate::i18n::t("events.rsvp.no"), "x")] {
                     let chosen = event["myStatus"] == status;
                     let (bg, border): (Hsla, Hsla) = match (status, chosen) {
                         ("going", true) => (mint.opacity(0.22), mint),

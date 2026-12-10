@@ -24,8 +24,12 @@ const MINES_SIZE: usize = 16;
 const MINES_TO_WIN: i64 = 26;
 const THROWS: [(&str, &str); 3] = [("rock", "✊"), ("paper", "✋"), ("scissors", "✌️")];
 
-fn info(kind: &str) -> (&'static str, &'static str, &'static str) {
-    GAMES.iter().find(|g| g.0 == kind).map(|g| (g.1, g.2, g.3)).unwrap_or(("Game", "🎲", ""))
+fn info(kind: &str) -> (String, &'static str, &'static str) {
+    GAMES
+        .iter()
+        .find(|g| g.0 == kind)
+        .map(|g| (crate::i18n::t(&format!("games.kind.{}.name", g.0)), g.2, g.3))
+        .unwrap_or((crate::i18n::t("boardHall.gameAria"), "🎲", ""))
 }
 
 /// Each seat's piece.
@@ -102,7 +106,7 @@ impl Shell {
             this.update(cx, |this, cx| {
                 this.game_busy.remove(&message);
                 if let Err(e) = result {
-                    this.game_errors.insert(message, if e.to_string().is_empty() { "That didn't work.".into() } else { e.to_string() });
+                    this.game_errors.insert(message, if e.to_string().is_empty() { crate::i18n::t("games.error").into() } else { e.to_string() });
                 }
                 cx.notify();
             })
@@ -124,7 +128,7 @@ impl Shell {
         // repeat(auto-fill, minmax(200px, 1fr)): two columns at the composer's width here.
         for pair in GAMES.chunks(2) {
             let mut line = div().flex().gap(px(6.));
-            for (kind, name, emoji, blurb) in pair {
+            for (kind, _, emoji, _) in pair {
                 let kind: &'static str = kind;
                 let mut row = div().flex_1().min_w_0().flex().gap(px(4.)).child(
                     div()
@@ -143,7 +147,7 @@ impl Shell {
                         .cursor_pointer()
                         .hover(move |s| s.border_color(lavender.opacity(0.5)))
                         .child(div().text_size(px(22.)).child(*emoji))
-                        .child(div().min_w_0().flex().flex_col().child(div().font_weight(FontWeight::BOLD).child(*name)).child(div().text_size(px(10.83)).line_height(px(16.25)).text_color(muted).child(*blurb)))
+                        .child(div().min_w_0().flex().flex_col().child(div().font_weight(FontWeight::BOLD).child(crate::i18n::t(&format!("games.kind.{kind}.name")))).child(div().text_size(px(10.83)).line_height(px(16.25)).text_color(muted).child(crate::i18n::t(&format!("games.kind.{kind}.blurb")))))
                         .on_click(cx.listener(move |this, _, _, cx| this.start_game(kind, false, cx))),
                 );
                 if SOLO_GAMES.contains(&kind) {
@@ -211,7 +215,7 @@ impl Shell {
                         .justify_center()
                         .text_color(lavender)
                         .cursor_pointer()
-                        .child(if in_voice { "Voice activities: Whiteboard, Draw & Guess, DeepPixel…" } else { "Join a voice room for Whiteboard, Draw & Guess and more" })
+                        .child(if in_voice { crate::i18n::t("games.picker.moreInVoice") } else { crate::i18n::t("games.picker.moreJoin") })
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.games_open = false;
                             if let Some(room) = this.call.as_ref().map(|c| c.channel_id.clone()) {
@@ -258,12 +262,12 @@ impl Shell {
         let line = match status {
             "waiting" => {
                 if seat == Some(0) {
-                    "Waiting for someone to accept…".to_string()
+                    crate::i18n::t("games.status.waitingHost").to_string()
                 } else {
                     tv("games.status.invited", &[("name", &(name_of(0)).to_string()), ("game", &(name).to_string())])
                 }
             }
-            "declined" => "The invitation was declined.".into(),
+            "declined" => crate::i18n::t("games.status.declined").into(),
             "cancelled" => {
                 if solo {
                     tv("games.status.gaveUp", &[("name", &(name_of(0)).to_string())])
@@ -271,17 +275,17 @@ impl Shell {
                     tv("games.status.cancelled", &[("name", &(name_of(0)).to_string())])
                 }
             }
-            "draw" => (if solo { "Out of guesses!" } else { "It's a draw!" }).into(),
+            "draw" => (if solo { crate::i18n::t("games.status.outOfGuesses") } else { crate::i18n::t("games.status.draw") }).into(),
             "won" => {
                 if winner == seat && seat.is_some() {
-                    "You won! 🎉".into()
+                    crate::i18n::t("games.status.youWon").into()
                 } else {
                     tv("games.status.won", &[("name", &(name_of(winner.unwrap_or(0))).to_string())])
                 }
             }
             _ if solo => {
                 if seat == Some(0) {
-                    "Name a country.".into()
+                    crate::i18n::t("games.status.nameCountry").into()
                 } else {
                     tv("games.status.playingSolo", &[("name", &(name_of(0)).to_string())])
                 }
@@ -296,7 +300,7 @@ impl Shell {
             }
             _ => {
                 if my_turn {
-                    "Your turn.".into()
+                    crate::i18n::t("boardHall.yourTurn").into()
                 } else {
                     tv("games.status.turnOf", &[("name", &(name_of(turn)).to_string())])
                 }
@@ -538,7 +542,7 @@ impl Shell {
         }
 
         // The actions.
-        let action = |id: String, label: &'static str, primary: bool| {
+        let action = |id: String, label: String, primary: bool| {
             div()
                 .id(SharedString::from(id))
                 .px(px(11.))
@@ -561,22 +565,22 @@ impl Shell {
             any = true;
             let (a, b) = (mid.clone(), mid.clone());
             actions = actions
-                .child(action(format!("g-join-{mid}"), "Accept", true).on_click(cx.listener(move |this, _, _, cx| this.game_act(a.clone(), "join", Value::Null, cx))))
-                .child(action(format!("g-decline-{mid}"), "Decline", false).on_click(cx.listener(move |this, _, _, cx| this.game_act(b.clone(), "decline", Value::Null, cx))));
+                .child(action(format!("g-join-{mid}"), crate::i18n::t("games.accept"), true).on_click(cx.listener(move |this, _, _, cx| this.game_act(a.clone(), "join", Value::Null, cx))))
+                .child(action(format!("g-decline-{mid}"), crate::i18n::t("games.decline"), false).on_click(cx.listener(move |this, _, _, cx| this.game_act(b.clone(), "decline", Value::Null, cx))));
         }
         if status == "waiting" && seat == Some(0) {
             any = true;
             let a = mid.clone();
-            actions = actions.child(action(format!("g-cancel-{mid}"), "Cancel", false).on_click(cx.listener(move |this, _, _, cx| this.game_act(a.clone(), "decline", Value::Null, cx))));
+            actions = actions.child(action(format!("g-cancel-{mid}"), crate::i18n::t("games.cancel"), false).on_click(cx.listener(move |this, _, _, cx| this.game_act(a.clone(), "decline", Value::Null, cx))));
         }
         if status == "playing" && seat.is_some() {
             any = true;
             let a = mid.clone();
-            actions = actions.child(action(format!("g-resign-{mid}"), "Give up", false).on_click(cx.listener(move |this, _, _, cx| this.game_act(a.clone(), "resign", Value::Null, cx))));
+            actions = actions.child(action(format!("g-resign-{mid}"), crate::i18n::t("games.giveUp"), false).on_click(cx.listener(move |this, _, _, cx| this.game_act(a.clone(), "resign", Value::Null, cx))));
         }
         if over || status == "declined" || (solo && status == "cancelled") {
             any = true;
-            actions = actions.child(action(format!("g-again-{mid}"), "Play again", true).on_click(cx.listener(move |this, _, _, cx| this.start_game(kind_static, solo, cx))));
+            actions = actions.child(action(format!("g-again-{mid}"), crate::i18n::t("games.playAgain"), true).on_click(cx.listener(move |this, _, _, cx| this.start_game(kind_static, solo, cx))));
         }
         if any {
             card = card.child(actions);

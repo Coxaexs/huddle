@@ -72,17 +72,17 @@ impl Shell {
             return Some(
                 Self::card_frame(Theme::lavender().into())
                     .w(px(width))
-                    .child(div().flex().flex_col().gap(px(4.)).child(site("Message".into())).child(description("This message is unavailable or you can't see it.".into())))
+                    .child(div().flex().flex_col().gap(px(4.)).child(site(crate::i18n::t("chat.linkCard.message").into())).child(description(crate::i18n::t("chat.linkCard.unavailable").into())))
                     .into_any_element(),
             );
         };
         let m = data.get("message").cloned().unwrap_or(Value::Null);
         let field = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
         let server_id = data.get("serverId").and_then(Value::as_str).map(str::to_string);
-        let where_ = if server_id.is_some() { format!("#{}", data.get("channelName").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("channel")) } else { "Direct message".into() };
+        let where_ = if server_id.is_some() { format!("#{}", data.get("channelName").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("channel")) } else { crate::i18n::t("chat.linkCard.directMessage").into() };
         let text = field("text");
         let attachment = if m.get("image").is_some_and(|v| v.is_string()) || m.get("images").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {
-            "🖼️ Image".to_string()
+            crate::i18n::t("chat.linkCard.image").to_string()
         } else if let Some(name) = m.get("files").and_then(Value::as_array).and_then(|a| a.first()).and_then(|f| f.get("name")).and_then(Value::as_str) {
             format!("📎 {name}")
         } else {

@@ -283,11 +283,11 @@ impl Shell {
         let me = m.id == self.me.id;
         let presence = self.presence_of(&m.id);
         let (status_label, status_color) = match presence.as_str() {
-            "offline" => ("Offline", rgb(0x80848e)),
-            "idle" => ("Idle", rgb(0xfaa81a)),
-            "dnd" => ("Do not disturb", rgb(0xed4245)),
-            "invisible" => ("Invisible", rgb(0x80848e)),
-            _ => ("Online", rgb(0x3ba55d)),
+            "offline" => (crate::i18n::t("chat.profileCard.offline"), rgb(0x80848e)),
+            "idle" => (crate::i18n::t("presence.idle"), rgb(0xfaa81a)),
+            "dnd" => (crate::i18n::t("presence.dnd"), rgb(0xed4245)),
+            "invisible" => (crate::i18n::t("presence.invisible"), rgb(0x80848e)),
+            _ => (crate::i18n::t("presence.online"), rgb(0x3ba55d)),
         };
 
         // `.profile-card-banner`: the banner picture, or the colour fading to near black.
@@ -323,7 +323,7 @@ impl Shell {
             .child(
                 round_button("profile-copy", if open.copied { "check" } else { "copy" }, 14.)
                     .right(px(36.))
-                    .tooltip(ui::tooltip(if open.copied { "Copied!" } else { "Copy User ID" }))
+                    .tooltip(ui::tooltip(if open.copied { crate::i18n::t("s2.launcher.copiedUrl") } else { "Copy User ID".to_string() }))
                     .on_click(cx.listener(|this, _, _, cx| this.copy_profile_id(cx))),
             )
             .child(round_button("profile-close", "x", 16.).right(px(6.)).on_click(cx.listener(|this, _, _, cx| this.close_profile(cx))));
@@ -792,7 +792,7 @@ impl Shell {
         if !blocked || me {
             let id = m.id.clone();
             buttons.push(
-                button("pf-dm", "message-square", if me { "Note to Self".into() } else { "Send DM".into() }, false, 8.).on_click(cx.listener(
+                button("pf-dm", "message-square", if me { crate::i18n::t("chat.profileCard.noteToSelf").into() } else { "Send DM".into() }, false, 8.).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.profile = None;
                         this.open_dm_with(id.clone(), cx);

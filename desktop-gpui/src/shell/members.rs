@@ -329,6 +329,11 @@ impl gpui::Render for Shell {
         if std::env::var_os("HOFFLE_DEV_QA").is_some() && self.qa_available() && !DEV_QA.swap(true, std::sync::atomic::Ordering::Relaxed) {
             self.toggle_qa(window, cx);
         }
+        // HOFFLE_DEV_EMOJI=1: the composer's emoji picker open.
+        static DEV_EMOJI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if std::env::var_os("HOFFLE_DEV_EMOJI").is_some() && self.channel_id.is_some() && !DEV_EMOJI.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            self.toggle_composer_picker(window, cx);
+        }
         self.dev_tts_log(cx);
         // HOFFLE_DEV_SPEAK=<lang>:<text>: read that aloud once (muted under HOFFLE_DEV_MUTED).
         static DEV_SPEAK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

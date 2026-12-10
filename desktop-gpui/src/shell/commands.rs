@@ -84,7 +84,7 @@ pub(super) fn match_commands(query: &str, extra: &[SlashCommand], disabled: &Has
     let term = term.trim();
     if term.is_empty() {
         return all
-            .filter(|c| c.group != "Discord music" && !(SECONDARY_COMPANION_STUBS.contains(&c.name.as_str()) && !extra_names.contains(c.name.as_str())))
+            .filter(|c| c.group != crate::i18n::t("commands.group.discordMusic") && !(SECONDARY_COMPANION_STUBS.contains(&c.name.as_str()) && !extra_names.contains(c.name.as_str())))
             .cloned()
             .collect();
     }
@@ -451,7 +451,7 @@ impl Shell {
                 Ok(_) => {
                     this.notice = None;
                 }
-                Err(e) => this.set_notice(error_text(&e, "The AI did not answer."), cx),
+                Err(e) => this.set_notice(error_text(&e, &crate::i18n::t("chat.ai.error")), cx),
             });
             return;
         }

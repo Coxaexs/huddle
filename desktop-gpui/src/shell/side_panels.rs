@@ -384,7 +384,7 @@ impl Shell {
                 }
             }
             Panel::Saved => {
-                body = body.child(head(String::from("Saved messages").into(), "saved-close"));
+                body = body.child(head(String::from(crate::i18n::t("chat.saved.title")).into(), "saved-close"));
                 match &self.panels.saved {
                     None => body = body.child(empty(&t("chat.saved.loading"))),
                     Some(list) if list.is_empty() => {
@@ -394,7 +394,7 @@ impl Shell {
                         for entry in list {
                             let place = match (&entry.server_name, &entry.channel_name) {
                                 (Some(s), Some(c)) => format!("{s} · #{c}"),
-                                _ => "Direct message".into(),
+                                _ => crate::i18n::t("chat.saved.dmLabel").into(),
                             };
                             let (server, channel, id, remove) =
                                 (entry.server_id.clone(), entry.channel_id.clone(), entry.message_id.clone(), entry.message_id.clone());
@@ -441,7 +441,7 @@ impl Shell {
                 }
             }
             Panel::Mentions => {
-                body = body.child(head(String::from("Mentions").into(), "mentions-close"));
+                body = body.child(head(String::from(crate::i18n::t("chat.mentions.title")).into(), "mentions-close"));
                 let unread = self.panels.mentions.as_ref().map(|l| l.iter().filter(|e| !e.read).count()).unwrap_or(0);
                 let tab = |id: &'static str, label: String, active: bool, unread_tab: bool| {
                     div()
@@ -469,20 +469,20 @@ impl Shell {
                         .flex()
                         .gap(px(6.))
                         .mb(px(8.))
-                        .child(tab("tab-all", "All".into(), !on_unread, false))
-                        .child(tab("tab-unread", if unread > 0 { format!("Unread ({unread})") } else { "Unread".into() }, on_unread, true)),
+                        .child(tab("tab-all", crate::i18n::t("chat.mentions.all").into(), !on_unread, false))
+                        .child(tab("tab-unread", if unread > 0 { format!("Unread ({unread})") } else { crate::i18n::t("chat.mentions.unread").into() }, on_unread, true)),
                 );
                 match &self.panels.mentions {
                     None => body = body.child(empty(&t("chat.saved.loading"))),
                     Some(list) => {
                         let shown: Vec<_> = list.iter().filter(|e| !on_unread || !e.read).collect();
                         if shown.is_empty() {
-                            body = body.child(empty(if on_unread { "You're all caught up." } else { "Nobody has mentioned you yet." }));
+                            body = body.child(empty(&crate::i18n::t(if on_unread { "chat.mentions.emptyUnread" } else { "chat.mentions.emptyAll" })));
                         }
                         for entry in shown {
                             let place = match &entry.server_name {
                                 Some(s) => format!("{s} · #{}", entry.channel_name),
-                                None => "Direct message".into(),
+                                None => crate::i18n::t("chat.saved.dmLabel").into(),
                             };
                             let (server, channel, id) =
                                 (entry.server_id.clone(), entry.message.channel_id.clone().unwrap_or_default(), entry.message.id.clone());

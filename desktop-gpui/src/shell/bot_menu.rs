@@ -36,7 +36,7 @@ pub(super) struct AppMenuItem {
 pub(super) enum BotKind {
     Music,
     Dnd,
-    /// A bot's own menu, and the message it was opened on (for "Message options…").
+    /// A bot's own menu, and the message it was opened on (for crate::i18n::t("chat.renderer.messageOptions")).
     App(AppMenu, Option<String>),
 }
 
@@ -121,38 +121,38 @@ impl Shell {
         match kind {
             BotKind::Music => {
                 let mut list = vec![
-                    ("Play something…".to_string(), Action::Prepare("/play "), false),
-                    ("Show queue".into(), Action::Prepare("/queue"), false),
-                    ("Lyrics now".into(), Action::Run("/lyricsnow"), false),
-                    ("Music player (full screen)".into(), Action::NotHere("The music player is not in this app yet. Open Hoffle in your browser for it."), false),
-                    ("Toggle Smart Autoplay".into(), Action::Run("/autoplay"), false),
-                    ("Toggle AutoMix".into(), Action::Run("/automix"), false),
-                    ("Like this track".into(), Action::Run("/like"), false),
-                    ("Dislike this track".into(), Action::Run("/dislike"), false),
-                    ("Listening stats".into(), Action::Run("/stats"), false),
-                    ("Room Wrapped".into(), Action::Run("/wrapped"), false),
-                    ("Music settings".into(), Action::Run("/settings"), false),
+                    (crate::i18n::t("chat.renderer.musicPlay").to_string(), Action::Prepare("/play "), false),
+                    (crate::i18n::t("chat.renderer.musicQueue").into(), Action::Prepare("/queue"), false),
+                    (crate::i18n::t("chat.renderer.musicLyrics").into(), Action::Run("/lyricsnow"), false),
+                    (crate::i18n::t("chat.renderer.musicFullScreen").into(), Action::NotHere("The music player is not in this app yet. Open Hoffle in your browser for it."), false),
+                    (crate::i18n::t("chat.renderer.musicAutoplay").into(), Action::Run("/autoplay"), false),
+                    (crate::i18n::t("chat.renderer.musicAutomix").into(), Action::Run("/automix"), false),
+                    (crate::i18n::t("chat.renderer.musicLike").into(), Action::Run("/like"), false),
+                    (crate::i18n::t("chat.renderer.musicDislike").into(), Action::Run("/dislike"), false),
+                    (crate::i18n::t("chat.renderer.musicStats").into(), Action::Run("/stats"), false),
+                    (crate::i18n::t("chat.renderer.musicWrapped").into(), Action::Run("/wrapped"), false),
+                    (crate::i18n::t("chat.renderer.musicSettings").into(), Action::Run("/settings"), false),
                 ];
                 // What the room hears, when you are in one and something is on.
                 let player = self.call.as_ref().and_then(|c| self.players.get(&c.channel_id));
                 if let Some(player) = player.filter(|p| p.get("track").is_some_and(|t| !t.is_null())) {
                     let paused = player.get("paused").and_then(Value::as_bool).unwrap_or(false);
                     let live = player.get("dj").is_some_and(|d| !d.is_null());
-                    list.push((if paused { "Resume" } else { "Pause" }.into(), Action::Player("toggle"), false));
-                    list.push(("Skip".into(), Action::Player("skip"), false));
-                    list.push((if live { "Stop playing (ends the DJ set)" } else { "Stop playing" }.into(), Action::Player("stop"), true));
+                    list.push((if paused { crate::i18n::t("chat.renderer.musicResume") } else { crate::i18n::t("chat.renderer.musicPause") }.into(), Action::Player("toggle"), false));
+                    list.push((crate::i18n::t("chat.renderer.musicSkip").into(), Action::Player("skip"), false));
+                    list.push((if live { crate::i18n::t("chat.renderer.musicStopDj") } else { crate::i18n::t("chat.renderer.musicStop") }.into(), Action::Player("stop"), true));
                 }
                 if self.me.is_admin || self.has_permission(crate::model::permission::MANAGE_MESSAGES) {
-                    list.push(("Set room volume…".into(), Action::Prepare("/volume "), false));
+                    list.push((crate::i18n::t("chat.renderer.musicVolume").into(), Action::Prepare("/volume "), false));
                 }
-                list.push(("Open dashboard".into(), Action::Dashboard(false), false));
-                list.push(("Open DJ booth".into(), Action::Dashboard(true), false));
+                list.push((crate::i18n::t("chat.renderer.musicDashboard").into(), Action::Dashboard(false), false));
+                list.push((crate::i18n::t("chat.renderer.musicDjBooth").into(), Action::Dashboard(true), false));
                 list
             }
             BotKind::Dnd => vec![
-                ("Roll dice…".to_string(), Action::Prepare("/roll "), false),
-                ("Find a spell…".into(), Action::Prepare("/spell "), false),
-                ("Find a monster…".into(), Action::Prepare("/monster "), false),
+                (crate::i18n::t("chat.renderer.dndRoll").to_string(), Action::Prepare("/roll "), false),
+                (crate::i18n::t("chat.renderer.dndSpell").into(), Action::Prepare("/spell "), false),
+                (crate::i18n::t("chat.renderer.dndMonster").into(), Action::Prepare("/monster "), false),
             ],
             BotKind::App(menu, message) => {
                 let mut list: Vec<(String, Action, bool)> = menu
@@ -164,7 +164,7 @@ impl Shell {
                     })
                     .collect();
                 if let Some(id) = message {
-                    list.push(("Message options…".into(), Action::MessageOptions(id.clone()), false));
+                    list.push((crate::i18n::t("chat.renderer.messageOptions").into(), Action::MessageOptions(id.clone()), false));
                 }
                 list
             }

@@ -859,7 +859,7 @@ impl Shell {
         if !more.is_empty() {
             body = body.child(div().mt(px(6.)).pt(px(4.)).flex().flex_wrap().gap(px(4.)).children(more));
         }
-        let button = |icon: &'static str, label: Option<&'static str>, primary: bool| {
+        let button = |icon: &'static str, label: Option<String>, primary: bool| {
             div()
                 .h(px(40.))
                 .when(label.is_some(), |d| d.px(px(18.)))
@@ -877,9 +877,9 @@ impl Shell {
                 .children(label)
         };
         body = body
-            .child(div().mt(px(16.)).mb(px(4.)).flex().gap(px(8.)).child(button("message-circle", Some("Message"), true)).child(button("user-plus", None, false)).child(button("ellipsis", None, false)))
-            .child(section("About Me").child(div().text_size(px(15.)).line_height(px(21.75)).text_color(white.opacity(0.88)).child(if bio.trim().is_empty() { "Nothing here yet. Write something in About.".to_string() } else { bio })))
-            .child(section("Member Since").child(div().flex().items_center().gap(px(8.)).text_size(px(14.5)).line_height(px(21.75)).text_color(white.opacity(0.88)).child(ui::icon("calendar", 14., white.opacity(0.88))).child(since)));
+            .child(div().mt(px(16.)).mb(px(4.)).flex().gap(px(8.)).child(button("message-circle", Some(crate::i18n::t("settings.profilePreview.message")), true)).child(button("user-plus", None, false)).child(button("ellipsis", None, false)))
+            .child(section(&crate::i18n::t("settings.profilePreview.aboutMe")).child(div().text_size(px(15.)).line_height(px(21.75)).text_color(white.opacity(0.88)).child(if bio.trim().is_empty() { crate::i18n::t("settings.profilePreview.noBioLg").to_string() } else { bio })))
+            .child(section(&crate::i18n::t("settings.profilePreview.memberSince")).child(div().flex().items_center().gap(px(8.)).text_size(px(14.5)).line_height(px(21.75)).text_color(white.opacity(0.88)).child(ui::icon("calendar", 14., white.opacity(0.88))).child(since)));
         let avatar = div()
             .relative()
             .flex_none()

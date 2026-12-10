@@ -458,7 +458,7 @@ impl Shell {
     /// openSheet(): Add to playlist for `song` (title, query), or New playlist.
     fn open_sheet(&mut self, song: Option<(String, String)>, window: &mut Window, cx: &mut Context<Self>) {
         let has_lists = self.music_player.as_ref().and_then(|p| p.playlists.as_ref()).is_some_and(|l| l.iter().any(|l| l.can_edit));
-        let placeholder = if has_lists && song.is_some() { "Or a new playlist" } else { "Playlist name" };
+        let placeholder = if has_lists && song.is_some() { t("music.player.orNewPlaylist") } else { t("music.player.playlistName") };
         let name = cx.new(|cx| crate::input::TextInput::new(placeholder, cx).look(crate::input::Look { size: 15., line_height: 20., height: 20., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
         let sub = cx.subscribe(&name, |this, _, event, cx| match event {
             crate::input::InputEvent::Submit => this.sheet_create(cx),
@@ -608,7 +608,7 @@ impl Shell {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(if sheet.song.is_some() { "Add to playlist" } else { "New playlist" }))
+                            .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(if sheet.song.is_some() { t("music.player.addToPlaylist") } else { t("music.player.newPlaylist") }))
                             .children(sheet.song.as_ref().map(|(title, _)| div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(ui::fit(window, title, FontWeight::NORMAL, 12., px(w - 32. - 40.))))),
                     )
                     .child(div().id("mp-sheet-close").flex_none().size(px(32.)).rounded_full().flex().items_center().justify_center().cursor_pointer().hover(move |s| s.bg(ink.opacity(0.1))).child(ui::icon("x", 16., ink)).on_click(cx.listener(|this, _, _, cx| {
@@ -690,7 +690,7 @@ impl Shell {
                         .text_color(on_accent)
                         .when(!can, |d| d.opacity(0.42))
                         .when(can, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.sheet_create(cx))))
-                        .child(if sheet.saving.as_deref() == Some("") { ui::icon("loader-2", 16., on_accent).into_any_element() } else { "Create".into_any_element() }),
+                        .child(if sheet.saving.as_deref() == Some("") { ui::icon("loader-2", 16., on_accent).into_any_element() } else { t("dev.createBtn").into_any_element() }),
                 ),
         );
         if let Some(problem) = &sheet.problem {
@@ -1106,7 +1106,8 @@ impl Shell {
         // `.mp-top`: close, where it plays, the views.
         let pad_x = (vw * 0.03).clamp(14., 40.);
         let mut tabs = div().ml_auto().flex_none().flex().gap(px(4.)).p(px(4.)).rounded_full().border_1().border_color(line).bg(Hsla::from(Theme::panel()).opacity(0.72));
-        for (id, label, icon) in TABS {
+        for (id, _, icon) in TABS {
+            let label = t(&format!("music.tab.{id}"));
             let active = p.tab == id;
             let color = if active { on_accent } else { muted };
             let count = (id == "queue").then(|| state.as_ref().map(|s| s.queue.len()).unwrap_or(0)).filter(|n| *n > 0);
@@ -1156,8 +1157,8 @@ impl Shell {
                     .flex_1()
                     .flex()
                     .flex_col()
-                    .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(if track.is_some() { if paused { "PAUSED IN" } else { "PLAYING IN" } } else { "MUSIC IN" }))
-                    .child(div().truncate().font_family(DISPLAY_FONT).text_size(px(16.)).line_height(px(19.2)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(room_name.clone().unwrap_or_else(|| "No voice room".into()))),
+                    .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(t(if track.is_some() { if paused { "music.player.pausedIn" } else { "music.player.playingIn" } } else { "music.player.musicIn" }).upper()))
+                    .child(div().truncate().font_family(DISPLAY_FONT).text_size(px(16.)).line_height(px(19.2)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(room_name.clone().unwrap_or_else(|| t("music.player.noVoiceRoom")))),
             )
             .child(tabs);
 
@@ -1203,14 +1204,14 @@ impl Shell {
         let mut meta = div()
             .flex()
             .flex_col()
-            .child(div().font_family(DISPLAY_FONT).text_size(px(title_size)).line_height(px(title_size * 1.15)).font_weight(FontWeight::BOLD).text_color(ink).line_clamp(2).child(track.as_ref().map(|t| t.title.clone()).unwrap_or_else(|| "Nothing is playing".into())))
+            .child(div().font_family(DISPLAY_FONT).text_size(px(title_size)).line_height(px(title_size * 1.15)).font_weight(FontWeight::BOLD).text_color(ink).line_clamp(2).child(track.as_ref().map(|t| t.title.clone()).unwrap_or_else(|| t("music.nothingPlaying"))))
             .child(div().mt(px(4.)).text_size(px(15.)).line_height(px(22.5)).text_color(muted).child(match (&track, &room_name) {
-                (Some(t), _) => if t.artist.is_empty() { "Unknown artist".to_string() } else { t.artist.clone() },
+                (Some(t), _) => if t.artist.is_empty() { crate::i18n::t("music.player.unknownArtist") } else { t.artist.clone() },
                 (None, Some(name)) => tv("music.player.emptyRoomHint", &[("room", &(name).to_string())]),
-                (None, None) => "Join a voice room to play music.".into(),
+                (None, None) => t("music.player.joinRoomHint"),
             }));
         if let Some(t) = track.as_ref().filter(|t| !t.requested_by.is_empty()) {
-            meta = meta.child(div().mt(px(4.)).text_size(px(12.)).line_height(px(18.)).text_color(rgb(0x8f89a7)).child(format!("Added by {}{}", t.requested_by, t.playlist.as_ref().map(|p| tv("music.player.fromPlaylist", &[("name", &(p).to_string())])).unwrap_or_default())));
+            meta = meta.child(div().mt(px(4.)).text_size(px(12.)).line_height(px(18.)).text_color(rgb(0x8f89a7)).child(format!("{}{}", tv("music.player.addedBy", &[("name", &t.requested_by)]), t.playlist.as_ref().map(|p| tv("music.player.fromPlaylist", &[("name", &(p).to_string())])).unwrap_or_default())));
         }
         if track.is_some() {
             meta = meta.child(
@@ -1230,7 +1231,7 @@ impl Shell {
                         .text_color(ink)
                         .cursor_pointer()
                         .child(ui::icon("circle-plus", 14., ink))
-                        .child(String::from("Add to playlist"))
+                        .child(t("music.player.addToPlaylist"))
                         .on_click({
                             let song = track.as_ref().map(|t| (t.title.clone(), song_query(t)));
                             cx.listener(move |this, _, window, cx| this.open_sheet(song.clone(), window, cx))
@@ -1307,7 +1308,7 @@ impl Shell {
                         .items_center()
                         .justify_center()
                         .child(ui::icon(if paused { "play" } else { "pause" }, 26., on_accent))
-                        .tooltip(ui::tooltip(if paused { "Play (Space)" } else { "Pause (Space)" }.to_string()))
+                        .tooltip(ui::tooltip(t(if paused { "music.player.playTitle" } else { "music.player.pauseTitle" })))
                         .when(!enabled, |d| d.opacity(0.42))
                         .when(enabled, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.player_toggle(cx)))),
                 )
@@ -1381,7 +1382,7 @@ impl Shell {
                     _ => ("disc-3", "DJ booth"),
                 };
                 let base = self.client.base().to_string();
-                empty_state(icon, title.to_string(), Some(format!("{title} is not in this app yet. It works in the web player.")), Some(("mp-open-web", "Open the web player", Box::new(move |_, _, cx: &mut gpui::App| cx.open_url(&base)))), None::<Click>, cx)
+                empty_state(icon, title.to_string(), Some(format!("{title} is not in this app yet. It works in the web player.")), Some(("mp-open-web", "Open the web player".to_string(), Box::new(move |_, _, cx: &mut gpui::App| cx.open_url(&base)))), None::<Click>, cx)
             }
         };
         let pane = div()
@@ -1487,7 +1488,7 @@ impl Shell {
                     .text_color(on_accent)
                     .when(!can, |d| d.opacity(0.42))
                     .when(can, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.player_search(cx))))
-                    .child(if p.searching { ui::icon("loader-2", 16., on_accent).into_any_element() } else { "Search".into_any_element() }),
+                    .child(if p.searching { ui::icon("loader-2", 16., on_accent).into_any_element() } else { t("settings.appearance.searchBtn").into_any_element() }),
             );
         let mut wrap = div().id("mp-search").flex_1().min_h_0().overflow_y_scroll().p(px(16.)).flex().flex_col().child(bar);
         if !in_room {
@@ -1498,10 +1499,10 @@ impl Shell {
         }
         match &p.results {
             None if p.search_error.is_none() => {
-                wrap = wrap.child(empty_state("search", "Find something to play".into(), Some("Search YouTube, or paste a YouTube or Spotify link (playlists too).".into()), None, None::<Click>, cx));
+                wrap = wrap.child(empty_state("search", t("music.player.findSomething"), Some(t("music.player.findSomethingText")), None, None::<Click>, cx));
             }
             Some(results) if results.is_empty() && p.search_error.is_none() => {
-                wrap = wrap.child(empty_state("search", format!("Nothing found for \u{201c}{}\u{201d}", p.searched), Some("Try other words, or paste a link.".into()), None, None::<Click>, cx));
+                wrap = wrap.child(empty_state("search", tv("music.player.nothingFoundFor", &[("query", &p.searched)]), Some(t("music.player.tryOtherWords")), None, None::<Click>, cx));
             }
             Some(results) => {
                 let mut list = div().flex_none().flex().flex_col().gap(px(2.));
@@ -1513,8 +1514,8 @@ impl Shell {
                     // gpui draws no ellipsis of its own: the text is cut to the room `.mp-row-text` has.
                     let row_w = pane_w - 2. - 32.;
                     let actions = match p.added.get(&r.url) {
-                        Some(how) => f32::from(ui::text_width(window, if *how == "next" { "Plays next" } else { "Added" }, FontWeight::SEMIBOLD, 12.)) + 12.,
-                        None => 12. + 14. + 6. + f32::from(ui::text_width(window, if playing { "Next" } else { "Play" }, FontWeight::SEMIBOLD, 12.)) + 12. + if playing { 38. } else { 0. } + 6.,
+                        Some(how) => f32::from(ui::text_width(window, &if *how == "next" { t("music.player.playsNext") } else { t("music.player.added") }, FontWeight::SEMIBOLD, 12.)) + 12.,
+                        None => 12. + 14. + 6. + f32::from(ui::text_width(window, &if playing { t("music.player.nextBtn") } else { t("beatbox.play") }, FontWeight::SEMIBOLD, 12.)) + 12. + if playing { 38. } else { 0. } + 6.,
                     };
                     let time_w = r.duration.map(|d| clock(Some(d)).chars().count() as f32 * 7.2).unwrap_or(0.);
                     let text_w = row_w - 6. - actions - 6. - 32. - 10. - 44. - 12. - 12. - time_w - 10.;
@@ -1545,7 +1546,7 @@ impl Shell {
                                 .child(div().flex_none().font_family(MONO_FONT).text_size(px(12.)).line_height(px(16.)).text_color(muted).child(r.duration.map(|d| clock(Some(d))).unwrap_or_default())),
                         );
                     if let Some(how) = p.added.get(&r.url) {
-                        row = row.child(div().pr(px(12.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::mint()).child(if *how == "next" { "Plays next" } else { "Added" }));
+                        row = row.child(div().pr(px(12.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::mint()).child(if *how == "next" { t("music.player.playsNext") } else { t("music.player.added") }));
                     } else {
                         let (u1, u2) = (r.url.clone(), r.url.clone());
                         row = row.child(
@@ -1567,9 +1568,9 @@ impl Shell {
                                         .text_size(px(12.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(on_accent)
-                                        .tooltip(ui::tooltip(if playing { "Play this after the current song" } else { "Play this now" }.to_string()))
+                                        .tooltip(ui::tooltip(t(if playing { "music.player.playAfterCurrent" } else { "music.player.playThisNow" })))
                                         .child(ui::icon("play", 14., on_accent))
-                                        .child(if playing { "Next" } else { "Play" })
+                                        .child(if playing { t("music.player.nextBtn") } else { t("beatbox.play") })
                                         .when(!in_room, |d| d.opacity(0.42))
                                         .when(in_room, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.player_add(u1.clone(), "next", playing, cx)))),
                                 )
@@ -1601,7 +1602,7 @@ impl Shell {
                             .justify_center()
                             .cursor_pointer()
                             .hover(move |s| s.bg(ink.opacity(0.1)))
-                            .tooltip(ui::tooltip(String::from("Add to playlist").to_string()))
+                            .tooltip(ui::tooltip(t("music.player.addToPlaylist").to_string()))
                             .child(ui::icon("circle-plus", 16., ink))
                             .on_click({
                                 let song = (r.title.clone(), r.url.clone());
@@ -1624,16 +1625,16 @@ impl Shell {
         let lavender: Hsla = Theme::lavender().into();
         let on_accent: Hsla = rgb(0x15121f).into();
         if p.room.is_none() {
-            return empty_state("library", "No voice room".into(), Some("Playlists belong to a voice room.".into()), None, None::<Click>, cx);
+            return empty_state("library", t("music.player.noVoiceRoom"), Some(t("music.player.playlistsBelong")), None, None::<Click>, cx);
         }
         if let Some(err) = &p.playlists_error {
-            return empty_state_with("library", "Could not load the playlists".into(), Some(err.clone()), Some(("mp-pl-retry", "Try again", Box::new(|_, _, _| {}))), Some(cx.listener(|this, _, _, cx| this.load_playlists(cx))), None);
+            return empty_state_with("library", t("music.player.couldNotLoadPlaylists"), Some(err.clone()), Some(("mp-pl-retry", t("music.player.tryAgain"), Box::new(|_, _, _| {}))), Some(cx.listener(|this, _, _, cx| this.load_playlists(cx))), None);
         }
         let Some(lists) = &p.playlists else {
-            return empty_state("loader-2", "Loading playlists…".into(), None, None, None::<Click>, cx);
+            return empty_state("loader-2", t("music.player.loadingPlaylists"), None, None, None::<Click>, cx);
         };
         if lists.is_empty() {
-            return empty_state("library", "No playlists yet".into(), Some("Make the first one, then add songs to it.".into()), Some(("mp-pl-new", "New playlist", Box::new(|_, _, _| {}))), Some(cx.listener(|this, _, window, cx| this.open_sheet(None, window, cx))), cx);
+            return empty_state("library", t("music.player.noPlaylistsYet"), Some(t("music.player.makeFirstPlaylist")), Some(("mp-pl-new", t("music.player.newPlaylist"), Box::new(|_, _, _| {}))), Some(cx.listener(|this, _, window, cx| this.open_sheet(None, window, cx))), cx);
         }
         let inner = pane_w - 2. - 32.;
         let thumb = |src: &Option<String>, size: f32, radius: f32| -> AnyElement {
@@ -1642,11 +1643,11 @@ impl Shell {
                 None => div().size(px(size)).flex_none().rounded(px(radius)).bg(rgb(0x252040)).flex().items_center().justify_center().child(ui::icon("music-2", 16., muted)).into_any_element(),
             }
         };
-        let songs = |n: i64| format!("{n} {}", if n == 1 { "song" } else { "songs" });
+        let songs = |n: i64| if n == 1 { t("music.player.songSingle") } else { tv("music.player.songPlural", &[("count", &n.to_string())]) };
         if let Some(chosen) = p.open_list.as_ref().and_then(|name| lists.iter().find(|l| &l.name == name)) {
             let can = in_room && chosen.count > 0;
             let (n1, n2) = (chosen.name.clone(), chosen.name.clone());
-            let actions_w = 16. + 15. + 6. + f32::from(ui::text_width(window, "Play", FontWeight::SEMIBOLD, 13.)) + 16. + 6. + 40. + if chosen.can_edit { 46. } else { 0. } + 6.;
+            let actions_w = 16. + 15. + 6. + f32::from(ui::text_width(window, &t("beatbox.play"), FontWeight::SEMIBOLD, 13.)) + 16. + 6. + 40. + if chosen.can_edit { 46. } else { 0. } + 6.;
             let head_text_w = inner - 8. - 40. - 12. - 64. - 12. - 12. - actions_w;
             let mut wrap = div()
                 .id("mp-playlist")
@@ -1745,7 +1746,7 @@ impl Shell {
                 wrap = wrap.child(div().flex_none().mx(px(16.)).mt(px(14.)).px(px(12.)).py(px(8.)).rounded(px(10.)).bg(Hsla::from(Theme::coral()).opacity(0.14)).text_size(px(13.)).text_color(ink).child(t("music.player.joinToPlayPlaylist")));
             }
             if chosen.count == 0 {
-                wrap = wrap.child(empty_state("music-2", "Nothing in here yet".into(), chosen.can_edit.then(|| "Search for a song, then press + to add it here.".to_string()), None, None::<Click>, cx));
+                wrap = wrap.child(empty_state("music-2", t("music.player.nothingInHere"), chosen.can_edit.then(|| t("music.player.searchAndAddHint")), None, None::<Click>, cx));
             }
             let mut list = div().flex_none().flex().flex_col().gap(px(2.));
             for (n, (title, duration, cover)) in chosen.tracks.iter().enumerate() {
@@ -1822,7 +1823,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(String::from("Playlists")))
+                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("music.player.playlists")))
                     .child(
                         div()
                             .id("mp-pl-new-small")
@@ -1838,7 +1839,7 @@ impl Shell {
                             .text_color(on_accent)
                             .cursor_pointer()
                             .child(ui::icon("plus", 14., on_accent))
-                            .child(String::from("New playlist"))
+                            .child(t("music.player.newPlaylist"))
                             .on_click(cx.listener(|this, _, window, cx| this.open_sheet(None, window, cx))),
                     ),
             )
@@ -1855,7 +1856,7 @@ impl Shell {
         let on_accent: Hsla = rgb(0x15121f).into();
         let line: Hsla = Theme::line().into();
         if p.room.is_none() {
-            return empty_state("disc-3", "No voice room".into(), Some("The DJ plays in a voice room.".into()), None, None::<Click>, cx);
+            return empty_state("disc-3", t("music.djNoRoom"), Some(t("music.djNoRoomText")), None, None::<Click>, cx);
         }
         // Follow the booth every 3s while this view is open, and read the room's settings once.
         if p.dj_polled.get().is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(3)) {
@@ -1903,7 +1904,7 @@ impl Shell {
                 .when(enabled, |d| d.cursor_pointer().hover(move |s| s.border_color(lavender)))
                 .child(text)
         };
-        let button = |id: &'static str, icon: &'static str, text: &'static str, ghost: bool, enabled: bool| {
+        let button = |id: &'static str, icon: &'static str, text: String, ghost: bool, enabled: bool| {
             div()
                 .id(id)
                 .h(px(if ghost { 34. } else { 32. }))
@@ -1975,7 +1976,7 @@ impl Shell {
                             .items_center()
                             .gap(px(12.))
                             .child(div().flex_none().size(px(52.)).rounded_full().bg(lavender.opacity(0.16)).flex().items_center().justify_center().child(ui::icon("disc-3", 26., lavender)))
-                            .child(head_text("DJ set".into(), "The bot mixes the room's music like a DJ: beat-matched transitions, remixes and drops, for everyone in the room.".into())),
+                            .child(head_text(t("music.djSet"), t("music.djIntro"))),
                     )
                     .child(choice)
                     .child(vibes)
@@ -1985,10 +1986,10 @@ impl Shell {
                             .flex_wrap()
                             .items_center()
                             .gap(px(10.))
-                            .child(button("mp-dj-start", "zap", "Start the set", false, !locked).when(!locked, |d| d.on_click(cx.listener(move |this, _, _, cx| this.booth(json!({ "op": "club", "mode": mode, "vibe": vibe }), cx)))))
-                            .child(button("mp-dj-booth", "external-link", "Full DJ booth", true, true).on_click(cx.listener(|this, _, _, cx| this.open_booth(cx)))),
+                            .child(button("mp-dj-start", "zap", t("music.djStart"), false, !locked).when(!locked, |d| d.on_click(cx.listener(move |this, _, _, cx| this.booth(json!({ "op": "club", "mode": mode, "vibe": vibe }), cx)))))
+                            .child(button("mp-dj-booth", "external-link", t("music.djFullBooth"), true, true).on_click(cx.listener(|this, _, _, cx| this.open_booth(cx)))),
                     )
-                    .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(if in_room { "If the queue is short, the DJ adds songs that have stems so the set keeps going." } else { "Join the room to start a set." })),
+                    .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(if in_room { t("music.djHintInRoom") } else { t("music.djHintJoin") })),
             );
         } else if let Some(dj) = dj {
             let auto = dj.get("auto").cloned().unwrap_or(Value::Null);
@@ -2006,7 +2007,7 @@ impl Shell {
                     .items_center()
                     .gap(px(12.))
                     .child(div().flex_none().px(px(10.)).py(px(4.)).rounded_full().bg(coral.opacity(0.22)).text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(coral).child(t("club.onAir")).with_animation("mp-onair", pulse, |d, t| d.opacity(1. - 0.45 * (1. - (t * std::f32::consts::TAU).cos()) / 2.)))
-                    .child(head_text(if auto_on { if auto_mode == "real" { "Real DJ" } else { "Auto DJ" } } else { "Hands on the decks" }.into(), format!("{vibe_label} vibe{}", if paused { " · paused" } else { "" })))
+                    .child(head_text(if auto_on { if auto_mode == "real" { t("music.djMode.real") } else { t("music.djMode.auto") } } else { t("music.djManual") }, format!("{vibe_label} vibe{}", if paused { " · paused" } else { "" })))
                     .child(
                         div()
                             .id("mp-dj-stop")
@@ -2121,7 +2122,7 @@ impl Shell {
                     .items_center()
                     .gap(px(10.))
                     .child(div().flex().items_center().gap(px(8.)).text_size(px(13.)).text_color(muted).child(t("music.player.djNextTransition")).child(select))
-                    .child(button("mp-dj-skip", "skip-forward", "Mix into the next song", false, !locked).when(!locked, |d| d.on_click(cx.listener(move |this, _, _, cx| this.booth(json!({ "op": "skip", "style": style }), cx))))),
+                    .child(button("mp-dj-skip", "skip-forward", t("music.player.djMixNext"), false, !locked).when(!locked, |d| d.on_click(cx.listener(move |this, _, _, cx| this.booth(json!({ "op": "skip", "style": style }), cx))))),
             );
             let mut moves = div().flex().flex_wrap().items_center().gap(px(6.)).child(label(t("music.player.djMoves"), true));
             for (id, name) in MOVES {
@@ -2155,7 +2156,7 @@ impl Shell {
                 }
                 c = c.child(list);
             }
-            c = c.child(div().flex().child(div().id("mp-dj-booth2").h(px(29.)).px(px(12.)).rounded_full().border_1().border_color(line).flex().items_center().gap(px(6.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().child(ui::icon("external-link", 14., ink)).child(String::from("Full DJ booth")).on_click(cx.listener(|this, _, _, cx| this.open_booth(cx)))));
+            c = c.child(div().flex().child(div().id("mp-dj-booth2").h(px(29.)).px(px(12.)).rounded_full().border_1().border_color(line).flex().items_center().gap(px(6.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer().child(ui::icon("external-link", 14., ink)).child(t("music.djFullBooth")).on_click(cx.listener(|this, _, _, cx| this.open_booth(cx)))));
             wrap = wrap.child(c);
         }
 
@@ -2207,9 +2208,9 @@ impl Shell {
         if queue.is_empty() {
             return empty_state(
                 "list-music",
-                "Nothing up next".into(),
-                Some("Songs you add play after this one.".into()),
-                Some(("mp-find", "Find a song", Box::new(|_, _, _| {}))),
+                t("music.nothingUpNext"),
+                Some(t("music.nothingUpNextText")),
+                Some(("mp-find", t("music.player.findASong"), Box::new(|_, _, _| {}))),
                 Some(cx.listener(|this, _, _, cx| {
                     if let Some(p) = this.music_player.as_mut() {
                         p.tab = "search";
@@ -2295,8 +2296,8 @@ impl Shell {
                     .flex()
                     .items_baseline()
                     .justify_between()
-                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(String::from("Up next")))
-                    .child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(format!("{} {}{}", queue.len(), if queue.len() == 1 { "song" } else { "songs" }, if total > 0. { format!(" · {}", clock(Some(total))) } else { String::new() }))),
+                    .child(div().font_family(DISPLAY_FONT).text_size(px(18.)).line_height(px(23.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("music.player.upNext")))
+                    .child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(format!("{}{}", if queue.len() == 1 { t("music.player.songSingle") } else { tv("music.player.songPlural", &[("count", &queue.len().to_string())]) }, if total > 0. { format!(" · {}", clock(Some(total))) } else { String::new() }))),
             )
             .child(list)
             .into_any_element()
@@ -2307,7 +2308,7 @@ impl Shell {
     fn render_player_lyrics(&self, p: &MusicPlayer, track: Option<&Song>, position_ms: f64, can_seek: bool, vh: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let ink: Hsla = Theme::ink().into();
         let Some(track) = track else {
-            return empty_state("mic-vocal", "Lyrics show up here".into(), Some("Play a song and its words scroll along with it.".into()), None, None::<Click>, cx);
+            return empty_state("mic-vocal", t("music.lyricsEmptyTitle"), Some(t("music.lyricsEmptyText")), None, None::<Click>, cx);
         };
         let room = p.room.clone().unwrap_or_default();
         let key = format!("{room}:{}", self.players.get(&room).and_then(|v| v["track"]["id"].as_str()).unwrap_or_default());
@@ -2363,9 +2364,9 @@ impl Shell {
                 .into_any_element();
             let mut el = empty_state_with(
                 "mic-vocal",
-                "Want the lyrics?".into(),
-                Some("They aren't saved for this song yet. Search for them and they scroll along with the song.".into()),
-                Some(("mp-find-lyrics", if finding { "Searching…" } else { "Search for lyrics" }, Box::new(|_, _, _| {}))),
+                t("music.wantLyrics"),
+                Some(t("music.player.notSavedLyrics")),
+                Some(("mp-find-lyrics", if finding { t("music.searching") } else { t("music.searchLyrics") }, Box::new(|_, _, _| {}))),
                 (!finding).then(|| cx.listener(|this, _, _, cx| this.load_player_lyrics(true, cx))),
                 Some(link),
             );
@@ -2463,7 +2464,7 @@ fn empty_state(
     icon: &'static str,
     title: String,
     text: Option<String>,
-    button: Option<(&'static str, &'static str, Click)>,
+    button: Option<(&'static str, String, Click)>,
     listener: Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>,
     _cx: &mut Context<Shell>,
 ) -> AnyElement {
@@ -2475,7 +2476,7 @@ fn empty_state_with(
     icon: &'static str,
     title: String,
     text: Option<String>,
-    button: Option<(&'static str, &'static str, Click)>,
+    button: Option<(&'static str, String, Click)>,
     listener: Option<impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static>,
     link: Option<AnyElement>,
 ) -> AnyElement {

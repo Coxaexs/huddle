@@ -210,7 +210,7 @@ pub fn file_icon(name: &str) -> AnyElement {
 }
 
 impl Shell {
-    /// `.message-file-card`: icon, name and description, "Download"; opens the file.
+    /// `.message-file-card`: icon, name and description, crate::i18n::t("common.download"); opens the file.
     pub(super) fn render_file_card(&self, message: &Message, n: usize, file: &FileRef, column: f32, cx: &mut Context<Self>) -> AnyElement {
         let link = self.client.absolute(&file.url);
         let pdf = file.name.to_lowercase().ends_with(".pdf");
@@ -255,7 +255,7 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .gap(px(3.))
-                        .child(div().truncate().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(rgb(0xfde68a)).child(if video { "Spoiler Video" } else if audio { "Spoiler Audio" } else { "Spoiler Attachment" }))
+                        .child(div().truncate().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(rgb(0xfde68a)).child(if video { crate::i18n::t("chat.file.spoilerVideo") } else if audio { crate::i18n::t("chat.file.spoilerAudio") } else { crate::i18n::t("chat.file.spoilerAttachment") }))
                         .child(div().truncate().text_size(px(12.8)).line_height(px(19.2)).text_color(muted).child(tv("chat.file.hiddenClickReveal", &[("name", &(clean).to_string())]))),
                 )
                 .child(div().flex_none().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(rgb(0xfcd34d)).child(t("chat.file.reveal")))
@@ -275,13 +275,13 @@ impl Shell {
             Some(at) => {
                 let left = at - chrono::Utc::now().timestamp_millis();
                 if left <= 0 {
-                    ("Deleted after 12 hours".to_string(), true)
+                    (crate::i18n::t("chat.file.expired12h").to_string(), true)
                 } else {
                     let minutes = (left as f64 / 60_000.).ceil() as i64;
                     (format!("Big file · deleted in {}", if minutes < 60 { format!("{minutes} min") } else { format!("{} h", (minutes as f64 / 60.).round() as i64) }), false)
                 }
             }
-            None => ((if pdf { "PDF document · view and fill in Hoffle" } else { description(&file.name) }).to_string(), false),
+            None => ((if pdf { crate::i18n::t("chat.file.pdfDesc") } else { description(&file.name).to_string() }), false),
         };
         let pdf = pdf && big_expiry.is_none();
         // InlineVideoAttachment and InlineAudioAttachment: they play here (big ones stay a download).
@@ -326,7 +326,7 @@ impl Shell {
                     .child(div().truncate().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(file.name.clone()))
                     .child(div().text_size(px(12.8)).line_height(px(19.2)).text_color(muted).child(small)),
             )
-            .when(!gone, |d| d.child(div().flex_none().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(muted).child(if pdf { "Open" } else { "Download" })))
+            .when(!gone, |d| d.child(div().flex_none().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(muted).child(if pdf { crate::i18n::t("chat.file.open") } else { crate::i18n::t("common.download") })))
             .when(gone, |d| d.opacity(0.6))
             .when(!gone && !pdf, |d| d.on_click(move |_, _, cx| cx.open_url(&link)))
             // A PDF opens in the app's viewer (setPdfViewer).

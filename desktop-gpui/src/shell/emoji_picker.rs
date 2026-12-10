@@ -37,17 +37,17 @@ pub fn dataset() -> &'static [Item] {
 
 /// CATEGORIES: rail id, Lucide icon, label, and the dataset category it shows.
 const CATEGORIES: [(&str, &str, &str, Option<&str>); 11] = [
-    ("favorites", "star", "Favorites", None),
-    ("server", "image", "Server Emojis", None),
-    ("smileys", "smile", "Smileys & Emotion", Some("Smileys & Emotion")),
-    ("people", "user", "People & Body", Some("People & Body")),
-    ("animals", "sparkles", "Animals & Nature", Some("Animals & Nature")),
-    ("food", "utensils", "Food & Drink", Some("Food & Drink")),
-    ("activities", "trophy", "Activities", Some("Activities")),
-    ("travel", "globe", "Travel & Places", Some("Travel & Places")),
-    ("objects", "package", "Objects", Some("Objects")),
-    ("symbols", "hash", "Symbols", Some("Symbols")),
-    ("flags", "flag", "Flags", Some("Flags")),
+    ("favorites", "star", "chat.emoji.favorites", None),
+    ("server", "image", "chat.emoji.serverEmojis", None),
+    ("smileys", "smile", "chat.emoji.cat.smileys", Some("Smileys & Emotion")),
+    ("people", "user", "chat.emoji.cat.people", Some("People & Body")),
+    ("animals", "sparkles", "chat.emoji.cat.animals", Some("Animals & Nature")),
+    ("food", "utensils", "chat.emoji.cat.food", Some("Food & Drink")),
+    ("activities", "trophy", "chat.emoji.cat.activities", Some("Activities")),
+    ("travel", "globe", "chat.emoji.cat.travel", Some("Travel & Places")),
+    ("objects", "package", "chat.emoji.cat.objects", Some("Objects")),
+    ("symbols", "hash", "chat.emoji.cat.symbols", Some("Symbols")),
+    ("flags", "flag", "chat.emoji.cat.flags", Some("Flags")),
 ];
 
 /// What was picked: the text to use (`😀` or `:name:` for a server emoji) and the keys held.
@@ -290,17 +290,17 @@ impl Render for EmojiPicker {
                 scroll = scroll.child(
                     div()
                         .flex_none()
-                        .child(Self::header("star", format!("Favorites ({})", favorites.len())))
+                        .child(Self::header("star", format!("{} ({})", crate::i18n::t("chat.emoji.favorites"), favorites.len())))
                         .child(self.grid("favorites", cells, None)),
                 );
             }
             let custom = self.custom.clone();
             let cells = custom.iter().map(|e| self.custom_button(e, cx)).collect();
-            let empty = custom.is_empty().then(|| "No custom server emojis yet.".to_string());
+            let empty = custom.is_empty().then(|| crate::i18n::t("chat.emoji.noCustom").to_string());
             scroll = scroll.child(
                 div()
                     .flex_none()
-                    .child(Self::header("image", format!("Server Emojis ({})", custom.len())))
+                    .child(Self::header("image", format!("{} ({})", crate::i18n::t("chat.emoji.serverEmojis"), custom.len())))
                     .child(self.grid("server", cells, empty)),
             );
             for (id, icon, label, category) in CATEGORIES.iter().skip(2) {
@@ -312,7 +312,7 @@ impl Render for EmojiPicker {
                 scroll = scroll.child(
                     div()
                         .flex_none()
-                        .child(Self::header(icon, format!("{label} ({})", items.len())))
+                        .child(Self::header(icon, format!("{} ({})", crate::i18n::t(label), items.len())))
                         .child(self.grid(id, cells, None)),
                 );
             }
@@ -347,7 +347,7 @@ impl Render for EmojiPicker {
                     .cursor_pointer()
                     .when(active, |d| d.bg(rgba(0xffffff26)))
                     .when(!active, |d| d.hover(|s| s.bg(rgba(0xffffff14))))
-                    .tooltip(ui::tooltip(label))
+                    .tooltip(ui::tooltip(crate::i18n::t(label)))
                     .on_click(cx.listener(move |this, _, _, cx| this.scroll_to(id, cx)))
                     .child(ui::icon(icon, 16., crate::theme::Theme::ink())),
             );
