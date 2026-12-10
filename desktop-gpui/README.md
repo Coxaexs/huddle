@@ -1,3 +1,5 @@
+> Continuing this work? Read [HANDOFF.md](HANDOFF.md) first: goal, rules, test setup, status and next steps.
+
 # Hoffle GPUI (native Hoffle Lite, experimental)
 
 A Hoffle desktop client drawn natively with [GPUI](https://crates.io/crates/gpui) (Zed's GPU UI
