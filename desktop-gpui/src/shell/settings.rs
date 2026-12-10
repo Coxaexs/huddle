@@ -78,7 +78,7 @@ fn nav() -> Vec<(String, Vec<NavItem>)> {
 /// The sections of a page that the sidebar rail jumps to, by their place in the page.
 fn anchors(tab: Tab) -> Vec<(String, usize)> {
     match tab {
-        Tab::Password => vec![("Username".into(), 0), ("Email".into(), 1), ("Password".into(), 2), ("Delete account".into(), 7)],
+        Tab::Password => vec![(t("account.username").into(), 0), (t("account.email").into(), 1), (t("account.password").into(), 2), (t("account.deleteTitle").into(), 7)],
         Tab::Privacy => vec![(t("privacy.dmTitle"), 0), (t("privacy.streamerTitle"), 1)],
         Tab::Appearance => vec![("Themes".into(), 100), ("Community".into(), 101), ("Customize".into(), 102), ("Extras".into(), 103)],
         _ => Vec::new(),
@@ -283,7 +283,7 @@ impl Shell {
             self.account_email = self.me.email.clone().filter(|e| !e.is_empty());
         }
         let email_now = self.account_email.clone().unwrap_or_default();
-        let email = make("you@example.com", false, &email_now, window, cx);
+        let email = make(&t("emailPrompt.placeholder"), false, &email_now, window, cx);
         let email_password = make("", true, "", window, cx);
         let email_code = make("123456", false, "", window, cx);
         let current = make("", true, "", window, cx);
@@ -1315,13 +1315,14 @@ impl Shell {
             .h(px(42.))
             .px(px(16.))
             .rounded(px(10.))
-            .bg(Theme::lavender())
             .flex()
             .items_center()
             .text_size(px(16.))
             .font_weight(FontWeight::EXTRA_BOLD)
-            .text_color(rgb(0x15121f))
-            .when(!enabled, |d| d.opacity(0.45))
+            // CSS `opacity: .45` fades the button as one picture: the dark label sits on the page,
+            // not on the faded fill (GPUI fades each shape on its own).
+            .when(enabled, |d| d.bg(Theme::lavender()).text_color(rgb(0x15121f)))
+            .when(!enabled, |d| d.bg(Hsla::from(Theme::lavender()).opacity(0.45)).text_color(crate::theme::mix(rgb(0x15121f), 0.45, Theme::panel())))
             .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(crate::theme::mix(Theme::lavender(), 0.9, gpui::white()))))
             .child(label.into())
     }
@@ -1353,11 +1354,11 @@ impl Shell {
         let can = !name.trim().is_empty() && changed && !s.username_password.read(cx).text().is_empty();
         out.push(
             Self::section("acct-username")
-                .child(Self::section_title("Username", None))
+                .child(Self::section_title(&t("account.username"), None))
                 .child(Self::field(&s.username, window, cx).mt(px(14.)))
                 .child(Self::hint(t("account.usernameHint")).mt(px(8.)))
                 .when(changed, |d| d.child(Self::label(&t("account.passwordToConfirm")).mt(px(14.))).child(Self::field(&s.username_password, window, cx)))
-                .child(left(Self::primary("acct-username-save".into(), "Change username", can).mt(px(16.)).when(can, |d| d.on_click(cx.listener(|this, _, _, cx| this.save_username(cx))))))
+                .child(left(Self::primary("acct-username-save".into(), t("account.changeUsername"), can).mt(px(16.)).when(can, |d| d.on_click(cx.listener(|this, _, _, cx| this.save_username(cx))))))
                 .into_any_element(),
         );
         // Email.
@@ -1368,20 +1369,20 @@ impl Shell {
         let code_ok = s.email_code.read(cx).text().chars().filter(|c| c.is_ascii_digit()).count() == 6;
         out.push(
             Self::section("acct-email")
-                .child(Self::section_title("Email", None))
-                .when(email_now.is_empty(), |d| d.child(Self::auth_error("You have no email yet. Add one so you can reset your password if you forget it.".into()).mt(px(12.))))
+                .child(Self::section_title(&t("account.email"), None))
+                .when(email_now.is_empty(), |d| d.child(Self::auth_error(t("account.noEmailYet")).mt(px(12.))))
                 .child(div().mt(px(if email_now.is_empty() { 10. } else { 14. })).child(ui::streamer_hide(Self::field(&s.email, window, cx), streamer_active())))
                 .child(Self::hint(t("account.emailHint")).mt(px(8.)))
                 .when(changed, |d| d.child(Self::label(&t("account.passwordToConfirm")).mt(px(14.))).child(Self::field(&s.email_password, window, cx)))
                 .child(left(
-                    Self::primary("acct-email-save".into(), if email_now.is_empty() { "Send code to add email" } else { "Send code to change email" }, can)
+                    Self::primary("acct-email-save".into(), if email_now.is_empty() { t("account.sendCodeAddEmail") } else { t("account.sendCodeChangeEmail") }, can)
                         .mt(px(16.))
                         .when(can, |d| d.on_click(cx.listener(|this, _, _, cx| this.save_email(cx)))),
                 ))
                 .when_some(s.pending_email.clone(), |d, pending| {
                     d.child(Self::label(&tv("account.codeSentTo", &[("email", &(pending).to_string())])).mt(px(14.)))
                         .child(Self::field(&s.email_code, window, cx))
-                        .child(left(Self::primary("acct-email-verify".into(), "Verify email", code_ok).mt(px(16.)).when(code_ok, |d| d.on_click(cx.listener(|this, _, _, cx| this.verify_email(cx))))))
+                        .child(left(Self::primary("acct-email-verify".into(), t("account.verifyEmail"), code_ok).mt(px(16.)).when(code_ok, |d| d.on_click(cx.listener(|this, _, _, cx| this.verify_email(cx))))))
                 })
                 .into_any_element(),
         );
@@ -1389,13 +1390,13 @@ impl Shell {
         let can = !s.current.read(cx).text().is_empty() && !s.next.read(cx).text().is_empty();
         out.push(
             Self::section("acct-password")
-                .child(Self::section_title("Password", None))
+                .child(Self::section_title(&t("account.password"), None))
                 .child(Self::hint(t("account.passwordHint")).mt(px(4.)))
                 .child(Self::label(&t("account.currentPassword")).mt(px(14.)))
                 .child(Self::field(&s.current, window, cx))
                 .child(Self::label(&t("account.newPassword")).mt(px(14.)))
                 .child(Self::field(&s.next, window, cx))
-                .child(left(Self::primary("acct-password-save".into(), "Change password", can).mt(px(16.)).when(can, |d| d.on_click(cx.listener(|this, _, _, cx| this.save_password(cx))))))
+                .child(left(Self::primary("acct-password-save".into(), t("account.changePassword"), can).mt(px(16.)).when(can, |d| d.on_click(cx.listener(|this, _, _, cx| this.save_password(cx))))))
                 .into_any_element(),
         );
         out.extend(self.render_security(s, window, cx));
@@ -1415,7 +1416,7 @@ impl Shell {
                     .border_color(rgba(0xf59e6e73))
                     .flex()
                     .flex_col()
-                    .child(Self::section_title("Delete account", None))
+                    .child(Self::section_title(&t("account.deleteTitle"), None))
                     .child(
                         Self::hint("This signs you out everywhere and removes your profile, friends and settings. Your messages stay in their conversations as “Deleted user” unless you remove them too. It cannot be undone.")
                             .mt(px(4.)),
@@ -1470,7 +1471,7 @@ impl Shell {
                             .text_color(gpui::white())
                             .when(!can, |d| d.opacity(0.5))
                             .when(can, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.delete_account(cx))))
-                            .child(if s.deleting { "Deleting…" } else { "Delete my account" }),
+                            .child(if s.deleting { t("account.deleting") } else { t("account.deleteMyAccount") }),
                     ))
                     .into_any_element(),
             );
