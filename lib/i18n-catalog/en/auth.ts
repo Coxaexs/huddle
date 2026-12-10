@@ -25,6 +25,7 @@ export const auth = {
   "gate.tab.create": "Create account",
   "gate.tab.signIn": "Sign in",
   "gate.tab.invite": "Invite code",
+  "gate.tab.federated": "Other Hoffle",
   "gate.label.identifier": "Username or email",
   "gate.label.username": "Username",
   "gate.label.email": "Email (optional)",

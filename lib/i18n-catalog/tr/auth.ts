@@ -26,6 +26,7 @@ export const auth: Record<keyof typeof en, string> = {
   "gate.tab.create": "Hesap oluştur",
   "gate.tab.signIn": "Giriş yap",
   "gate.tab.invite": "Davet kodu",
+  "gate.tab.federated": "Başka Hoffle",
   "gate.label.identifier": "Kullanıcı adı ya da e-posta",
   "gate.label.username": "Kullanıcı adı",
   "gate.label.email": "E-posta (isteğe bağlı)",

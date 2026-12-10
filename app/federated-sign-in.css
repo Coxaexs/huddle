@@ -1,19 +1,168 @@
-/* "Have an account on another Hoffle?" on the sign-in screen (app/components/federated-sign-in.tsx). */
-.auth-federated-input {
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line, rgba(255, 255, 255, 0.18));
-  background: var(--field, rgba(0, 0, 0, 0.2));
-  color: inherit;
-  font: inherit;
-  font-size: 14px;
+/* The "Other Hoffle" tab on the sign-in screen (app/components/federated-sign-in.tsx). */
+.username-card .auth-federated-hint {
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #8d90a0;
 }
-.auth-federated .auth-oauth-btn {
+
+/* ---------------------------------------------------------------------------
+   Sign-in card layout (app/components/auth-gate.tsx): Hoffy beside the title,
+   one primary action, quieter secondary ones, a footer row for small links.
+--------------------------------------------------------------------------- */
+.username-card.auth-card {
+  width: min(408px, 100%);
+  padding: 28px 28px 20px;
+}
+.auth-card .auth-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.auth-card .auth-head .username-hoffy {
+  flex: none;
+  margin: 0;
+}
+.auth-card .auth-head .eyebrow {
+  margin: 0;
+}
+.auth-card .auth-head h2 {
+  margin: 4px 0 0;
+  font-size: 28px;
+}
+.username-card.auth-card > p.auth-lead {
+  margin: 12px 0 20px;
+  font-size: 14.5px;
+}
+
+.username-card.auth-card .auth-tabs {
+  margin: 0 0 20px;
+}
+.username-card.auth-card .auth-tab {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  flex: 1 1 auto;
+  gap: 5px;
+  min-width: 0;
+  padding: 8px 7px;
+  font-size: 12.5px;
+  white-space: nowrap;
 }
-.auth-federated .auth-oauth-btn:disabled { opacity: 0.5; cursor: default; }
-.auth-federated-hint { margin: 6px 0 0; font-size: 12px; opacity: 0.65; text-align: center; }
+.username-card.auth-card .auth-tab svg {
+  flex: none;
+  opacity: 0.8;
+}
+
+.username-card.auth-card .auth-fields input {
+  height: 46px;
+}
+
+.username-card.auth-card .auth-primary {
+  height: 46px;
+  margin-top: 20px;
+  font-size: 15px;
+}
+/* Waiting for input, not broken: a hint of the accent instead of plain grey. */
+.username-card.auth-card .auth-primary:disabled {
+  background: color-mix(in srgb, var(--lavender) 22%, #24252e);
+  color: #ffffff80;
+}
+
+.username-card.auth-card .auth-ghost {
+  height: 42px;
+  margin-top: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #c9cad2 !important;
+  background: transparent !important;
+  border: 1px solid #ffffff1c !important;
+}
+.username-card.auth-card .auth-ghost:hover {
+  color: #fff !important;
+  background: #ffffff0a !important;
+}
+
+.auth-card .auth-oauth-box,
+.auth-card .auth-saved-accounts {
+  margin-top: 18px;
+  gap: 10px;
+}
+.auth-card .auth-oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #8d90a0;
+  opacity: 1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.auth-card .auth-oauth-divider::before,
+.auth-card .auth-oauth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #ffffff14;
+}
+.auth-card .auth-oauth-row.two {
+  grid-template-columns: 1fr 1fr;
+}
+.username-card.auth-card .auth-oauth-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #e7e8ee !important;
+  background: #ffffff0a !important;
+  border: 1px solid #ffffff1c !important;
+  transition: background 0.15s, border-color 0.15s;
+}
+.username-card.auth-card .auth-oauth-btn:hover {
+  background: #ffffff14 !important;
+  border-color: #ffffff30 !important;
+}
+
+.auth-card .auth-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 22px;
+  padding-top: 14px;
+  border-top: 1px solid #ffffff10;
+}
+.username-card.auth-card .auth-foot .auth-switch {
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.username-card.auth-card .auth-foot .auth-switch:hover {
+  color: #fff !important;
+  text-decoration: underline;
+}
+.username-card.auth-card .auth-foot .auth-legal {
+  margin: 0 0 0 auto !important;
+  font-size: 12px;
+}
+
+@media (max-width: 420px) {
+  .username-card.auth-card {
+    padding: 22px 18px 16px;
+  }
+  .username-card.auth-card .auth-tab {
+    padding: 8px 5px;
+    font-size: 11.5px;
+  }
+  .username-card.auth-card .auth-tab svg {
+    display: none;
+  }
+}

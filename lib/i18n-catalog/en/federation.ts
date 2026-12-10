@@ -21,6 +21,9 @@ export const federation = {
   "federation.badge": "From another Hoffle",
   "federation.gate.title": "Have an account on another Hoffle?",
   "federation.gate.placeholder": "e.g. chat.hoffle.online",
-  "federation.gate.button": "Sign in with it",
-  "federation.gate.hint": "No new account needed: your own Hoffle confirms it's you.",
+  "federation.gate.button": "Continue to my Hoffle",
+  "federation.gate.heading": "Sign in from another Hoffle",
+  "federation.gate.lead": "Already have an account on a different Hoffle? Use it here, no new account needed.",
+  "federation.gate.label": "Your Hoffle's address",
+  "federation.gate.hint": "You'll be sent to your own Hoffle to confirm it's you, then brought back here.",
 } as const;

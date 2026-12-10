@@ -1,8 +1,8 @@
 "use client";
 
-import { FederatedSignIn } from "./federated-sign-in";
+import { FederatedFields, startFederatedSignIn, useFederationEnabled } from "./federated-sign-in";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { KeyRound, Mail } from "lucide-react";
+import { Globe, KeyRound, Mail } from "lucide-react";
 import { apiFetch, apiUrl } from "../lib/client";
 import type { AccountSummary } from "@/lib/multi-account";
 import { tNow, tRich, useI18n } from "../lib/i18n-context";
@@ -95,7 +95,7 @@ export function AuthGate({
 }: AuthGateProps) {
   const { t } = useI18n();
   const open = openSignup && !bootstrap;
-  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "reset">(
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "reset" | "federated">(
     bootstrap || open ? "signup" : "signin",
   );
   // With open signup on, "signup" is Create account; this is the Invite code tab.
@@ -127,6 +127,9 @@ export function AuthGate({
   const [busy, setBusy] = useState(false);
   const [savedAccounts, setSavedAccounts] = useState<AccountSummary[]>([]);
   // Set once the password was right on an account with two-factor on.
+  // The "Other Hoffle" tab: sign in with an account on another Hoffle.
+  const federation = useFederationEnabled(bootstrap);
+  const [home, setHome] = useState("");
   const [twoFactor, setTwoFactor] = useState<{ ticket: string; passkey: boolean } | null>(null);
   const [code, setCode] = useState("");
   // Read after mounting: the server render cannot know what the browser can do.
@@ -303,13 +306,17 @@ export function AuthGate({
     setPassword("");
   }
 
-  function pickTab(tab: "create" | "signin" | "invite") {
-    switchMode(tab === "signin" ? "signin" : "signup");
+  function pickTab(tab: "create" | "signin" | "invite" | "federated") {
+    switchMode(tab === "signin" ? "signin" : tab === "federated" ? "federated" : "signup");
     setHaveInvite(tab === "invite");
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (mode === "federated") {
+      startFederatedSignIn(home, invite);
+      return;
+    }
     setError("");
     setNotice("");
     setBusy(true);
@@ -598,55 +605,76 @@ export function AuthGate({
     );
   }
 
+  const entry = mode === "signin" || mode === "signup" || mode === "federated";
+  // Create account only exists with open signup; Other Hoffle only with federation on.
+  const tabs = (
+    [
+      open ? (["create", t("gate.tab.create")] as const) : null,
+      ["signin", t("gate.tab.signIn")] as const,
+      ["invite", t("gate.tab.invite")] as const,
+      federation ? (["federated", t("gate.tab.federated")] as const) : null,
+    ] as const
+  ).filter((tab) => tab !== null);
+  const tabActive = (tab: (typeof tabs)[number][0]) =>
+    tab === "signin"
+      ? mode === "signin"
+      : tab === "federated"
+        ? mode === "federated"
+        : tab === "invite"
+          ? mode === "signup" && (!open || (haveInvite && !serverInvite))
+          : mode === "signup" && !(haveInvite && !serverInvite);
+  const inviteQuery = invite.trim() ? `?invite=${encodeURIComponent(invite.trim())}` : "";
+
   return (
     <div className="username-gate" role="dialog" aria-modal="true">
-      <form className="username-card" onSubmit={submit}>
-        <Hoffy className="username-hoffy" size={76} motion="wave" id="hoffy-gate" />
-        <p className="eyebrow">
-          {bootstrap ? t("gate.eyebrow.setup") : mode === "signup" ? t("gate.eyebrow.welcome") : t("gate.eyebrow.back")}
-        </p>
-        <h2>
-          {mode === "forgot"
-            ? t("gate.title.forgot")
-            : mode === "reset"
-              ? t("gate.title.reset")
-              : mode === "signup"
-            ? bootstrap
-              ? t("gate.title.claim")
-              : serverInvite
-                ? t("gate.title.joinServer", { server: serverInviteName })
-                : open && !haveInvite
-                  ? t("gate.title.create")
-                  : t("gate.title.invite")
-            : t("gate.title.signIn")}
-        </h2>
-        <p>
+      <form className="username-card auth-card" onSubmit={submit}>
+        <header className="auth-head">
+          <Hoffy className="username-hoffy" size={56} motion="wave" id="hoffy-gate" />
+          <div>
+            <p className="eyebrow">
+              {bootstrap ? t("gate.eyebrow.setup") : mode === "signin" || mode === "forgot" || mode === "reset" ? t("gate.eyebrow.back") : t("gate.eyebrow.welcome")}
+            </p>
+            <h2>
+              {mode === "forgot"
+                ? t("gate.title.forgot")
+                : mode === "reset"
+                  ? t("gate.title.reset")
+                  : mode === "federated"
+                    ? t("federation.gate.heading")
+                    : mode === "signup"
+                      ? bootstrap
+                        ? t("gate.title.claim")
+                        : serverInvite
+                          ? t("gate.title.joinServer", { server: serverInviteName })
+                          : open && !haveInvite
+                            ? t("gate.title.create")
+                            : t("gate.title.invite")
+                      : t("gate.title.signIn")}
+            </h2>
+          </div>
+        </header>
+        <p className="auth-lead">
           {mode === "forgot"
             ? t("gate.lead.forgot")
             : mode === "reset"
               ? t("gate.lead.reset")
-              : mode === "signup"
-            ? bootstrap
-              ? t("gate.lead.claim")
-              : serverInvite
-                ? t("gate.lead.serverInvite")
-                : open && !haveInvite
-                ? t("gate.lead.create")
-                : t("gate.lead.invite")
-            : t("gate.lead.signIn")}
+              : mode === "federated"
+                ? t("federation.gate.lead")
+                : mode === "signup"
+                  ? bootstrap
+                    ? t("gate.lead.claim")
+                    : serverInvite
+                      ? t("gate.lead.serverInvite")
+                      : open && !haveInvite
+                        ? t("gate.lead.create")
+                        : t("gate.lead.invite")
+                  : t("gate.lead.signIn")}
         </p>
 
-        {open && (mode === "signin" || mode === "signup") && (
-          <div className="auth-tabs" role="tablist" aria-label={t("gate.tabs")}>
-            {(
-              [
-                ["create", t("gate.tab.create")],
-                ["signin", t("gate.tab.signIn")],
-                ["invite", t("gate.tab.invite")],
-              ] as const
-            ).map(([tab, label]) => {
-              const active =
-                tab === "signin" ? mode === "signin" : mode === "signup" && (haveInvite && !serverInvite) === (tab === "invite");
+        {entry && !bootstrap && (
+          <div className="auth-tabs" role="tablist" aria-label={t("gate.tabs")} data-count={tabs.length}>
+            {tabs.map(([tab, label]) => {
+              const active = tabActive(tab);
               return (
                 <button
                   key={tab}
@@ -656,6 +684,7 @@ export function AuthGate({
                   className={`auth-tab${active ? " active" : ""}`}
                   onClick={() => pickTab(tab)}
                 >
+                  {tab === "federated" && <Globe size={13} aria-hidden />}
                   {label}
                 </button>
               );
@@ -663,78 +692,78 @@ export function AuthGate({
           </div>
         )}
 
-        {mode !== "reset" && (
-          <>
-            <label htmlFor="huddle-username">
-              {mode === "forgot" ? t("gate.label.identifier") : t("gate.label.username")}
-            </label>
-            <input
-              id="huddle-username"
-              value={username}
-              onChange={(event) => setUsername(event.target.value)}
-              maxLength={mode === "forgot" ? 254 : 24}
-              autoFocus
-              autoComplete={mode === "forgot" ? "email" : "username"}
-              placeholder={mode === "forgot" ? t("gate.placeholder.identifier") : t("gate.placeholder.username")}
-            />
-          </>
-        )}
+        <div className="auth-fields">
+          {mode === "federated" && <FederatedFields home={home} onHome={setHome} />}
 
-        {mode === "signup" && (
-          <>
-            <label htmlFor="huddle-email">{t("gate.label.email")}</label>
-            <input
-              id="huddle-email"
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              maxLength={254}
-              autoComplete="email"
-              placeholder={t("gate.placeholder.email")}
-            />
-          </>
-        )}
+          {mode !== "reset" && mode !== "federated" && (
+            <>
+              <label htmlFor="huddle-username">
+                {mode === "forgot" ? t("gate.label.identifier") : t("gate.label.username")}
+              </label>
+              <input
+                id="huddle-username"
+                value={username}
+                onChange={(event) => setUsername(event.target.value)}
+                maxLength={mode === "forgot" ? 254 : 24}
+                autoFocus
+                autoComplete={mode === "forgot" ? "email" : "username"}
+                placeholder={mode === "forgot" ? t("gate.placeholder.identifier") : t("gate.placeholder.username")}
+              />
+            </>
+          )}
 
-        {mode !== "forgot" && (
-          <>
-            <label htmlFor="huddle-password">
-              {mode === "reset" ? t("gate.label.newPassword") : t("gate.label.password")}
-            </label>
-            <input
-              id="huddle-password"
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              autoFocus={mode === "reset"}
-              autoComplete={
-                mode === "signin" ? "current-password" : "new-password"
-              }
-              placeholder={mode === "signin" ? "••••••••" : t("gate.placeholder.newPassword")}
-            />
-          </>
-        )}
+          {mode === "signup" && (
+            <>
+              <label htmlFor="huddle-email">{t("gate.label.email")}</label>
+              <input
+                id="huddle-email"
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                maxLength={254}
+                autoComplete="email"
+                placeholder={t("gate.placeholder.email")}
+              />
+            </>
+          )}
 
-        {mode === "signup" && showInviteField && (
-          <>
-            <label htmlFor="huddle-invite">
-              {bootstrap ? t("gate.label.setupCode") : t("gate.label.inviteCode")}
-            </label>
-            <input
-              id="huddle-invite"
-              value={invite}
-              onChange={(event) => setInvite(event.target.value.toUpperCase())}
-              maxLength={32}
-              placeholder="ABCD1234"
-            />
-          </>
-        )}
+          {mode !== "forgot" && mode !== "federated" && (
+            <>
+              <label htmlFor="huddle-password">
+                {mode === "reset" ? t("gate.label.newPassword") : t("gate.label.password")}
+              </label>
+              <input
+                id="huddle-password"
+                type="password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                autoFocus={mode === "reset"}
+                autoComplete={mode === "signin" ? "current-password" : "new-password"}
+                placeholder={mode === "signin" ? "••••••••" : t("gate.placeholder.newPassword")}
+              />
+            </>
+          )}
+
+          {mode === "signup" && showInviteField && (
+            <>
+              <label htmlFor="huddle-invite">
+                {bootstrap ? t("gate.label.setupCode") : t("gate.label.inviteCode")}
+              </label>
+              <input
+                id="huddle-invite"
+                value={invite}
+                onChange={(event) => setInvite(event.target.value.toUpperCase())}
+                maxLength={32}
+                placeholder="ABCD1234"
+              />
+            </>
+          )}
+        </div>
 
         {needsChallenge && (
           <>
             <div ref={challengeBox} className="auth-challenge" />
-            {challengeFailed && (
-              <p className="auth-error">{t("gate.robotFailed")}</p>
-            )}
+            {challengeFailed && <p className="auth-error">{t("gate.robotFailed")}</p>}
           </>
         )}
 
@@ -759,78 +788,68 @@ export function AuthGate({
         )}
 
         {error && <p className="auth-error">{error}</p>}
-        {notice && (
-          <p className="modal-hint">{typeof notice === "string" ? notice : t(notice.key, notice.vars)}</p>
-        )}
+        {notice && <p className="modal-hint">{typeof notice === "string" ? notice : t(notice.key, notice.vars)}</p>}
 
         <button
           type="submit"
+          className="auth-primary"
           disabled={
             busy ||
-            (mode === "forgot"
-              ? !username
-              : mode === "reset"
-                ? !password
-                : !username || !password || (needsChallenge && !challengeToken) || (mode === "signup" && (!agreed || !oldEnough)))
+            (mode === "federated"
+              ? !home.trim()
+              : mode === "forgot"
+                ? !username
+                : mode === "reset"
+                  ? !password
+                  : !username || !password || (needsChallenge && !challengeToken) || (mode === "signup" && (!agreed || !oldEnough)))
           }
         >
           {busy
             ? t("gate.busy")
-            : mode === "forgot"
-              ? t("gate.button.sendReset")
-              : mode === "reset"
-                ? t("gate.button.saveSignIn")
-                : mode === "signup"
-                  ? waitingForCheck && username && password
-                    ? t("gate.button.checking")
-                    : t("gate.button.create")
-                  : t("gate.button.signIn")}
+            : mode === "federated"
+              ? t("federation.gate.button")
+              : mode === "forgot"
+                ? t("gate.button.sendReset")
+                : mode === "reset"
+                  ? t("gate.button.saveSignIn")
+                  : mode === "signup"
+                    ? waitingForCheck && username && password
+                      ? t("gate.button.checking")
+                      : t("gate.button.create")
+                    : t("gate.button.signIn")}
         </button>
 
         {mode === "signin" && canPasskey && (
-          <button
-            type="button"
-            className="auth-passkey"
-            disabled={busy}
-            onClick={() => void passkeySignIn()}
-          >
-            <KeyRound size={16} aria-hidden /> {t("gate.button.passkey")}
+          <button type="button" className="auth-passkey auth-ghost" disabled={busy} onClick={() => void passkeySignIn()}>
+            <KeyRound size={15} aria-hidden /> {t("gate.button.passkey")}
           </button>
         )}
 
         {(mode === "signin" || mode === "signup") && (oauth.google || oauth.discord) && (
           <div className="auth-oauth-box">
-            <div className="auth-oauth-divider">{t("gate.oauth.or")}</div>
-            <div className="auth-oauth-row">
+            <div className="auth-oauth-divider">
+              <span>{t("gate.oauth.or")}</span>
+            </div>
+            <div className={`auth-oauth-row${oauth.google && oauth.discord ? " two" : ""}`}>
               {oauth.google && (
-                <a
-                  className="auth-passkey auth-oauth-btn"
-                  href={apiUrl(
-                    `/api/auth/oauth/google${invite.trim() ? `?invite=${encodeURIComponent(invite.trim())}` : ""}`,
-                  )}
-                >
-                  {t("gate.oauth.google")}
+                <a className="auth-passkey auth-oauth-btn" href={apiUrl(`/api/auth/oauth/google${inviteQuery}`)}>
+                  <GoogleMark /> Google
                 </a>
               )}
               {oauth.discord && (
-                <a
-                  className="auth-passkey auth-oauth-btn"
-                  href={apiUrl(
-                    `/api/auth/oauth/discord${invite.trim() ? `?invite=${encodeURIComponent(invite.trim())}` : ""}`,
-                  )}
-                >
-                  {t("gate.oauth.discord")}
+                <a className="auth-passkey auth-oauth-btn" href={apiUrl(`/api/auth/oauth/discord${inviteQuery}`)}>
+                  <DiscordMark /> Discord
                 </a>
               )}
             </div>
           </div>
         )}
 
-        {(mode === "signin" || mode === "signup") && !bootstrap && <FederatedSignIn invite={invite} />}
-
-        {savedAccounts.length > 0 && (
+        {(mode === "signin" || mode === "signup") && savedAccounts.length > 0 && (
           <div className="auth-saved-accounts">
-            <div className="auth-oauth-divider">{t("gate.oauth.savedAccounts")}</div>
+            <div className="auth-oauth-divider">
+              <span>{t("gate.oauth.savedAccounts")}</span>
+            </div>
             <div className="auth-saved-list">
               {savedAccounts.map((acc) => (
                 <button
@@ -856,36 +875,6 @@ export function AuthGate({
           </div>
         )}
 
-        {mode === "signin" && (
-          <button
-            type="button"
-            className="auth-switch"
-            onClick={() => switchMode("forgot")}
-          >
-            {t("gate.link.forgot")}
-          </button>
-        )}
-
-        {(mode === "forgot" || mode === "reset") && (
-          <button
-            type="button"
-            className="auth-switch"
-            onClick={() => switchMode("signin")}
-          >
-            {t("gate.link.back")}
-          </button>
-        )}
-
-        {!bootstrap && !open && (mode === "signin" || mode === "signup") && (
-          <button
-            type="button"
-            className="auth-switch"
-            onClick={() => switchMode(mode === "signup" ? "signin" : "signup")}
-          >
-            {mode === "signup" ? t("gate.link.haveAccount") : t("gate.link.haveInvite")}
-          </button>
-        )}
-
         {mode === "signup" && !bootstrap && !open && (
           <div className="auth-request-try">
             <p className="auth-request-try-hint">{t("gate.requestHint")}</p>
@@ -898,14 +887,50 @@ export function AuthGate({
             </a>
           </div>
         )}
-        {mode === "signin" && (
-          <p className="auth-legal">
-            <a href={`${SITE}/terms`} target="_blank" rel="noopener noreferrer">{t("gate.legal.terms")}</a>
-            <span aria-hidden> · </span>
-            <a href={`${SITE}/privacy`} target="_blank" rel="noopener noreferrer">{t("gate.legal.privacy")}</a>
-          </p>
+
+        {mode !== "signup" && (
+          <footer className="auth-foot">
+            {mode === "signin" ? (
+              <button type="button" className="auth-switch" onClick={() => switchMode("forgot")}>
+                {t("gate.link.forgot")}
+              </button>
+            ) : mode === "forgot" || mode === "reset" ? (
+              <button type="button" className="auth-switch" onClick={() => switchMode("signin")}>
+                {t("gate.link.back")}
+              </button>
+            ) : (
+              <span />
+            )}
+            <p className="auth-legal">
+              <a href={`${SITE}/terms`} target="_blank" rel="noopener noreferrer">{t("gate.legal.terms")}</a>
+              <span aria-hidden> · </span>
+              <a href={`${SITE}/privacy`} target="_blank" rel="noopener noreferrer">{t("gate.legal.privacy")}</a>
+            </p>
+          </footer>
         )}
       </form>
     </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden>
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z" />
+    </svg>
+  );
+}
+
+function DiscordMark() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden>
+      <path
+        fill="#5865F2"
+        d="M20.32 4.37A19.8 19.8 0 0 0 15.4 2.85a13.7 13.7 0 0 0-.63 1.29 18.4 18.4 0 0 0-5.5 0 12.6 12.6 0 0 0-.64-1.29 19.7 19.7 0 0 0-4.92 1.52C.6 9.05-.24 13.6.18 18.1a19.9 19.9 0 0 0 6.03 3.05c.49-.66.92-1.36 1.3-2.1a12.9 12.9 0 0 1-2.04-.98c.17-.13.34-.26.5-.4a14.2 14.2 0 0 0 12.07 0l.5.4c-.65.39-1.33.71-2.05.98.38.74.81 1.44 1.3 2.1a19.8 19.8 0 0 0 6.03-3.05c.5-5.2-.84-9.72-3.5-13.73zM8.02 15.33c-1.18 0-2.16-1.09-2.16-2.42s.95-2.42 2.16-2.42 2.18 1.1 2.16 2.42c0 1.33-.95 2.42-2.16 2.42zm7.97 0c-1.18 0-2.15-1.09-2.15-2.42s.95-2.42 2.15-2.42c1.22 0 2.18 1.1 2.16 2.42 0 1.33-.94 2.42-2.16 2.42z"
+      />
+    </svg>
   );
 }

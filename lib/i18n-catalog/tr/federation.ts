@@ -22,6 +22,9 @@ export const federation: Record<keyof typeof en, string> = {
   "federation.badge": "Başka bir Hoffle'dan",
   "federation.gate.title": "Başka bir Hoffle'da hesabın mı var?",
   "federation.gate.placeholder": "örn. chat.hoffle.online",
-  "federation.gate.button": "Onunla giriş yap",
-  "federation.gate.hint": "Yeni hesap gerekmez: kendi Hoffle'ın senin olduğunu doğrular.",
+  "federation.gate.button": "Kendi Hoffle'ıma git",
+  "federation.gate.heading": "Başka bir Hoffle ile giriş yap",
+  "federation.gate.lead": "Başka bir Hoffle'da hesabın mı var? Burada da onu kullan, yeni hesap gerekmez.",
+  "federation.gate.label": "Hoffle'ının adresi",
+  "federation.gate.hint": "Senin olduğunu doğrulaman için kendi Hoffle'ına gönderilip buraya geri getirileceksin.",
 };
