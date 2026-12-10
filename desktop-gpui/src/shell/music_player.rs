@@ -18,6 +18,7 @@ use crate::ui;
 /// One song in a room's player (lib/protocol.ts Track), as far as these views read it.
 #[derive(Clone, Default)]
 pub(super) struct Song {
+    id: String,
     title: String,
     artist: String,
     thumbnail: Option<String>,
@@ -32,6 +33,7 @@ impl Song {
         let o = v.as_object()?;
         let s = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
         Some(Song {
+            id: s("id"),
             title: s("title"),
             artist: s("artist"),
             thumbnail: o.get("thumbnail").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
@@ -112,6 +114,17 @@ pub(super) struct MusicPlayer {
     search_error: Option<String>,
     /// "next" or "queue" by url, once added.
     added: std::collections::HashMap<String, &'static str>,
+    /// AlbumResult: albums found by name, above the songs.
+    albums: Vec<Album>,
+    /// The queue as just reordered (song ids) and the queue it was made from (queueSignature).
+    pending_order: Option<(Vec<String>, String)>,
+    /// The song to move and the ones that were after it (Target), while a move waits to be sent.
+    move_target: Option<(String, Vec<String>)>,
+    move_flight: bool,
+    /// The song whose handle has the keyboard (arrow keys move it).
+    pub(super) grip: Option<String>,
+    /// A song being dragged and where it would land (the id it lands before, None = the end).
+    drag_drop: Option<(String, Option<String>)>,
     _search_sub: gpui::Subscription,
     playlists: Option<Vec<Playlist>>,
     playlists_error: Option<String>,
@@ -148,6 +161,50 @@ struct Playlist {
     tracks: Vec<(String, String, Option<String>)>,
 }
 
+/// AlbumResult (lib/albums.ts): an album a search found.
+#[derive(Clone)]
+struct Album {
+    title: String,
+    artist: String,
+    cover: Option<String>,
+    year: Option<i64>,
+    tracks: Option<i64>,
+    url: String,
+}
+
+/// A queue row being dragged by its handle (the drag ghost is a copy of the row).
+#[derive(Clone)]
+struct DraggedSong {
+    id: String,
+    title: String,
+    artist: String,
+    width: f32,
+}
+
+impl gpui::Render for DraggedSong {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let ink: Hsla = Theme::ink().into();
+        div()
+            .w(px(self.width))
+            .h(px(60.))
+            .px(px(12.))
+            .rounded(px(12.))
+            .bg(Theme::paper())
+            .border_1()
+            .border_color(Hsla::from(Theme::lavender()).opacity(0.6))
+            .shadow(ui::card_shadow())
+            .flex()
+            .items_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(self.title.clone()))
+                    .child(div().text_size(px(12.)).line_height(px(18.)).text_color(Theme::muted()).child(self.artist.clone())),
+            )
+    }
+}
+
 /// SongResult: a search hit.
 #[derive(Clone)]
 struct Found {
@@ -171,6 +228,55 @@ fn is_song_link(value: &str) -> bool {
 }
 
 /// songQuery(): what the bot finds a track by, its page or its name.
+/// queueSignature: ids joined into one comparable string.
+fn queue_signature(queue: &[Song]) -> String {
+    queue.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join("\n")
+}
+
+/// applyOrder: songs still queued take the order they were given, new ones stay at the end.
+fn apply_order(queue: &[Song], order: &[String]) -> Vec<Song> {
+    let mut left: Vec<Option<&Song>> = queue.iter().map(Some).collect();
+    let mut out = Vec::new();
+    for id in order {
+        if let Some(slot) = left.iter_mut().find(|s| s.is_some_and(|s| s.id == *id)) {
+            out.push(slot.take().unwrap().clone());
+        }
+    }
+    out.extend(left.into_iter().flatten().cloned());
+    out
+}
+
+/// moveBefore: the ids with `id` taken out and put just before `before` (the end when None or unknown).
+fn move_before(ids: &[String], id: &str, before: Option<&str>) -> Vec<String> {
+    if !ids.iter().any(|i| i == id) {
+        return ids.to_vec();
+    }
+    let mut rest: Vec<String> = ids.iter().filter(|i| *i != id).cloned().collect();
+    let at = before.and_then(|b| rest.iter().position(|i| i == b)).unwrap_or(rest.len());
+    rest.insert(at, id.to_string());
+    rest
+}
+
+/// followers: the ids that follow `id`, in order.
+fn followers(ids: &[String], id: &str) -> Vec<String> {
+    ids.iter().position(|i| i == id).map(|at| ids[at + 1..].to_vec()).unwrap_or_default()
+}
+
+/// planMove: (from, to) for taking `id` to just before the first of `successors` still queued
+/// (the end when none is); None when it left the queue or would not change place.
+fn plan_move(queue: &[String], id: &str, successors: &[String]) -> Option<(usize, usize)> {
+    let from = queue.iter().position(|i| i == id)?;
+    let rest: Vec<&String> = queue.iter().filter(|i| *i != id).collect();
+    let before = successors.iter().find(|o| *o != id && rest.contains(o));
+    let to = before.and_then(|b| rest.iter().position(|i| *i == b)).unwrap_or(rest.len());
+    (to != from).then_some((from, to))
+}
+
+/// Over its own row a dragged song keeps its place: it lands before whatever follows it.
+fn ids_after(_dragged: &str, _own: &str, next: &Option<String>) -> Option<String> {
+    next.clone()
+}
+
 fn song_query(t: &Song) -> String {
     match t.page_url.as_deref().filter(|u| is_song_link(u)) {
         Some(u) => u.to_string(),
@@ -215,6 +321,16 @@ impl MusicPlayer {
 
     pub(super) fn dev_tab(&mut self, tab: &str) {
         self.tab = TABS.iter().find(|t| t.0 == tab).map(|t| t.0).unwrap_or("lyrics");
+        // HOFFLE_DEV_PLAYER_ALBUMS=1: made-up search results with albums (only to look at).
+        if self.tab == "search" && std::env::var_os("HOFFLE_DEV_PLAYER_ALBUMS").is_some() {
+            self.albums = vec![
+                Album { title: "Hurry Up, We're Dreaming".into(), artist: "M83".into(), cover: None, year: Some(2011), tracks: Some(22), url: "deezer:album:1".into() },
+                Album { title: "Saturdays = Youth".into(), artist: "M83".into(), cover: None, year: None, tracks: None, url: "deezer:album:2".into() },
+            ];
+            self.results = Some(vec![Found { title: "Midnight City".into(), artist: "M83".into(), duration: Some(243.), thumbnail: None, url: "u1".into(), words: true }]);
+            self.searched = "m83".into();
+            self.added.insert("deezer:album:2".into(), "queue");
+        }
     }
 }
 
@@ -287,6 +403,12 @@ impl Shell {
             searching: false,
             search_error: None,
             added: Default::default(),
+            albums: Vec::new(),
+            pending_order: None,
+            move_target: None,
+            move_flight: false,
+            grip: None,
+            drag_drop: None,
             _search_sub: search_sub,
             playlists: None,
             playlists_error: None,
@@ -321,6 +443,11 @@ impl Shell {
 
     /// command(): a silent music command in the room; you must be in it.
     fn player_command(&mut self, text: String, announce: bool, cx: &mut Context<Self>) {
+        self.player_command_mark(text, announce, None, cx);
+    }
+
+    /// player_command, and on success marks a search result (url, how) as added.
+    fn player_command_mark(&mut self, text: String, announce: bool, mark: Option<(String, &'static str)>, cx: &mut Context<Self>) {
         let in_room = self.music_in_room();
         let Some(p) = self.music_player.as_mut() else { return };
         let Some(room) = p.room.clone() else { return };
@@ -336,6 +463,11 @@ impl Shell {
             this.update(cx, |this, cx| {
                 if let Some(p) = this.music_player.as_mut() {
                     p.busy = false;
+                }
+                if let (Ok(_), Some((url, how))) = (&result, mark) {
+                    if let Some(p) = this.music_player.as_mut() {
+                        p.added.insert(url, how);
+                    }
                 }
                 match result {
                     Ok(v) if announce => {
@@ -877,16 +1009,40 @@ impl Shell {
         p.search_error = None;
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
-            let q = text.clone();
-            let result = cx.background_executor().spawn(async move { client.music_search(&q) }).await;
+            // Albums come alongside the songs; either may fail without hiding the other.
+            let (q, q2, c2) = (text.clone(), text.clone(), client.clone());
+            let songs = cx.background_executor().spawn(async move { client.music_search(&q) });
+            let albums = cx.background_executor().spawn(async move { c2.music_albums(&q2) });
+            let (songs, albums) = (songs.await, albums.await);
             this.update(cx, |this, cx| {
                 let Some(p) = this.music_player.as_mut() else { return };
                 p.searching = false;
-                match result {
-                    Ok(v) => {
+                let found: Vec<Album> = albums
+                    .as_ref()
+                    .ok()
+                    .and_then(|v| v.get("results").and_then(Value::as_array))
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|r| {
+                                Some(Album {
+                                    title: r.get("title").and_then(Value::as_str).unwrap_or("Unknown album").to_string(),
+                                    artist: r.get("artist").and_then(Value::as_str).unwrap_or_default().to_string(),
+                                    cover: r.get("cover").and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_string),
+                                    year: r.get("year").and_then(Value::as_i64).filter(|y| *y != 0),
+                                    tracks: r.get("tracks").and_then(Value::as_i64).filter(|y| *y != 0),
+                                    url: r.get("url")?.as_str()?.to_string(),
+                                })
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                match songs {
+                    Err(e) if found.is_empty() => p.search_error = Some(if e.to_string().is_empty() { "Search failed.".into() } else { e.to_string() }),
+                    songs => {
                         p.results = Some(
-                            v.get("results")
-                                .and_then(Value::as_array)
+                            songs
+                                .ok()
+                                .and_then(|v| v.get("results").and_then(Value::as_array).cloned())
                                 .map(|a| {
                                     a.iter()
                                         .filter_map(|r| {
@@ -903,10 +1059,10 @@ impl Shell {
                                 })
                                 .unwrap_or_default(),
                         );
+                        p.albums = found;
                         p.searched = text;
                         p.added.clear();
                     }
-                    Err(e) => p.search_error = Some(if e.to_string().is_empty() { "Search failed.".into() } else { e.to_string() }),
                 }
                 cx.notify();
             })
@@ -914,6 +1070,145 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// AlbumResults add(): /album (the end of the queue) or /albumnext (right after the song on).
+    fn player_album(&mut self, url: String, how: &'static str, cx: &mut Context<Self>) {
+        if !self.music_in_room() || self.music_player.as_ref().is_none_or(|p| p.busy) {
+            return;
+        }
+        let command = if how == "next" { "/albumnext" } else { "/album" };
+        self.player_command_mark(format!("{command} {url}"), true, Some((url.clone(), how)), cx);
+    }
+
+    // ---- Up next: reordering (components/queue-reorder.tsx, lib/queue-order.ts) ----
+
+    /// The queue as shown: the room's, in the order just asked for while that is still fresh.
+    fn shown_queue(&self, p: &MusicPlayer, queue: &[Song]) -> Vec<Song> {
+        let signature = queue_signature(queue);
+        match &p.pending_order {
+            Some((order, base)) if p.move_flight || *base == signature || p.move_target.is_some() => apply_order(queue, order),
+            _ => queue.to_vec(),
+        }
+    }
+
+    /// commit(): shows the new order at once and sends it. False when nothing changes place.
+    fn queue_commit(&mut self, id: &str, before: Option<&str>, cx: &mut Context<Self>) -> bool {
+        let Some(room) = self.music_player.as_ref().and_then(|p| p.room.clone()) else { return false };
+        let queue = self.room_player(&room).map(|r| r.queue).unwrap_or_default();
+        let Some(p) = self.music_player.as_ref() else { return false };
+        let shown: Vec<String> = self.shown_queue(p, &queue).iter().map(|s| s.id.clone()).collect();
+        let order = move_before(&shown, id, before);
+        if order == shown {
+            return false;
+        }
+        let base = queue_signature(&queue);
+        let Some(p) = self.music_player.as_mut() else { return false };
+        let base = p.pending_order.take().map(|(_, b)| b).unwrap_or(base);
+        p.move_target = Some((id.to_string(), followers(&order, id)));
+        p.pending_order = Some((order, base));
+        if !p.move_flight {
+            self.send_moves(room, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    /// send(): moves one at a time, each worked out from the queue the last one left.
+    fn send_moves(&mut self, room: String, cx: &mut Context<Self>) {
+        let Some(p) = self.music_player.as_mut() else { return };
+        p.move_flight = true;
+        cx.spawn(async move |this, cx| {
+            let mut known: Option<Vec<String>> = None;
+            let mut ok = true;
+            loop {
+                let step = this
+                    .update(cx, |this, _| {
+                        let target = this.music_player.as_mut().and_then(|p| p.move_target.take())?;
+                        let ids = known.clone().unwrap_or_else(|| this.room_player(&room).map(|r| r.queue.iter().map(|s| s.id.clone()).collect()).unwrap_or_default());
+                        Some((target, ids))
+                    })
+                    .ok()
+                    .flatten();
+                let Some(((id, successors), ids)) = step else { break };
+                let Some((from, to)) = plan_move(&ids, &id, &successors) else { continue };
+                let (client, room2) = (this.update(cx, |this, _| this.client.clone()).ok(), room.clone());
+                let Some(client) = client else { break };
+                let text = format!("/move {} {}", from + 1, to + 1);
+                match cx.background_executor().spawn(async move { client.music_command(&text, &room2, None, true) }).await {
+                    Ok(v) => {
+                        if let Some(a) = v.get("state").and_then(|s| s.get("queue")).and_then(Value::as_array) {
+                            known = Some(a.iter().filter_map(|t| t.get("id").and_then(Value::as_str).map(str::to_string)).collect());
+                        }
+                    }
+                    Err(e) => {
+                        ok = false;
+                        let msg = if e.to_string().is_empty() { "That did not work.".to_string() } else { e.to_string() };
+                        this.update(cx, |this, cx| this.music_note(msg, cx)).ok();
+                        break;
+                    }
+                }
+            }
+            let at = std::time::Instant::now();
+            this.update(cx, |this, cx| {
+                if let Some(p) = this.music_player.as_mut() {
+                    p.move_flight = false;
+                    p.move_target = None;
+                    if !ok {
+                        p.pending_order = None;
+                    } else if let (Some(ids), Some((order, _))) = (known, p.pending_order.as_mut()) {
+                        *order = ids;
+                    }
+                }
+                cx.notify();
+                let _ = at;
+            })
+            .ok();
+            // SETTLE_MS: the optimistic order goes if the room's state never answers.
+            cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+            this.update(cx, |this, cx| {
+                if let Some(p) = this.music_player.as_mut()
+                    && !p.move_flight
+                {
+                    p.pending_order = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Arrow keys, Home and End on a handle with the keyboard; true when the key was taken.
+    pub(super) fn player_grip_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some(p) = self.music_player.as_ref().filter(|p| p.tab == "queue") else { return false };
+        let Some(id) = p.grip.clone() else { return false };
+        let Some(room) = p.room.clone() else { return false };
+        if !matches!(key, "up" | "down" | "home" | "end") || !self.music_in_room() {
+            return false;
+        }
+        let queue = self.room_player(&room).map(|r| r.queue).unwrap_or_default();
+        let ids: Vec<String> = self.shown_queue(self.music_player.as_ref().unwrap(), &queue).iter().map(|s| s.id.clone()).collect();
+        let Some(index) = ids.iter().position(|i| *i == id) else { return false };
+        let last = ids.len() - 1;
+        let to = match key {
+            "up" => index.saturating_sub(1),
+            "down" => (index + 1).min(last),
+            "home" => 0,
+            _ => last,
+        };
+        if to == index {
+            return true;
+        }
+        let rest: Vec<&String> = ids.iter().filter(|i| **i != id).collect();
+        let before = rest.get(to).map(|s| s.to_string());
+        if self.queue_commit(&id, before.as_deref(), cx) {
+            let order = move_before(&ids, &id, before.as_deref());
+            let title = queue.iter().find(|s| s.id == id).map(|s| s.title.clone()).unwrap_or_default();
+            let position = order.iter().position(|i| *i == id).unwrap_or(0) + 1;
+            self.music_note(tv("music.player.movedAnnounce", &[("title", &title), ("position", &position.to_string()), ("total", &order.len().to_string())]), cx);
+        }
+        true
     }
 
     /// add(): /playnext (or /play when nothing plays) or /play to the end; marks it added.
@@ -1501,10 +1796,13 @@ impl Shell {
             None if p.search_error.is_none() => {
                 wrap = wrap.child(empty_state("search", t("music.player.findSomething"), Some(t("music.player.findSomethingText")), None, None::<Click>, cx));
             }
-            Some(results) if results.is_empty() && p.search_error.is_none() => {
+            Some(results) if results.is_empty() && p.albums.is_empty() && p.search_error.is_none() => {
                 wrap = wrap.child(empty_state("search", tv("music.player.nothingFoundFor", &[("query", &p.searched)]), Some(t("music.player.tryOtherWords")), None, None::<Click>, cx));
             }
             Some(results) => {
+                if !p.albums.is_empty() {
+                    wrap = wrap.child(self.render_albums(p, in_room, playing, pane_w, window, cx));
+                }
                 let mut list = div().flex_none().flex().flex_col().gap(px(2.));
                 for (n, r) in results.iter().enumerate() {
                     let thumb: AnyElement = match &r.thumbnail {
@@ -1616,6 +1914,115 @@ impl Shell {
             _ => {}
         }
         wrap.into_any_element()
+    }
+
+    /// AlbumResults (components/music-albums.tsx): albums found by name above the songs. "Add album"
+    /// queues all of it in album order (/album); the play button puts it right after the song on.
+    fn render_albums(&self, p: &MusicPlayer, in_room: bool, playing: bool, pane_w: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let ink: Hsla = Theme::ink().into();
+        let muted: Hsla = Theme::muted().into();
+        let lavender: Hsla = Theme::lavender().into();
+        let on_accent: Hsla = rgb(0x15121f).into();
+        let enabled = in_room && !p.busy;
+        let mut list = div().flex_none().flex().flex_col().gap(px(2.));
+        for (n, a) in p.albums.iter().enumerate() {
+            let details = [a.year.map(|y| y.to_string()).unwrap_or_default(), a.tracks.map(|c| tv("music.player.albumSongs", &[("count", &c.to_string())])).unwrap_or_default()].into_iter().filter(|d| !d.is_empty()).collect::<Vec<_>>().join(" · ");
+            let sub = [a.artist.clone(), details].into_iter().filter(|d| !d.is_empty()).collect::<Vec<_>>().join(" · ");
+            let cover: AnyElement = match &a.cover {
+                Some(src) => div().size(px(44.)).flex_none().rounded(px(6.)).overflow_hidden().child(gpui::img(self.client.absolute(&super::links::proxied(src))).size_full().rounded(px(6.)).object_fit(gpui::ObjectFit::Cover)).into_any_element(),
+                None => div().size(px(44.)).flex_none().rounded(px(6.)).bg(rgb(0x252040)).flex().items_center().justify_center().child(ui::icon("disc-3", 18., muted)).into_any_element(),
+            };
+            let row_w = pane_w - 2. - 32.;
+            let add_w = f32::from(ui::text_width(window, &t("music.player.addAlbum"), FontWeight::SEMIBOLD, 12.));
+            let actions = match p.added.get(&a.url) {
+                Some(how) => f32::from(ui::text_width(window, &if *how == "next" { t("music.player.albumPlaysNext") } else { t("music.player.albumAdded") }, FontWeight::SEMIBOLD, 12.)) + 12.,
+                None => 12. + 12. + 14. + 6. + add_w + 12. + if playing { 38. } else { 0. } + 6.,
+            };
+            let text_w = row_w - 6 as f32 - actions - 10. - 44. - 12. - 12. - 10.;
+            let mut row = div()
+                .id(SharedString::from(format!("mp-album-{n}")))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(12.))
+                .hover(move |s| s.bg(ink.opacity(0.06)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h(px(60.))
+                        .px(px(10.))
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .child(cover)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(ui::fit(window, &a.title, FontWeight::SEMIBOLD, 14., px(text_w))))
+                                .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(ui::fit(window, &sub, FontWeight::NORMAL, 12., px(text_w)))),
+                        ),
+                );
+            if let Some(how) = p.added.get(&a.url) {
+                row = row.child(div().pr(px(12.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::mint()).child(if *how == "next" { t("music.player.albumPlaysNext") } else { t("music.player.albumAdded") }));
+            } else {
+                let (u1, u2) = (a.url.clone(), a.url.clone());
+                row = row.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .pr(px(6.))
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("mp-album-add-{n}")))
+                                .h(px(29.))
+                                .px(px(12.))
+                                .rounded_full()
+                                .bg(lavender)
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(on_accent)
+                                .tooltip(ui::tooltip(t("music.player.addAlbumTitle")))
+                                .child(ui::icon("list-plus", 14., on_accent))
+                                .child(t("music.player.addAlbum"))
+                                .when(!enabled, |d| d.opacity(0.42))
+                                .when(enabled, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.player_album(u1.clone(), "queue", cx)))),
+                        )
+                        .when(playing, |d| {
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("mp-album-next-{n}")))
+                                    .size(px(32.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .tooltip(ui::tooltip(t("music.player.albumNextTitle")))
+                                    .child(ui::icon("play", 16., ink))
+                                    .when(!enabled, |d| d.opacity(0.42))
+                                    .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(ink.opacity(0.1))).on_click(cx.listener(move |this, _, _, cx| this.player_album(u2.clone(), "next", cx)))),
+                            )
+                        }),
+                );
+            }
+            list = list.child(row);
+        }
+        div()
+            .flex_none()
+            .mb(px(14.))
+            .flex()
+            .flex_col()
+            .child(div().mt(px(4.)).mx(px(8.)).mb(px(6.)).text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(muted).child(t("music.player.albums").upper()))
+            .child(list)
+            .into_any_element()
     }
 
     /// PlaylistsPane: the room's playlists as cards; one opened shows its songs with Play / queue.
@@ -2221,66 +2628,148 @@ impl Shell {
             );
         }
         let total: f64 = queue.iter().filter_map(|s| s.duration).sum();
+        let lavender: Hsla = Theme::lavender().into();
+        let Some(p) = self.music_player.as_ref() else { return div().into_any_element() };
+        let shown = self.shown_queue(p, &queue);
+        let ids: Vec<String> = shown.iter().map(|s| s.id.clone()).collect();
+        let can_move = in_room && shown.len() > 1;
+        let dragging = p.drag_drop.clone().filter(|_| cx.has_active_drag());
+        let last_other = dragging.as_ref().and_then(|(d, _)| ids.iter().rev().find(|i| *i != d).cloned());
         let mut list = div().flex().flex_col().gap(px(2.));
-        for (n, song) in queue.iter().enumerate() {
+        for (n, song) in shown.iter().enumerate() {
             let thumb: AnyElement = match &song.thumbnail {
                 Some(src) => div().size(px(44.)).flex_none().rounded(px(8.)).overflow_hidden().child(gpui::img(self.client.absolute(&super::links::proxied(src))).size_full().rounded(px(8.)).object_fit(gpui::ObjectFit::Cover)).into_any_element(),
                 None => div().size(px(44.)).flex_none().rounded(px(8.)).bg(rgb(0x252040)).flex().items_center().justify_center().child(ui::icon("music-2", 16., muted)).into_any_element(),
             };
             let index = n + 1;
+            // The room's own position, not the one on screen.
+            let real = queue.iter().position(|q| q.id == song.id).map(|i| i + 1);
             let time_w = song.duration.map(|d| clock(Some(d)).chars().count() as f32 * 7.2).unwrap_or(0.);
-            let text_w = pane_w - 2. - 32. - if in_room { 38. } else { 0. } - 10. - 22. - 12. - 44. - 12. - 12. - time_w - 10.;
+            let text_w = pane_w - 2. - 32. - if can_move { 42. } else { 0. } - if in_room { 38. } else { 0. } - if in_room && n > 0 { 38. } else { 0. } - 10. - 22. - 12. - 44. - 12. - 12. - time_w - 10.;
             let sub = if song.artist.is_empty() { tv("music.player.addedBy", &[("name", &(song.requested_by).to_string())]) } else { song.artist.clone() };
-            list = list.child(
+            let is_dragged = dragging.as_ref().is_some_and(|(d, _)| *d == song.id);
+            let before_line = dragging.as_ref().is_some_and(|(d, b)| *d != song.id && b.as_deref() == Some(song.id.as_str()));
+            let after_line = dragging.as_ref().is_some_and(|(d, b)| *d != song.id && b.is_none() && last_other.as_deref() == Some(song.id.as_str()));
+            let keyed = p.grip.as_deref() == Some(song.id.as_str());
+            let line = |dy: f32| vec![gpui::BoxShadow { color: lavender, offset: gpui::point(px(0.), px(dy)), blur_radius: px(0.), spread_radius: px(0.) }];
+            let mut row = div()
+                .id(SharedString::from(format!("mp-row-{n}")))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded(px(12.))
+                .when(is_dragged, |d| d.bg(lavender.opacity(0.14)))
+                .when(!is_dragged, |d| d.hover(move |s| s.bg(ink.opacity(0.06))))
+                .when(before_line, |d| d.shadow(line(-2.)))
+                .when(after_line, |d| d.shadow(line(2.)))
+                .on_drag_move::<DraggedSong>({
+                    let (id, next) = (song.id.clone(), ids.get(n + 1).cloned());
+                    cx.listener(move |this, e: &gpui::DragMoveEvent<DraggedSong>, _, cx| {
+                        if !e.bounds.contains(&e.event.position) {
+                            return;
+                        }
+                        let dragged = e.drag(cx).id.clone();
+                        let top = e.event.position.y < e.bounds.origin.y + e.bounds.size.height / 2.;
+                        // Over the dragged row itself the song stays where it is.
+                        let before = if top { Some(id.clone()) } else { next.clone() };
+                        let before = if dragged == id { ids_after(&dragged, &id, &next) } else { before };
+                        if let Some(p) = this.music_player.as_mut()
+                            && p.drag_drop.as_ref() != Some(&(dragged.clone(), before.clone()))
+                        {
+                            p.drag_drop = Some((dragged, before));
+                            cx.notify();
+                        }
+                    })
+                });
+            if can_move {
+                let ghost = DraggedSong { id: song.id.clone(), title: song.title.clone(), artist: song.artist.clone(), width: pane_w - 2. - 32. };
+                let gid = song.id.clone();
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("mp-grip-{n}")))
+                        .flex_none()
+                        .ml(px(4.))
+                        .size(px(32.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor(gpui::CursorStyle::OpenHand)
+                        .when(keyed, |d| d.bg(lavender.opacity(0.16)))
+                        .hover(move |s| s.bg(ink.opacity(0.1)))
+                        .tooltip(ui::tooltip(t("music.player.dragHandleTitle")))
+                        .child(ui::icon("grip-vertical", 16., if keyed { lavender } else { muted }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(p) = this.music_player.as_mut() {
+                                p.grip = if p.grip.as_deref() == Some(gid.as_str()) { None } else { Some(gid.clone()) };
+                                cx.notify();
+                            }
+                        }))
+                        .on_drag(ghost, |d, _, _, cx| cx.new(|_| d.clone())),
+                );
+            }
+            row = row.child(
                 div()
-                    .id(SharedString::from(format!("mp-row-{n}")))
+                    .id(SharedString::from(format!("mp-row-main-{n}")))
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(60.))
+                    .px(px(10.))
                     .flex()
                     .items_center()
-                    .gap(px(6.))
-                    .rounded(px(12.))
-                    .hover(move |s| s.bg(ink.opacity(0.06)))
+                    .gap(px(12.))
+                    .when_some(real.filter(|_| in_room), |d, at| d.cursor_pointer().tooltip(ui::tooltip(t("music.player.playThisNow").to_string())).on_click(cx.listener(move |this, _, _, cx| this.player_command(format!("/skipto {at}"), false, cx))))
+                    .child(div().w(px(22.)).flex_none().flex().justify_end().font_family(MONO_FONT).text_size(px(12.)).line_height(px(16.)).text_color(muted).child(index.to_string()))
+                    .child(thumb)
                     .child(
                         div()
-                            .id(SharedString::from(format!("mp-row-main-{n}")))
                             .flex_1()
                             .min_w_0()
-                            .h(px(60.))
-                            .px(px(10.))
                             .flex()
-                            .items_center()
-                            .gap(px(12.))
-                            .when(in_room, |d| d.cursor_pointer().tooltip(ui::tooltip(t("music.player.playThisNow").to_string())).on_click(cx.listener(move |this, _, _, cx| this.player_command(format!("/skipto {index}"), false, cx))))
-                            .child(div().w(px(22.)).flex_none().flex().justify_end().font_family(MONO_FONT).text_size(px(12.)).line_height(px(16.)).text_color(muted).child(index.to_string()))
-                            .child(thumb)
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex()
-                                    .flex_col()
-                                    .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(ui::fit(window, &song.title, FontWeight::SEMIBOLD, 14., px(text_w))))
-                                    .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(ui::fit(window, &sub, FontWeight::NORMAL, 12., px(text_w)))),
-                            )
-                            .child(div().flex_none().font_family(MONO_FONT).text_size(px(12.)).line_height(px(16.)).text_color(muted).child(song.duration.map(|d| clock(Some(d))).unwrap_or_default())),
+                            .flex_col()
+                            .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(ui::fit(window, &song.title, FontWeight::SEMIBOLD, 14., px(text_w))))
+                            .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(ui::fit(window, &sub, FontWeight::NORMAL, 12., px(text_w)))),
                     )
-                    .when(in_room, |d| {
-                        d.child(
-                            div()
-                                .id(SharedString::from(format!("mp-remove-{n}")))
-                                .flex_none()
-                                .size(px(32.))
-                                .rounded_full()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(ink.opacity(0.1)))
-                                .tooltip(ui::tooltip(t("music.player.removeFromQueueTitle").to_string()))
-                                .child(ui::icon("x", 15., ink))
-                                .on_click(cx.listener(move |this, _, _, cx| this.player_command(format!("/remove {index}"), false, cx))),
-                        )
-                    }),
+                    .child(div().flex_none().font_family(MONO_FONT).text_size(px(12.)).line_height(px(16.)).text_color(muted).child(song.duration.map(|d| clock(Some(d))).unwrap_or_default())),
             );
+            if in_room && n > 0 {
+                let (id, first) = (song.id.clone(), ids[0].clone());
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("mp-playnext-{n}")))
+                        .flex_none()
+                        .size(px(32.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ink.opacity(0.1)))
+                        .tooltip(ui::tooltip(t("music.player.playNextTitle")))
+                        .child(ui::icon("arrow-up-to-line", 15., ink))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.queue_commit(&id, Some(&first), cx);
+                        })),
+                );
+            }
+            if in_room {
+                row = row.child(
+                    div()
+                        .id(SharedString::from(format!("mp-remove-{n}")))
+                        .flex_none()
+                        .size(px(32.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(ink.opacity(0.1)))
+                        .tooltip(ui::tooltip(t("music.player.removeFromQueueTitle").to_string()))
+                        .child(ui::icon("x", 15., ink))
+                        .when_some(real, |d, at| d.on_click(cx.listener(move |this, _, _, cx| this.player_command(format!("/remove {at}"), false, cx)))),
+                );
+            }
+            list = list.child(row);
         }
         div()
             .id("mp-queue")
@@ -2288,6 +2777,13 @@ impl Shell {
             .min_h_0()
             .overflow_y_scroll()
             .p(px(16.))
+            .on_drop::<DraggedSong>(cx.listener(|this, d: &DraggedSong, _, cx| {
+                let target = this.music_player.as_mut().and_then(|p| p.drag_drop.take());
+                if let Some((id, before)) = target.filter(|(id, _)| *id == d.id) {
+                    this.queue_commit(&id, before.as_deref(), cx);
+                }
+                cx.notify();
+            }))
             .child(
                 div()
                     .pt(px(4.))

@@ -587,7 +587,7 @@ impl gpui::Render for Shell {
         // Development: HOFFLE_DEV_PLAYER=mini|lyrics|queue|… puts a paused made-up song in the room
         // you are in (only here, nothing is sent) and opens the player on that view.
         if let Ok(view) = std::env::var("HOFFLE_DEV_PLAYER")
-            && let Some(room) = self.call.as_ref().filter(|c| matches!(c.state, super::CallState::Connected)).map(|c| c.channel_id.clone())
+            && let Some(room) = self.call.as_ref().filter(|c| matches!(c.state, super::CallState::Connected) || std::env::var_os("HOFFLE_DEV_PLAYER_ANY").is_some()).map(|c| c.channel_id.clone())
             && !self.players.get(&room).is_some_and(|p| p["track"]["id"] == "qa1")
         {
             let now = self.hub_now();
@@ -636,6 +636,10 @@ impl gpui::Render for Shell {
         {
             self.dev_ss_done = true;
             self.open_server_settings(window, cx);
+            // HOFFLE_DEV_SS_ROLE=<n> opens the nth role in the Roles editor.
+            if let Some(n) = std::env::var("HOFFLE_DEV_SS_ROLE").ok().and_then(|v| v.parse::<usize>().ok()) {
+                self.dev_ss_role(n);
+            }
             if let Some(s) = self.server_settings.as_mut() {
                 s.tab = Box::leak(tab.into_boxed_str());
                 // HOFFLE_DEV_SS_SCROLL=<px> scrolls the page down that far.
@@ -1245,6 +1249,9 @@ impl gpui::Render for Shell {
                 } else if event.keystroke.key == "escape" && this.notify_menu.is_some() {
                     this.notify_menu = None;
                     cx.notify();
+                    cx.stop_propagation();
+                } else if this.music_player.as_ref().is_some_and(|p| p.grip.is_some()) && this.player_grip_key(&event.keystroke.key, cx) {
+                    // A queue handle with the keyboard: arrows, Home and End move its song.
                     cx.stop_propagation();
                 } else if this.music_player.as_ref().is_some_and(|p| event.keystroke.key == "escape" || (event.keystroke.key == "space" && !p.typing(window, cx))) {
                     // The player takes Esc (close) and Space (play / pause) while it is open.

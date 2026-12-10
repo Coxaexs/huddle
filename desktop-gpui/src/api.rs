@@ -303,6 +303,11 @@ impl Client {
         self.get(&format!("/api/music/search?q={}", encode(q)))
     }
 
+    /// /api/music/albums: albums for a few words (shown above the songs in the player's search).
+    pub fn music_albums(&self, q: &str) -> Result<Value> {
+        self.get(&format!("/api/music/albums?q={}", encode(q)))
+    }
+
     /// The DJ booth in a voice room (/api/music/club).
     pub fn music_club(&self, voice_channel_id: &str) -> Result<Value> {
         self.get(&format!("/api/music/club?voiceChannelId={}", encode(voice_channel_id)))
