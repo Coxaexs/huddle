@@ -32,6 +32,16 @@ const STATUSES: [(&str, &str, &str, u32, u32); 4] = [
     ("declined", "Declined", "circle-x", 0xf43f5e, 0xfda4af),
 ];
 
+/// A category's label and description (settings.requests.cat.*).
+fn cat_text(id: &str) -> (String, String) {
+    let (a, b) = if id == "other" { ("otherKind".to_string(), "otherDesc".to_string()) } else { (id.to_string(), format!("{id}Desc")) };
+    (t(&format!("settings.requests.cat.{a}")), t(&format!("settings.requests.cat.{b}")))
+}
+
+fn status_text(id: &str) -> String {
+    t(&format!("settings.requests.status.{id}"))
+}
+
 const GRAY3: u32 = 0xd1d5db;
 const GRAY4: u32 = 0x9ca3af;
 const GRAY5: u32 = 0x6b7280;
@@ -196,11 +206,11 @@ impl Shell {
         let title = r.title.read(cx).text().trim().to_string();
         let details = r.details.read(cx).value().trim().to_string();
         if title.is_empty() {
-            r.error = Some("Please provide a title for your request.".into());
+            r.error = Some(t("settings.requests.errTitle"));
             return cx.notify();
         }
         if details.is_empty() {
-            r.error = Some("Please include some details describing your request.".into());
+            r.error = Some(t("settings.requests.errDetails"));
             return cx.notify();
         }
         r.submitting = true;
@@ -216,13 +226,13 @@ impl Shell {
                 match result {
                     Ok(v) => {
                         let to: Vec<String> = v.get("deliveredTo").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
-                        let recipients = if to.is_empty() { "Delivered to kiwi and flo via DM!".to_string() } else { tv("settings.requests.deliveredTo", &[("names", &(to.join(" and ")).to_string())]) };
+                        let recipients = if to.is_empty() { t("settings.requests.deliveredFallback") } else { tv("settings.requests.deliveredTo", &[("names", &(to.join(" and ")).to_string())]) };
                         r.success = Some(tv("settings.requests.sentSuccess", &[("recipient", &(recipients).to_string())]));
                         r.title.update(cx, |i, cx| i.set_text(String::new(), cx));
                         r.details.update(cx, |a, cx| a.set_value("", cx));
                         this.load_requests(cx);
                     }
-                    Err(e) => r.error = Some(if e.to_string().is_empty() { "Failed to send request.".into() } else { e.to_string() }),
+                    Err(e) => r.error = Some(if e.to_string().is_empty() { t("settings.requests.sendFailed") } else { e.to_string() }),
                 }
                 cx.notify();
             })
@@ -279,14 +289,14 @@ impl Shell {
             div().flex().items_center().gap(px(4.)).px(px(8.)).py(px(2.)).rounded_full().bg(bg).border_1().border_color(border).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::MEDIUM).text_color(fg).child(ui::icon(icon, 12., fg)).child(label)
         };
         let category_pill = |id: &str| {
-            let (_, label, icon, _, color) = CATEGORIES.iter().find(|c| c.0 == id).copied().unwrap_or(CATEGORIES[0]);
+            let (cid, _, icon, _, color) = CATEGORIES.iter().find(|c| c.0 == id).copied().unwrap_or(CATEGORIES[0]);
             let c: Hsla = rgb(color).into();
-            pill(icon, label.into(), c.opacity(0.08), c, c.opacity(0.19))
+            pill(icon, cat_text(cid).0, c.opacity(0.08), c, c.opacity(0.19))
         };
         let status_pill = |id: &str| {
-            let (_, label, icon, base, text) = STATUSES.iter().find(|s| s.0 == id).copied().unwrap_or(STATUSES[0]);
+            let (sid, _, icon, base, text) = STATUSES.iter().find(|s| s.0 == id).copied().unwrap_or(STATUSES[0]);
             let b: Hsla = rgb(base).into();
-            pill(icon, label.into(), b.opacity(0.15), rgb(text).into(), b.opacity(0.3))
+            pill(icon, status_text(sid), b.opacity(0.15), rgb(text).into(), b.opacity(0.3))
         };
         let small_button = |id: SharedString, icon: Option<&'static str>, label: String| {
             div().id(id).flex().items_center().gap(px(6.)).px(px(12.)).py(px(6.)).rounded(px(8.)).bg(white.opacity(0.05)).hover(|s| s.bg(gpui::white().opacity(0.1))).border_1().border_color(line).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::MEDIUM).text_color(rgb(0xe5e7eb)).cursor_pointer().children(icon.map(|i| ui::icon(i, 13., rgb(0xc084fc)))).child(label)
@@ -331,10 +341,11 @@ impl Shell {
                                 )
                                 .child({
                                     // One paragraph, the two names bold and coloured inside it.
-                                    let lead = "Have an idea, found a bug, or want a feature added? Submit it here. Every request is automatically delivered straight to ";
-                                    let text = format!("{lead}kiwi and flo (@..) in their direct messages!");
+                                    let lead = format!("{} ", t("settings.requests.heroBodyPrefix").trim_end());
+                                    let and = t("settings.requests.heroBodyAnd");
+                                    let text = format!("{lead}kiwi {and} flo {}", t("settings.requests.heroBodySuffix"));
                                     let kiwi = lead.len()..lead.len() + 4;
-                                    let flo = kiwi.end + 5..kiwi.end + 8;
+                                    let flo = kiwi.end + and.len() + 2..kiwi.end + and.len() + 5;
                                     let bold = |c: u32| gpui::HighlightStyle { color: Some(rgb(c).into()), font_weight: Some(FontWeight::BOLD), ..Default::default() };
                                     div()
                                         .mt(px(6.))
@@ -350,7 +361,7 @@ impl Shell {
                                 .flex_none()
                                 .flex()
                                 .gap(px(8.))
-                                .child(small_button("req-dm-kiwi".into(), None, "🥝 DM Kiwi".into()).tooltip(ui::tooltip(t("settings.requests.dmKiwiTitle"))).on_click(cx.listener(|this, _, window, cx| this.open_dm_from_settings(KIWI, window, cx))))
+                                .child(small_button("req-dm-kiwi".into(), None, format!("🥝 {}", t("settings.requests.dmKiwi"))).tooltip(ui::tooltip(t("settings.requests.dmKiwiTitle"))).on_click(cx.listener(|this, _, window, cx| this.open_dm_from_settings(KIWI, window, cx))))
                                 .child(
                                     small_button("req-dm-flo".into(), None, "Flo (@..)".into())
                                         .child(ui::icon("message-circle", 13., rgb(0xc084fc)))
@@ -364,7 +375,7 @@ impl Shell {
 
         // Sub-tabs.
         let pending = r.list.iter().filter(|q| q.status == "pending").count();
-        let tab = |id: &'static str, icon: &'static str, label: &'static str, cx: &mut Context<Self>| {
+        let tab = |id: &'static str, icon: &'static str, label: String, cx: &mut Context<Self>| {
             let active = r.subtab == id;
             div()
                 .id(SharedString::from(format!("req-tab-{id}")))
@@ -385,10 +396,10 @@ impl Shell {
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| this.requests_subtab(id, cx)))
         };
-        let mut tabs = div().flex_none().pb(px(8.)).border_b_1().border_color(line).flex().items_center().gap(px(8.)).child(tab("submit", "send", "New Request", cx)).child(tab("mine", "clock", "My Requests", cx));
+        let mut tabs = div().flex_none().pb(px(8.)).border_b_1().border_color(line).flex().items_center().gap(px(8.)).child(tab("submit", "send", t("settings.requests.tabSubmit"), cx)).child(tab("mine", "clock", t("settings.requests.tabMine"), cx));
         if r.is_handler {
             tabs = tabs.child(div().flex_1()).child(
-                tab("inbox", "inbox", "Staff Inbox", cx)
+                tab("inbox", "inbox", t("settings.requests.tabInbox"), cx)
                     .when(r.subtab != "inbox", |d| d.border_1().border_color(Hsla::from(rgb(0xa855f7)).opacity(0.2)))
                     .when(pending > 0, |d| d.child(div().ml(px(4.)).px(px(6.)).rounded_full().bg(rgb(0xf59e0b)).text_size(px(10.)).font_weight(FontWeight::BOLD).text_color(gpui::black()).child(pending.to_string()))),
             );
@@ -507,7 +518,8 @@ impl Shell {
         let line: Hsla = white.opacity(0.1);
         let emerald: Hsla = rgb(0x10b981).into();
         let mut cats = div().flex().gap(px(10.));
-        for (id, label, icon, desc, color) in CATEGORIES {
+        for (id, _, icon, _, color) in CATEGORIES {
+            let (label, desc) = cat_text(id);
             let active = r.category == id;
             let c: Hsla = rgb(color).into();
             cats = cats.child(
@@ -530,7 +542,7 @@ impl Shell {
                     .cursor_pointer()
                     .child(div().mb(px(8.)).p(px(6.)).rounded(px(8.)).bg(c.opacity(0.125)).child(ui::icon(icon, 16., c)))
                     .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(white).child(label))
-                    .child(div().mt(px(2.)).text_size(px(10.)).line_height(px(15.)).text_color(rgb(GRAY4)).child(ui::fit(window, desc, FontWeight::NORMAL, 10., px(card_text_w))))
+                    .child(div().mt(px(2.)).text_size(px(10.)).line_height(px(15.)).text_color(rgb(GRAY4)).child(ui::fit(window, &desc, FontWeight::NORMAL, 10., px(card_text_w))))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(s) = this.settings.as_mut() {
                             s.requests.category = id;
@@ -601,8 +613,8 @@ impl Shell {
                 .child(div().mb(px(8.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(GRAY3)).child(t("settings.requests.requestType")))
                 .child(cats),
         )
-        .child(div().flex().flex_col().child(field_head("Title / Summary", format!("{title_len}/150"))).child(boxed(r.title.clone().into_any_element())))
-        .child(div().flex().flex_col().child(field_head("Description & Details", format!("{details_len}/4000"))).child(boxed(r.details.clone().into_any_element())))
+        .child(div().flex().flex_col().child(field_head(&t("settings.requests.titleLabel"), format!("{title_len}/150"))).child(boxed(r.title.clone().into_any_element())))
+        .child(div().flex().flex_col().child(field_head(&t("settings.requests.detailsLabel"), format!("{details_len}/4000"))).child(boxed(r.details.clone().into_any_element())))
         .child(
             div()
                 .pt(px(4.))
@@ -638,7 +650,7 @@ impl Shell {
                         .when(!can_send, |d| d.opacity(0.5))
                         .when(can_send, |d| d.cursor_pointer().hover(|s| s.bg(rgb(0x10b981))))
                         .child(ui::icon("send", 14., white))
-                        .child(if r.submitting { "Sending..." } else { "Submit Request" })
+                        .child(t(if r.submitting { "settings.requests.sending" } else { "settings.requests.submitBtn" }))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if can_send {
                                 this.submit_request(cx);
@@ -667,7 +679,7 @@ impl Shell {
             })
             .collect();
         let mut filters = div().flex().items_center().gap(px(4.));
-        for (st, label) in [("all", "All"), ("pending", "Pending"), ("in_progress", "In Progress"), ("completed", "Completed"), ("declined", "Declined")] {
+        for (st, label) in [("all", t("settings.requests.status.all")), ("pending", t("settings.requests.status.pending")), ("in_progress", t("settings.requests.status.in_progress")), ("completed", t("settings.requests.status.completed")), ("declined", t("settings.requests.status.declined"))] {
             let active = r.filter == st;
             filters = filters.child(
                 div()
@@ -757,7 +769,7 @@ impl Shell {
                                                 .flex()
                                                 .items_center()
                                                 .gap(px(8.))
-                                                .child(div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(white).child(author.as_ref().map(|a| if a.display_name.is_empty() { a.username.clone() } else { a.display_name.clone() }).unwrap_or_else(|| "Unknown".into())))
+                                                .child(div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(white).child(author.as_ref().map(|a| if a.display_name.is_empty() { a.username.clone() } else { a.display_name.clone() }).unwrap_or_else(|| t("settings.requests.unknownUser").into())))
                                                 .children(author.as_ref().filter(|a| !a.username.is_empty()).map(|a| div().text_size(px(11.)).text_color(rgb(GRAY4)).child(format!("@{}", a.username)))),
                                         )
                                         .child(div().text_size(px(10.)).text_color(rgb(GRAY5)).child(when(&x.created_at))),
@@ -814,7 +826,7 @@ impl Shell {
                                 .text_color(rgb(0xd8b4fe))
                                 .underline()
                                 .cursor_pointer()
-                                .child(if existing.is_empty() { "+ Add Note for Author" } else { "Edit Note" })
+                                .child(t(if existing.is_empty() { "settings.requests.addNote" } else { "settings.requests.editNote" }))
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     let Some(s) = this.settings.as_mut() else { return };
                                     if s.requests.editing_note.as_deref() == Some(note_id.as_str()) {
@@ -874,7 +886,7 @@ impl Shell {
                         .flex_wrap()
                         .text_size(px(12.))
                         .text_color(rgb(0xe9d5ff))
-                        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xd8b4fe)).child("Note:\u{a0}"))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xd8b4fe)).child(t("settings.requests.notePrefix").replace(' ', "\u{a0}")))
                         .child(note),
                 );
             }

@@ -80,7 +80,17 @@ fn anchors(tab: Tab) -> Vec<(String, usize)> {
     match tab {
         Tab::Password => vec![(t("account.username").into(), 0), (t("account.email").into(), 1), (t("account.password").into(), 2), (t("account.deleteTitle").into(), 7)],
         Tab::Privacy => vec![(t("privacy.dmTitle"), 0), (t("privacy.streamerTitle"), 1)],
-        Tab::Appearance => vec![("Themes".into(), 100), ("Community".into(), 101), ("Customize".into(), 102), ("Extras".into(), 103)],
+        Tab::Voice => vec![
+            (t("settings.voice.devices"), 0),
+            (t("settings.voice.micTest"), 1),
+            (t("settings.voice.inputMode"), 2),
+            (t("settings.voice.video"), 5),
+            (t("settings.voiceSounds.title"), 6),
+            (t("settings.voice.keybinds"), 7),
+            (t("settings.voice.spatialAudio"), 8),
+            (t("settings.voice.connection"), 9),
+        ],
+        Tab::Appearance => vec![(t("appearance.tab.installed"), 100), (t("appearance.tab.community"), 101), (t("appearance.tab.look"), 102), (t("appearance.tab.extras"), 103)],
         _ => Vec::new(),
     }
 }
@@ -196,6 +206,11 @@ pub(super) struct Settings {
     ntfy_status: Option<String>,
     ntfy_busy: bool,
     digest: Option<Value>,
+    /// Notifications: the account's quiet hours and keywords ({quiet:{on,from,to,tz},keywords}).
+    notify_prefs: Option<Value>,
+    kw_draft: Entity<TextInput>,
+    quiet_from: Entity<TextInput>,
+    quiet_to: Entity<TextInput>,
     digest_status: Option<String>,
     digest_busy: bool,
     /// Licenses: the full AGPL text shown, the package search and category.
@@ -204,6 +219,11 @@ pub(super) struct Settings {
     license_category: &'static str,
     /// Activities: sharing switches (this computer) and the three fields.
     share_music: bool,
+    /// Activities: the Steam link ({linked, persona, keyConfigured}) and its error.
+    steam: Option<Value>,
+    /// Text to speech: whether the server has a speech key (GET /api/stt configured).
+    speech_server: Option<bool>,
+    steam_error: Option<String>,
     share_apps: bool,
     manual_activity: Entity<TextInput>,
     lastfm: Entity<TextInput>,
@@ -273,7 +293,17 @@ impl Shell {
             });
             subs.push(cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
                 InputEvent::Escape => this.close_settings(window, cx),
-                _ => cx.notify(),
+                InputEvent::Submit => {
+                    // Enter in the keyword box adds the word.
+                    if this.settings.as_ref().is_some_and(|s| gpui::Focusable::focus_handle(s.kw_draft.read(cx), cx).is_focused(window)) {
+                        this.add_keywords(cx);
+                    }
+                    cx.notify();
+                }
+                InputEvent::Changed => {
+                    this.quiet_times_changed(cx);
+                    cx.notify();
+                }
             }));
             input
         };
@@ -291,7 +321,10 @@ impl Shell {
         let delete_password = make("", true, "", window, cx);
         let security = Security { password: Some(make("", true, "", window, cx)), code: Some(make("123456", false, "", window, cx)), ..Default::default() };
         let ntfy = make("https://ntfy.sh/your-secret-topic", false, "", window, cx);
-        let ntfy_token = make("Access token (only for protected topics)", true, "", window, cx);
+        let ntfy_token = make(&t("settings.ntfy.tokenPlaceholder"), true, "", window, cx);
+        let kw_draft = make(&t("notificationSettings.keywordPlaceholder"), false, "", window, cx);
+        let quiet_from = make("23:00", false, "23:00", window, cx);
+        let quiet_to = make("08:00", false, "08:00", window, cx);
         let tts_text = make("", false, "Hey everyone, this is how I sound.", window, cx);
         let small_look = Look { size: 14., line_height: 18.67, height: 18.67, color: gpui::white(), placeholder: gpui::hsla(0., 0., 1., 0.45) };
         let mut small = |placeholder: &str, value: &str, window: &mut Window, cx: &mut Context<Self>| {
@@ -320,7 +353,7 @@ impl Shell {
         // Custom CSS: what you type applies as you type (setClientUiCss on every change).
         let css_editor = cx.new(|cx| {
             let mut area = crate::textarea::TextArea::new(
-                "/* Write custom CSS to style the Hoffle interface (personal to this client) */\n:root {\n  --lavender: #a78bfa !important;\n}\n.sidebar {\n  backdrop-filter: blur(14px) !important;\n}",
+                &t("settings.css.placeholder"),
                 cx,
             )
             .text(12., 16.)
@@ -372,6 +405,10 @@ impl Shell {
             notify: notify_setting(),
             ntfy,
             ntfy_token,
+            notify_prefs: None,
+            kw_draft,
+            quiet_from,
+            quiet_to,
             ntfy_saved: None,
             ntfy_status: None,
             ntfy_busy: false,
@@ -382,6 +419,9 @@ impl Shell {
             license_search,
             license_category: "all",
             share_music: sharing_flag("music"),
+            steam: None,
+            speech_server: None,
+            steam_error: None,
             share_apps: sharing_flag("apps"),
             manual_activity,
             lastfm,
@@ -433,6 +473,24 @@ impl Shell {
                     s.ntfy_saved = v.get("endpoint").and_then(Value::as_str).map(str::to_string);
                     if let Some(endpoint) = s.ntfy_saved.clone() {
                         s.ntfy.update(cx, |i, cx| i.set_text(endpoint, cx));
+                    }
+                }
+            },
+        );
+        self.settings_call(
+            cx,
+            |c| c.settings_get("/api/auth/session"),
+            |this, result, cx| {
+                if let (Some(s), Ok(v)) = (this.settings.as_mut(), result) {
+                    if let Some(n) = v.get("user").and_then(|u| u.get("notify")).cloned() {
+                        let time = |k: &str| n.get("quiet").and_then(|q| q.get(k)).and_then(Value::as_str).map(str::to_string);
+                        if let Some(f) = time("from") {
+                            s.quiet_from.update(cx, |i, cx| i.set_text(f, cx));
+                        }
+                        if let Some(t) = time("to") {
+                            s.quiet_to.update(cx, |i, cx| i.set_text(t, cx));
+                        }
+                        s.notify_prefs = Some(n);
                     }
                 }
             },
@@ -506,6 +564,24 @@ impl Shell {
         if tab == Tab::Requests {
             self.load_requests(cx);
         }
+        if tab == Tab::Activities {
+            self.load_steam(cx);
+        }
+        if tab == Tab::Tts {
+            self.settings_call(cx, |c| c.settings_get("/api/stt"), |this, result, _| {
+                if let Some(s) = this.settings.as_mut() {
+                    s.speech_server = Some(result.ok().and_then(|v| v.get("configured").and_then(Value::as_bool)).unwrap_or(false));
+                }
+            });
+        }
+    }
+
+    fn load_steam(&self, cx: &mut Context<Self>) {
+        self.settings_call(cx, |c| c.settings_get("/api/integrations/steam"), |this, result, _| {
+            if let (Some(s), Ok(v)) = (this.settings.as_mut(), result) {
+                s.steam = Some(v);
+            }
+        });
     }
 
     /// A settings request off the main thread; its answer goes to `done`.
@@ -1050,7 +1126,7 @@ impl Shell {
         if s.tab == Tab::Appearance {
             let rail_color: Hsla = Hsla::from(Theme::muted()).opacity(0.35);
             let mut rail = div().mt(px(2.)).mb(px(6.)).ml(px(20.)).border_l_1().border_color(rail_color).flex().flex_col();
-            for (label, key) in [("Themes", "installed"), ("Community", "community"), ("Customize", "look"), ("Extras", "extras")] {
+            for (label, key) in [(t("appearance.tab.installed"), "installed"), (t("appearance.tab.community"), "community"), (t("appearance.tab.look"), "look"), (t("appearance.tab.extras"), "extras")] {
                 let active = s.appearance_tab == key;
                 rail = rail.child(
                     div()
@@ -1216,6 +1292,7 @@ impl Shell {
                     .child(div().text_size(px(14.)).line_height(px(22.75)).text_color(rgb(0xd1d5dc)).child(t("help.tutorialLead")))
                     .child(div().flex().child(
                         Self::discord_button("tutorial-open".into(), &t("help.openTutorial"), true)
+                            .h(px(38.))
                             // onOpenTutorial: Settings closes and the tutorial opens at its first page.
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.close_settings(window, cx);
@@ -1224,7 +1301,7 @@ impl Shell {
                     ))
                     .child(div().pt(px(8.)).text_size(px(14.)).line_height(px(22.75)).text_color(rgb(0xd1d5dc)).child(t("help.guideLead")))
                     .child(div().flex().child(
-                        Self::discord_button("help-open".into(), &t("help.title"), false).on_click(cx.listener(|this, _, window, cx| {
+                        Self::discord_button("help-open".into(), &t("help.title"), false).h(px(38.)).bg(gpui::transparent_black()).text_color(Theme::ink()).hover(|s| s.bg(gpui::transparent_black())).on_click(cx.listener(|this, _, window, cx| {
                             this.close_settings(window, cx);
                             this.open_help(window, cx);
                         })),
@@ -1327,21 +1404,14 @@ impl Shell {
             .child(label.into())
     }
 
-    /// A plain button (security-section's Cancel, Sign out…): the browser's own button look.
+    /// A plain button (security-section's Cancel, Sign out…): the web leaves these unstyled, so bare 16px text.
     fn plain(id: String, label: impl Into<SharedString>) -> gpui::Stateful<gpui::Div> {
         div()
             .id(SharedString::from(id))
-            .px(px(10.))
-            .py(px(4.))
-            .rounded(px(6.))
-            .bg(rgb(0x3b3b3b))
-            .border_1()
-            .border_color(rgb(0x767676))
-            .text_size(px(13.))
-            .line_height(px(17.))
+            .text_size(px(16.))
+            .line_height(px(24.))
             .text_color(Theme::ink())
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(0x4a4a4a)))
             .child(label.into())
     }
 
@@ -1535,7 +1605,7 @@ impl Shell {
                 devices = devices.child(list);
                 if sessions.len() > 1 {
                     devices = devices.child(div().flex().child(
-                        Self::plain("sec-out-others".into(), format!("{}", t("security.devices.signOutOthers"))).on_click(cx.listener(|this, _, _, cx| this.sign_out_session(None, cx))),
+                        div().id("sec-out-others").flex().flex_col().text_size(px(16.)).line_height(px(24.)).text_color(Theme::ink()).cursor_pointer().child(ui::icon("log-out", 14., Theme::ink())).child(format!(" {}", t("security.devices.signOutOthers"))).on_click(cx.listener(|this, _, _, cx| this.sign_out_session(None, cx))),
                     ));
                 }
             }
@@ -1804,7 +1874,16 @@ fn when(iso: Option<&str>) -> String {
         let hours = (minutes as f64 / 60.).round() as i64;
         tv(if hours == 1 { "security.when.hours.one" } else { "security.when.hours.other" }, &[("count", &hours.to_string())])
     } else {
-        t0.with_timezone(&chrono::Local).format_localized("%-d %b %Y", chrono::Locale::en_US).to_string()
+        let (loc, pattern) = match crate::i18n::locale().split('-').next().unwrap_or("en") {
+            "tr" => (chrono::Locale::tr_TR, "%-d %b %Y"),
+            "de" => (chrono::Locale::de_DE, "%-d. %b %Y"),
+            "fr" => (chrono::Locale::fr_FR, "%-d %b %Y"),
+            "es" => (chrono::Locale::es_ES, "%-d %b %Y"),
+            "pt" => (chrono::Locale::pt_BR, "%-d de %b de %Y"),
+            "nl" => (chrono::Locale::nl_NL, "%-d %b %Y"),
+            _ => (chrono::Locale::en_US, "%-d %b %Y"),
+        };
+        t0.with_timezone(&chrono::Local).format_localized(pattern, loc).to_string()
     }
 }
 
@@ -2034,7 +2113,7 @@ impl Shell {
                 .child(Self::hint(t("settings.language.description")).mt(px(4.)))
                 .child(picker)
                 .child(Self::hint(t("settings.language.detected")))
-                .child(Self::hint(t("settings.language.partialNote")).mt(px(12.)))
+                .child(Self::hint(t("settings.language.partialNote")).mt(px(12.)).mb(px(12.)))
                 .into_any_element(),
         ]
     }
@@ -2078,6 +2157,50 @@ impl Shell {
         div().id(SharedString::from(id.to_string())).px(px(12.)).py(px(11.)).rounded(px(12.)).bg(Theme::panel()).border_1().border_color(Theme::line()).flex()
     }
 
+    /// Quiet hours and keywords: shown at once, saved to the account (setNotifyPrefs).
+    fn change_notify_prefs(&mut self, change: impl FnOnce(&mut Value), cx: &mut Context<Self>) {
+        let Some(s) = self.settings.as_mut() else { return };
+        let mut prefs = s.notify_prefs.clone().unwrap_or_else(|| json!({ "quiet": { "on": false, "from": "23:00", "to": "08:00", "tz": "UTC" }, "keywords": [] }));
+        change(&mut prefs);
+        prefs["quiet"]["tz"] = json!(device_time_zone());
+        s.notify_prefs = Some(prefs.clone());
+        self.settings_call(cx, move |c| c.settings_post("/api/settings/notify", json!({ "notify": prefs })), |_, _, _| {});
+        cx.notify();
+    }
+
+    fn quiet_times_changed(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.settings.as_ref().filter(|s| s.notify_prefs.is_some()) else { return };
+        let valid = |t: &str| t.len() == 5 && t.as_bytes()[2] == b':' && t[..2].parse::<u32>().is_ok_and(|h| h < 24) && t[3..].parse::<u32>().is_ok_and(|m| m < 60);
+        let (from, to) = (s.quiet_from.read(cx).text(), s.quiet_to.read(cx).text());
+        let cur = |k: &str| s.notify_prefs.as_ref().and_then(|n| n["quiet"][k].as_str()).unwrap_or_default().to_string();
+        if valid(&from) && valid(&to) && (from != cur("from") || to != cur("to")) {
+            self.change_notify_prefs(|p| {
+                p["quiet"]["from"] = json!(from);
+                p["quiet"]["to"] = json!(to);
+            }, cx);
+        }
+    }
+
+    fn add_keywords(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.settings.as_ref() else { return };
+        let draft = s.kw_draft.read(cx).text();
+        let words: Vec<String> = draft.split(',').map(|w| w.trim().to_string()).filter(|w| w.chars().count() >= 2).collect();
+        s.kw_draft.clone().update(cx, |i, cx| i.set_text("", cx));
+        if words.is_empty() {
+            return;
+        }
+        self.change_notify_prefs(|p| {
+            let mut list: Vec<String> = p["keywords"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+            for w in words {
+                let w: String = w.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ").chars().take(32).collect();
+                if w.chars().count() >= 2 && !list.contains(&w) && list.len() < 20 {
+                    list.push(w);
+                }
+            }
+            p["keywords"] = json!(list);
+        }, cx);
+    }
+
     fn ntfy_save(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.settings.as_mut() else { return };
         s.ntfy_busy = true;
@@ -2093,7 +2216,7 @@ impl Shell {
                 match result {
                     Ok(v) => {
                         s.ntfy_saved = v.get("endpoint").and_then(Value::as_str).map(str::to_string);
-                        s.ntfy_status = Some("Sent a test notification — check your phone.".into());
+                        s.ntfy_status = Some(t("settings.ntfy.testSent"));
                     }
                     Err(e) => s.ntfy_status = Some(e.to_string()),
                 }
@@ -2115,7 +2238,7 @@ impl Shell {
                         s.ntfy_saved = None;
                         s.ntfy.update(cx, |i, cx| i.set_text("", cx));
                         s.ntfy_token.update(cx, |i, cx| i.set_text("", cx));
-                        s.ntfy_status = Some("Phone notifications turned off.".into());
+                        s.ntfy_status = Some(t("settings.ntfy.turnedOff"));
                     }
                     Err(e) => s.ntfy_status = Some(e.to_string()),
                 }
@@ -2136,7 +2259,7 @@ impl Shell {
             move |this, result, _| {
                 if let (Some(s), Err(e)) = (this.settings.as_mut(), result) {
                     s.digest = previous;
-                    s.digest_status = Some(if e.to_string().is_empty() { "Could not save that.".into() } else { e.to_string() });
+                    s.digest_status = Some(if e.to_string().is_empty() { t("settings.digest.saveError") } else { e.to_string() });
                 }
             },
         );
@@ -2153,9 +2276,9 @@ impl Shell {
                 let Some(s) = this.settings.as_mut() else { return };
                 s.digest_busy = false;
                 s.digest_status = Some(match result {
-                    Ok(v) if v.get("sent").and_then(Value::as_bool) == Some(true) => "Sent. It's in your Notes.".into(),
-                    Ok(v) => v.get("reason").and_then(Value::as_str).unwrap_or("Nothing to send.").to_string(),
-                    Err(e) => if e.to_string().is_empty() { "Could not send it.".into() } else { e.to_string() },
+                    Ok(v) if v.get("sent").and_then(Value::as_bool) == Some(true) => t("settings.digest.sent"),
+                    Ok(v) => v.get("reason").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| t("settings.digest.nothingToSend")),
+                    Err(e) => if e.to_string().is_empty() { t("settings.digest.sendError") } else { e.to_string() },
                 });
             },
         );
@@ -2187,16 +2310,90 @@ impl Shell {
                 }))
                 .into_any_element(),
         );
+        // Quiet hours.
+        let quiet_on = s.notify_prefs.as_ref().and_then(|n| n["quiet"]["on"].as_bool()).unwrap_or(false);
+        let mut quiet = div()
+            .flex()
+            .flex_col()
+            .child(
+                Self::switch_box("nt-quiet")
+                    .items_center()
+                    .justify_between()
+                    .cursor_pointer()
+                    .child(div().flex().flex_col().gap(px(2.)).child(strong(&t("notificationSettings.quietHours"))).child(small(t("notificationSettings.quietHoursDesc"))))
+                    .child(Self::checkbox(quiet_on))
+                    .on_click(cx.listener(move |this, _, _, cx| this.change_notify_prefs(|p| p["quiet"]["on"] = json!(!quiet_on), cx))),
+            );
+        if quiet_on {
+            let time = |label: String, input: &Entity<TextInput>| div().flex_1().flex().flex_col().gap(px(4.)).child(small(label)).child(Self::field(input, window, cx));
+            quiet = quiet.child(
+                div()
+                    .mt(px(8.))
+                    .flex()
+                    .gap(px(12.))
+                    .child(time(t("notificationSettings.quietFrom"), &s.quiet_from))
+                    .child(time(t("notificationSettings.quietTo"), &s.quiet_to)),
+            );
+        }
+        out.push(quiet.into_any_element());
+        // Keyword alerts.
+        let keywords: Vec<String> = s.notify_prefs.as_ref().and_then(|n| n["keywords"].as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+        let full = keywords.len() >= 20;
+        let can_add = !full && s.kw_draft.read(cx).text().trim().chars().count() >= 2;
+        let mut kw = Self::switch_box("nt-keywords")
+            .flex_col()
+            .gap(px(8.))
+            .child(div().flex().flex_col().gap(px(2.)).child(strong(&t("notificationSettings.keywords"))).child(small(t("notificationSettings.keywordsDesc"))));
+        if !keywords.is_empty() {
+            let mut chips = div().flex().flex_wrap().gap(px(6.));
+            for word in keywords {
+                let w = word.clone();
+                chips = chips.child(
+                    div()
+                        .id(SharedString::from(format!("nt-kw-{word}")))
+                        .pl(px(10.))
+                        .pr(px(6.))
+                        .py(px(3.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(Theme::line())
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(13.))
+                        .line_height(px(19.5))
+                        .text_color(Theme::ink())
+                        .child(word.clone())
+                        .child(div().id(SharedString::from(format!("nt-kw-x-{word}"))).cursor_pointer().text_color(muted).hover(|s| s.text_color(Theme::ink())).child("×").on_click(cx.listener(move |this, _, _, cx| {
+                            let w = w.clone();
+                            this.change_notify_prefs(|p| {
+                                if let Some(a) = p["keywords"].as_array_mut() {
+                                    a.retain(|v| v.as_str() != Some(&w));
+                                }
+                            }, cx);
+                        }))),
+                );
+            }
+            kw = kw.child(chips);
+        }
+        kw = kw.child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .child(div().flex_1().child(Self::field(&s.kw_draft, window, cx)))
+                .child(Self::primary("nt-kw-add".into(), t("notificationSettings.keywordAdd"), can_add).when(can_add, |d| d.on_click(cx.listener(|this, _, _, cx| this.add_keywords(cx))))),
+        );
+        out.push(kw.into_any_element());
         // Phone notifications through ntfy.
         let endpoint = s.ntfy.read(cx).text();
         let can_save = !s.ntfy_busy && !endpoint.is_empty();
         let mut buttons = div().flex().flex_wrap().gap(px(8.)).child(
-            Self::primary("nt-ntfy-save".into(), if s.ntfy_saved.is_some() { "Update & test" } else { "Save & test" }, can_save)
+            Self::primary("nt-ntfy-save".into(), t(if s.ntfy_saved.is_some() { "settings.ntfy.updateTest" } else { "settings.ntfy.saveTest" }), can_save)
                 .mt(px(16.))
                 .when(can_save, |d| d.on_click(cx.listener(|this, _, _, cx| this.ntfy_save(cx)))),
         );
         if endpoint.is_empty() {
-            buttons = buttons.child(Self::secondary("nt-ntfy-suggest".into(), "Make me a topic", true).mt(px(16.)).on_click(cx.listener(|this, _, _, cx| {
+            buttons = buttons.child(Self::secondary("nt-ntfy-suggest".into(), t("settings.ntfy.makeTopic"), true).mt(px(16.)).on_click(cx.listener(|this, _, _, cx| {
                 // 12 random bytes in base 36, the first 20 characters.
                 let mut topic = String::new();
                 let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(1) as u64 | 1;
@@ -2214,7 +2411,7 @@ impl Shell {
             })));
         }
         if s.ntfy_saved.is_some() {
-            buttons = buttons.child(Self::secondary("nt-ntfy-off".into(), "Turn off", !s.ntfy_busy).mt(px(16.)).when(!s.ntfy_busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.ntfy_remove(cx)))));
+            buttons = buttons.child(Self::secondary("nt-ntfy-off".into(), t("settings.ntfy.turnOff"), !s.ntfy_busy).mt(px(16.)).when(!s.ntfy_busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.ntfy_remove(cx)))));
         }
         out.push(
             Self::switch_box("nt-phone")
@@ -2239,10 +2436,19 @@ impl Shell {
             let mode = digest.get("mode").and_then(Value::as_str).unwrap_or("off").to_string();
             let has_email = digest.get("hasEmail").and_then(Value::as_bool).unwrap_or(false);
             let next = digest.get("nextAt").and_then(Value::as_str).and_then(crate::model::parse_time).filter(|_| mode != "off").map(|t| {
-                t.with_timezone(&chrono::Local).format_localized(" Next one: %A %-I:%M %p.", chrono::Locale::en_US).to_string()
+                let (loc, fmt) = match crate::i18n::locale() {
+                    "tr" => (chrono::Locale::tr_TR, "%A %H:%M"),
+                    "de" => (chrono::Locale::de_DE, "%A, %H:%M"),
+                    "fr" => (chrono::Locale::fr_FR, "%A %H:%M"),
+                    "es" => (chrono::Locale::es_ES, "%A, %H:%M"),
+                    "nl" => (chrono::Locale::nl_NL, "%A %H:%M"),
+                    "pt-BR" => (chrono::Locale::pt_BR, "%A %H:%M"),
+                    _ => (chrono::Locale::en_US, "%A %-I:%M %p"),
+                };
+                tv("settings.digest.nextOne", &[("date", &t.with_timezone(&chrono::Local).format_localized(fmt, loc).to_string())])
             });
             let mut modes = div().flex().flex_wrap().gap(px(6.));
-            for (value, label) in [("off", "Off"), ("notes", "In my Notes"), ("email", "Notes + email")] {
+            for (value, label) in [("off", t("settings.digest.mode.off")), ("notes", t("settings.digest.mode.notes")), ("email", t("settings.digest.mode.email"))] {
                 let active = mode == value;
                 let disabled = value == "email" && !has_email;
                 modes = modes.child(
@@ -2283,15 +2489,12 @@ impl Shell {
                     .flex_col()
                     .gap(px(8.))
                     .child(
-                        div().flex().flex_col().gap(px(2.)).child(strong(&t("settings.digest.title"))).child(small(format!(
-                            "Every Sunday: the messages people reacted to most, events coming up and who joined, on each of your servers.{}",
-                            next.unwrap_or_default()
-                        ))),
+                        div().flex().flex_col().gap(px(2.)).child(strong(&t("settings.digest.title"))).child(small(format!("{}{}", t("settings.digest.desc"), next.unwrap_or_default()))),
                     )
                     .child(modes)
                     .when(!has_email, |d| d.child(small(t("settings.digest.needEmail").into())))
                     .child(div().flex().child(
-                        Self::secondary("nt-digest-now".into(), "Send me this week's now", !s.digest_busy)
+                        Self::secondary("nt-digest-now".into(), t("settings.digest.sendNow"), !s.digest_busy)
                             .mt(px(16.))
                             .when(!s.digest_busy, |d| d.on_click(cx.listener(|this, _, _, cx| this.digest_preview(cx)))),
                     ))
@@ -2301,6 +2504,19 @@ impl Shell {
         }
         out
     }
+}
+
+/// This device's IANA time zone (deviceTimeZone): TZ, else where /etc/localtime points.
+fn device_time_zone() -> String {
+    if let Ok(tz) = std::env::var("TZ")
+        && tz.contains('/')
+    {
+        return tz;
+    }
+    std::fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|p| p.to_string_lossy().split("zoneinfo/").nth(1).map(str::to_string))
+        .unwrap_or_else(|| "UTC".into())
 }
 
 /// A byte in base 36, as JavaScript's `toString(36)`.
@@ -2390,7 +2606,7 @@ impl Shell {
         let preview = div()
             .flex()
             .flex_col()
-            .child(div().mb(px(8.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(gray400).child("PREVIEW"))
+            .child(div().mb(px(8.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::BOLD).text_color(gray400).child(t("accessibilitySettings.preview").upper()))
             .child(
                 div()
                     .p(px(16.))
@@ -2532,7 +2748,7 @@ impl Shell {
                 .child(control)
         };
         let mut segmented = div().flex_none().flex().p(px(4.)).rounded(px(8.)).bg(rgba(0xffffff0d));
-        for (value, label) in [("hover", "On hover"), ("always", "Always"), ("still", "Never")] {
+        for (value, label) in [("hover", t("accessibilitySettings.motionHover")), ("always", t("accessibilitySettings.motionAlways")), ("still", t("accessibilitySettings.motionNever"))] {
             let on = a.name_motion == value;
             segmented = segmented.child(
                 div()
@@ -2624,10 +2840,10 @@ const PACKAGES: [(&str, &str, &str, &str, &str, &str, &str); 12] = [
 ];
 
 const AGPL_SUMMARY: [(&str, &str); 4] = [
-    ("Freedom to Run & Self-Host", "You can run Hoffle on your own private hardware, VPS, or cloud server for your community without paying license fees."),
-    ("Freedom to Inspect & Modify", "You have complete access to the source code and can adapt it, add custom bot commands, or customize the UI."),
-    ("Copyleft Network Clause (Section 13)", "If you modify Hoffle and offer it as a service over a network, you must provide your modified source code to everyone interacting with it."),
-    ("No Warranty", "Hoffle is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY of merchantability or fitness for a particular purpose."),
+    ("settings.licenses.agpl1Title", "settings.licenses.agpl1Desc"),
+    ("settings.licenses.agpl2Title", "settings.licenses.agpl2Desc"),
+    ("settings.licenses.agpl3Title", "settings.licenses.agpl3Desc"),
+    ("settings.licenses.agpl4Title", "settings.licenses.agpl4Desc"),
 ];
 
 const AGPL_TEXT: &str = "                    GNU AFFERO GENERAL PUBLIC LICENSE\n                       Version 3, 19 November 2007\n\n Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>\n Everyone is permitted to copy and distribute verbatim copies\n of this license document, but changing it is not allowed.\n\n                            Preamble\n\n  The GNU Affero General Public License is a free, copyleft license for\nsoftware and other kinds of works, specifically designed to ensure\ncooperation with the community in the case of network server software.\n\n  The GNU Affero General Public License is designed specifically to ensure\nthat, in such cases, the modified source code becomes available to the\ncommunity. It requires the operator of a network server to provide the\nsource code of the modified version running there to the users of that\nserver. Therefore, public use of a modified version, on a publicly\naccessible server, gives the public access to the source code of the\nmodified version.\n\nSection 13: Remote Network Interaction; Use with the GNU General Public License.\n  Notwithstanding any other provision of this License, if you modify the\nProgram, your modified version must prominently offer all users\ninteracting with it remotely through a computer network (if your version\nsupports such interaction) an opportunity to receive the Corresponding\nSource of your version by providing access to the Corresponding Source\nfrom a network server at no charge, through some standard or customary\nmeans of facilitating copying of software.\n\nThe complete license text is available in the root LICENSE file of this\nrepository, or online at: https://www.gnu.org/licenses/agpl-3.0.html";
@@ -2653,7 +2869,7 @@ impl Shell {
         };
         let mut summary = div().mt(px(16.)).flex().flex_col().gap(px(10.));
         for pair in AGPL_SUMMARY.chunks(2) {
-            let lines = pair.iter().map(|(_, d)| text_lines(d, 11., FontWeight::NORMAL, cell_w - 22.)).max().unwrap_or(1);
+            let lines = pair.iter().map(|(_, d)| text_lines(&t(d), 11., FontWeight::NORMAL, cell_w - 22.)).max().unwrap_or(1);
             let height = 10. + 16. + 4. + lines as f32 * 17.875 + 10. + 2.;
             let mut row = div().flex().gap(px(10.));
             for (title, desc) in pair {
@@ -2668,8 +2884,8 @@ impl Shell {
                         .border_color(edge.opacity(0.4))
                         .flex()
                         .flex_col()
-                        .child(div().flex().items_center().gap(px(6.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(ui::icon("shield-check", 14., blurple)).child(*title))
-                        .child(div().mt(px(4.)).text_size(px(11.)).line_height(px(17.875)).text_color(muted).child(*desc)),
+                        .child(div().flex().items_center().gap(px(6.)).text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(ui::icon("shield-check", 14., blurple)).child(t(title)))
+                        .child(div().mt(px(4.)).text_size(px(11.)).line_height(px(17.875)).text_color(muted).child(t(desc))),
                 );
             }
             summary = summary.child(row);
@@ -2743,7 +2959,12 @@ impl Shell {
                     .text_size(px(12.))
                     .line_height(px(19.5))
                     .text_color(soft)
-                    .child(gpui::StyledText::new("Hoffle is licensed under the GNU Affero General Public License Version 3 (GNU AGPLv3). As a self-hosted platform, this ensures that Hoffle remains free and open source forever, protecting user freedom across both private server deployments and networked services.").with_highlights([(29..85, gpui::HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() })])),
+                    .child({
+                        let lead = format!("{} ", t("settings.licenses.introPrefix"));
+                        let name = "GNU Affero General Public License Version 3 (GNU AGPLv3)";
+                        let text = format!("{lead}{name}{}", t("settings.licenses.introSuffix"));
+                        gpui::StyledText::new(text).with_highlights([(lead.len()..lead.len() + name.len(), gpui::HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() })])
+                    }),
             )
             .child(summary.relative())
             .child(
@@ -2768,7 +2989,7 @@ impl Shell {
                             .text_color(rgb(0xa5b4fc))
                             .cursor_pointer()
                             .hover(|s| s.text_color(gpui::white()))
-                            .child(div().flex().items_center().gap(px(6.)).child(ui::icon("scale", 14., rgb(0xa5b4fc))).child(if open { "Hide full GNU AGPLv3 text" } else { "Read full GNU AGPLv3 terms and conditions" }))
+                            .child(div().flex().items_center().gap(px(6.)).child(ui::icon("scale", 14., rgb(0xa5b4fc))).child(t(if open { "settings.licenses.hideFullAgpl" } else { "settings.licenses.readFullAgpl" })))
                             .child(ui::icon(if open { "chevron-up" } else { "chevron-down" }, 16., rgb(0xa5b4fc)))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(s) = this.settings.as_mut() {
@@ -2822,7 +3043,7 @@ impl Shell {
                     .text_color(if on { gpui::white() } else { muted })
                     .cursor_pointer()
                     .when(!on, |d| d.hover(|s| s.bg(rgb(0x35373c)).text_color(gpui::white())))
-                    .child(if cat == "all" { "All Packages" } else { cat })
+                    .child(t(match cat { "all" => "settings.licenses.cat.all", "Core & UI" => "settings.licenses.cat.core", "Audio & Graphics" => "settings.licenses.cat.audio", "Documents & Tools" => "settings.licenses.cat.docs", _ => "settings.licenses.cat.platform" }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(s) = this.settings.as_mut() {
                             s.license_category = cat;
@@ -2914,7 +3135,7 @@ impl Shell {
             grid = grid.child(row);
         }
         if shown.is_empty() {
-            grid = grid.child(div().py(px(32.)).flex().justify_center().text_size(px(12.)).text_color(faint).child(format!("No dependencies found matching \"{query}\".")));
+            grid = grid.child(div().py(px(32.)).flex().justify_center().text_size(px(12.)).text_color(faint).child(tv("settings.licenses.noMatch", &[("query", &query)])));
         }
         let third = div()
             .flex_none()
@@ -2972,7 +3193,7 @@ fn set_sharing_flag(which: &str, on: bool) {
 
 impl Shell {
     /// PATCH /api/settings/profile with one change; the account comes back.
-    fn save_profile_field(&mut self, body: Value, ok: Option<String>, fail: &'static str, cx: &mut Context<Self>) {
+    fn save_profile_field(&mut self, body: Value, ok: Option<String>, fail: String, cx: &mut Context<Self>) {
         self.settings_call(
             cx,
             move |c| c.settings_patch("/api/settings/profile", body),
@@ -2992,7 +3213,7 @@ impl Shell {
                 }
                 Err(_) => {
                     if let Some(s) = this.settings.as_mut() {
-                        s.error = Some(fail.into());
+                        s.error = Some(fail);
                     }
                 }
             },
@@ -3008,7 +3229,7 @@ impl Shell {
         s.manual_activity.update(cx, |i, cx| i.set_text("", cx));
         let now = chrono::Utc::now().timestamp_millis();
         let activity = json!({ "kind": "playing", "name": name, "startedAt": now, "updatedAt": now, "manual": true });
-        self.save_profile_field(json!({ "activity": activity }), Some(tv("settings.activities.nowShowing", &[("name", &(name).to_string())])), "Could not set that.", cx);
+        self.save_profile_field(json!({ "activity": activity }), Some(tv("settings.activities.nowShowing", &[("name", &(name).to_string())])), t("settings.activities.setError"), cx);
     }
 
     fn lastfm_connect(&mut self, cx: &mut Context<Self>) {
@@ -3041,7 +3262,7 @@ impl Shell {
                         } else if let (Some(song), true) = (now.get("song").and_then(Value::as_str), now.get("isPlaying").and_then(Value::as_bool).unwrap_or(false)) {
                             s.status = Some(tv("settings.activities.nowPlaying", &[("song", &(song).to_string()), ("artist", &(now.get("artist").and_then(Value::as_str).unwrap_or("Spotify")).to_string())]));
                         } else {
-                            s.status = Some(now.get("message").and_then(Value::as_str).unwrap_or("Connected! Nothing is playing right now; checking every 10 seconds.").into());
+                            s.status = Some(now.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| t("settings.activities.connectedChecking")));
                         }
                     }
                     Err(e) => s.error = Some(tv("settings.activities.connectionFailed", &[("error", &(e).to_string())])),
@@ -3136,7 +3357,7 @@ impl Shell {
                     set_sharing_flag("music", s.share_music);
                     // Turning it off takes the song off your profile now.
                     if !s.share_music {
-                        this.save_profile_field(json!({ "spotifyActivity": null }), None, "Could not save.", cx);
+                        this.save_profile_field(json!({ "spotifyActivity": null }), None, "Could not save.".into(), cx);
                     }
                     cx.notify();
                 }))
@@ -3191,8 +3412,8 @@ impl Shell {
                         .text_size(px(12.))
                         .line_height(px(16.))
                         .text_color(rgb(0xe5e7eb))
-                        .child(div().flex().child(format!("{}: ", if manual { "Set by you" } else { "Detected" })).child(div().font_weight(FontWeight::BOLD).child(name)))
-                        .child(Self::discord_button("act-clear".into(), "Clear", false).on_click(cx.listener(|this, _, _, cx| this.save_profile_field(json!({ "activity": null }), None, "Could not clear that.", cx)))),
+                        .child(div().flex().child(format!("{}: ", if manual { t("settings.activities.setByYou") } else { t("settings.activities.detected") })).child(div().font_weight(FontWeight::BOLD).child(name)))
+                        .child(Self::discord_button("act-clear".into(), &t("settings.activities.clear"), false).on_click(cx.listener(|this, _, _, cx| this.save_profile_field(json!({ "activity": null }), None, t("settings.activities.clearError"), cx)))),
                 )
             }
             None => doing.child(div().text_size(px(12.)).line_height(px(16.)).text_color(gray400).child(t("settings.activities.nothing"))),
@@ -3202,9 +3423,80 @@ impl Shell {
                 .flex()
                 .gap(px(8.))
                 .child(Self::discord_input(&s.manual_activity, window, cx))
-                .child(Self::discord_button("act-set".into(), "Set", true).on_click(cx.listener(|this, _, _, cx| this.set_manual_activity(cx)))),
+                .child(Self::discord_button("act-set".into(), &t("settings.activities.set"), true).on_click(cx.listener(|this, _, _, cx| this.set_manual_activity(cx)))),
         );
         out.push(doing.into_any_element());
+        // Steam (Play together).
+        {
+            let steam = s.steam.clone();
+            let linked = steam.as_ref().and_then(|v| v.get("linked")).and_then(Value::as_bool).unwrap_or(false);
+            let persona = steam.as_ref().and_then(|v| v.get("persona")).and_then(Value::as_str).filter(|p| !p.is_empty()).map(str::to_string);
+            let key = steam.as_ref().and_then(|v| v.get("keyConfigured")).and_then(Value::as_bool).unwrap_or(true);
+            let line = |text: String, color: Hsla| div().text_size(px(12.)).line_height(px(16.)).text_color(color).child(text);
+            let mut card = div()
+                .mt(px(16.))
+                .p(px(12.))
+                .rounded(px(8.))
+                .bg(Hsla::from(rgb(0x1e1a4d)).opacity(0.2))
+                .border_1()
+                .border_color(Hsla::from(rgb(0x7c86ff)).opacity(0.3))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::BOLD).text_color(indigo300).child(t("play.steam.title").upper()))
+                .child(line(t("play.steam.blurb"), gray400));
+            card = if linked {
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(8.))
+                        .text_size(px(12.))
+                        .line_height(px(16.))
+                        .text_color(rgb(0xe5e7eb))
+                        .child(match &persona {
+                            Some(n) => tv("play.steam.linkedAs", &[("name", n)]),
+                            None => t("play.steam.linked"),
+                        })
+                        .child(Self::discord_button("act-steam-unlink".into(), &t("play.steam.unlink"), false).h(px(36.)).on_click(cx.listener(|this, _, _, cx| {
+                            this.settings_call(cx, |c| c.settings_delete("/api/integrations/steam", json!({})), |this, result, cx| {
+                                if let Some(s) = this.settings.as_mut() {
+                                    s.steam_error = result.err().map(|_| t("play.error"));
+                                }
+                                this.load_steam(cx);
+                            });
+                        }))),
+                )
+            } else {
+                card.child(div().flex().child(Self::discord_button("act-steam-link".into(), &t("play.action.linkSteam"), true).h(px(36.)).on_click(cx.listener(|this, _, _, cx| {
+                    this.settings_call(cx, |c| c.settings_post("/api/integrations/steam", json!({})), |this, result, cx| {
+                        match result {
+                            Ok(v) => {
+                                if let Some(url) = v.get("url").and_then(Value::as_str) {
+                                    cx.open_url(url);
+                                }
+                            }
+                            Err(_) => {
+                                if let Some(s) = this.settings.as_mut() {
+                                    s.steam_error = Some(t("play.error"));
+                                }
+                            }
+                        }
+                    });
+                }))))
+            };
+            if linked {
+                card = card.child(line(t("play.steam.public"), gray400));
+            }
+            if steam.is_some() && !key {
+                card = card.child(line(t("play.steam.noKey"), rgb(0xffd230).into()));
+            }
+            if let Some(e) = s.steam_error.clone() {
+                card = card.child(line(e, rgb(0xffa2a2).into()));
+            }
+            out.push(card.into_any_element());
+        }
         if s.share_music {
             let green400: Hsla = rgb(0x05df72).into();
             let linked = self.me.lastfm_username.clone().filter(|n| !n.is_empty());
@@ -3225,8 +3517,8 @@ impl Shell {
                             .flex()
                             .flex_col()
                             .child(div().mb(px(4.)).text_size(px(12.)).line_height(px(16.)).text_color(gray300).child(match &linked {
-                                Some(n) => format!("Last.fm username (linked: {n}, follows your account)"),
-                                None => "Last.fm username".into(),
+                                Some(n) => format!("{}{}", t("settings.activities.lastfmLabel"), tv("settings.activities.lastfmLinked", &[("name", n)])),
+                                None => t("settings.activities.lastfmLabel"),
                             }))
                             .child(div().mb(px(4.)).text_size(px(11.)).line_height(px(16.5)).text_color(gray400).child(t("settings.activities.lastfmWebHint")))
                             .child(
@@ -3234,13 +3526,13 @@ impl Shell {
                                     .flex()
                                     .gap(px(8.))
                                     .child(Self::discord_input(&s.lastfm, window, cx))
-                                    .child(Self::discord_button("act-lastfm".into(), if linked.is_some() { "Update & Sync" } else { "Connect & Sync" }, true).on_click(cx.listener(|this, _, _, cx| this.lastfm_connect(cx))))
+                                    .child(Self::discord_button("act-lastfm".into(), &t(if linked.is_some() { "settings.activities.updateSync" } else { "settings.activities.connectSync" }), true).on_click(cx.listener(|this, _, _, cx| this.lastfm_connect(cx))))
                                     .when(linked.is_some(), |d| {
-                                        d.child(Self::discord_button("act-lastfm-off".into(), "Disconnect", false).on_click(cx.listener(|this, _, _, cx| {
+                                        d.child(Self::discord_button("act-lastfm-off".into(), &t("settings.activities.disconnect"), false).on_click(cx.listener(|this, _, _, cx| {
                                             if let Some(s) = this.settings.as_mut() {
                                                 s.lastfm.update(cx, |i, cx| i.set_text("", cx));
                                             }
-                                            this.save_profile_field(json!({ "lastfmUsername": null, "spotifyActivity": null }), Some("Last.fm disconnected.".into()), "Could not disconnect.", cx);
+                                            this.save_profile_field(json!({ "lastfmUsername": null, "spotifyActivity": null }), Some(t("settings.activities.lastfmDisconnected")), t("settings.activities.disconnectError"), cx);
                                         })))
                                     }),
                             ),
@@ -3250,7 +3542,7 @@ impl Shell {
                             .flex()
                             .flex_col()
                             .child(div().mb(px(4.)).text_size(px(12.)).line_height(px(16.)).text_color(gray300).child(t("settings.activities.trackSearchLabel")))
-                            .child(div().flex().gap(px(8.)).child(Self::discord_input(&s.track, window, cx)).child(Self::discord_button("act-track".into(), "Set Song", false).on_click(cx.listener(|this, _, _, cx| this.set_track(cx))))),
+                            .child(div().flex().gap(px(8.)).child(Self::discord_input(&s.track, window, cx)).child(Self::discord_button("act-track".into(), &t("settings.activities.setSong"), false).on_click(cx.listener(|this, _, _, cx| this.set_track(cx))))),
                     )
                     .into_any_element(),
             );
@@ -3327,11 +3619,17 @@ fn save_mic(prefs: &MicPrefs) {
 }
 
 const SUPPRESSION: [(&str, &str); 4] = [
-    ("off", "Off"),
-    ("browser", "Standard"),
-    ("rnnoise", "Enhanced — removes fans, keyboards, hum"),
-    ("voice", "Strong — also removes voices in the background"),
+    ("off", "settings.voice.noise.off"),
+    ("browser", "settings.voice.noise.browser"),
+    ("rnnoise", "settings.voice.noise.rnnoise"),
+    ("voice", "settings.voice.noise.voice"),
 ];
+
+/// A string whose key the exported catalog may not have yet: the English fallback then.
+fn tt(key: &str, fallback: &str) -> String {
+    let v = t(key);
+    if v == key { fallback.to_string() } else { v }
+}
 
 impl Shell {
     fn change_audio(&mut self, change: impl FnOnce(&mut crate::voice::AudioPrefs), cx: &mut Context<Self>) {
@@ -3458,13 +3756,13 @@ impl Shell {
     fn render_voice_page(&self, s: &Settings, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let muted: Hsla = Theme::muted().into();
         // `.field-label`'s 4px top margin collapses into the 22px between sections; only the first shows it.
-        let field_label = |text: &str| div().when(text == "Devices", |d| d.mt(px(4.))).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
+        let field_label = |text: &str, first: bool| div().when(first, |d| d.mt(px(4.))).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
         let small_label = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(text.to_string());
         let strong = |text: &str| div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(text.to_string());
         let small = |text: String| div().text_size(px(12.8)).line_height(px(19.2)).text_color(muted).child(text);
         let (inputs, outputs) = s.devices.clone().unwrap_or_default();
         let with_default = |list: Vec<(String, String)>| {
-            let mut all = vec![(String::new(), "System default".to_string())];
+            let mut all = vec![(String::new(), t("settings.voice.systemDefault"))];
             all.extend(list);
             all
         };
@@ -3477,13 +3775,13 @@ impl Shell {
                 .mb(px(22.))
                 .flex()
                 .flex_col()
-                .child(field_label("Devices"))
+                .child(field_label(&t("settings.voice.devices"), true))
                 .child(
                     div()
                         .mt(px(6.))
                         .flex()
                         .gap(px(12.))
-                        .child(div().pt(px(10.)).flex().flex_col().gap(px(7.)).child(small_label("Input device")).child(self.select_box(
+                        .child(div().pt(px(10.)).flex().flex_col().gap(px(7.)).child(small_label(&t("settings.voice.inputDevice"))).child(self.select_box(
                             "input",
                             s.audio.input.clone().unwrap_or_default(),
                             with_default(inputs),
@@ -3491,7 +3789,7 @@ impl Shell {
                             std::rc::Rc::new(|this, v, cx| this.change_audio(|a| a.input = (!v.is_empty()).then_some(v), cx)),
                             cx,
                         )))
-                        .child(div().pt(px(10.)).flex().flex_col().gap(px(7.)).child(small_label("Output device")).child(self.select_box(
+                        .child(div().pt(px(10.)).flex().flex_col().gap(px(7.)).child(small_label(&t("settings.voice.outputDevice"))).child(self.select_box(
                             "output",
                             s.audio.output.clone().unwrap_or_default(),
                             with_default(outputs),
@@ -3509,14 +3807,14 @@ impl Shell {
                 .mb(px(22.))
                 .flex()
                 .flex_col()
-                .child(field_label("Mic test"))
+                .child(field_label(&t("settings.voice.micTest"), false))
                 .child(
                     div()
                         .mt(px(6.))
                         .flex()
                         .items_center()
                         .gap(px(14.))
-                        .child(Self::discord_button("mic-check".into(), "Let's check", true).h(px(38.3)).min_w(px(128.)).justify_center().on_click(cx.listener(|this, _, _, cx| this.settings_note("The mic test is not in this app yet.", cx))))
+                        .child(Self::discord_button("mic-check".into(), &t("settings.voice.letsCheck"), true).h(px(38.3)).min_w(px(128.)).justify_center().on_click(cx.listener(|this, _, _, cx| this.settings_note("The mic test is not in this app yet.", cx))))
                         .child(div().flex_1().h(px(12.)).rounded_full().bg(rgba(0xffffff1a))),
                 )
                 .child(Self::hint(t("settings.voice.micTestIdle")))
@@ -3524,7 +3822,7 @@ impl Shell {
         );
         // Input mode.
         let mut modes = div().mt(px(6.)).mb(px(10.)).flex().gap(px(8.));
-        for (mode, label) in [("voice", "Voice activity"), ("ptt", "Push to talk"), ("always", "Always on")] {
+        for (mode, label) in [("voice", t("settings.voice.mode.activity")), ("ptt", t("settings.voice.mode.ptt")), ("always", t("settings.voice.mode.open"))] {
             let on = s.mic.input_mode == mode;
             modes = modes.child(
                 div()
@@ -3553,7 +3851,7 @@ impl Shell {
                 .mb(px(22.))
                 .flex()
                 .flex_col()
-                .child(field_label("Input mode"))
+                .child(field_label(&t("settings.voice.inputMode"), false))
                 .child(modes)
                 // Voice activity: the sensitivity switch; push to talk: the key; always on: a hint.
                 .when(s.mic.input_mode == "voice", |d| {
@@ -3587,7 +3885,7 @@ impl Shell {
                             .text_color(Theme::ink())
                             .cursor_pointer()
                             .hover(|s| s.border_color(Theme::lavender()))
-                            .child(if listening { "Press a key…".to_string() } else { tv("settings.voice.pttKey", &[("key", &(ptt_label(&s.mic.ptt_key)).to_string())]) })
+                            .child(if listening { t("settings.voice.pressKey") } else { tv("settings.voice.pttKey", &[("key", &(ptt_label(&s.mic.ptt_key)).to_string())]) })
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(s) = this.settings.as_mut() {
                                     s.capturing_key = if s.capturing_key == Some("ptt") { None } else { Some("ptt") };
@@ -3602,10 +3900,10 @@ impl Shell {
         // Noise suppression: Off turns libwebrtc's off; the stronger ones are the web's own filters.
         let suppression = s.mic.suppression.clone();
         let hint = match suppression.as_str() {
-            "off" => "No filtering.",
-            "browser" => "Your browser's built-in filter.",
-            "rnnoise" => "A neural filter for steady noise.",
-            _ => "Also removes other voices near you.",
+            "off" => t("settings.voice.noiseHint.off"),
+            "browser" => t("settings.voice.noiseHint.browser"),
+            "rnnoise" => t("settings.voice.noiseHint.rnnoise"),
+            _ => t("settings.voice.noiseHint.voice"),
         };
         out.push(
             div()
@@ -3613,11 +3911,11 @@ impl Shell {
                 .mb(px(22.))
                 .flex()
                 .flex_col()
-                .child(field_label("Noise suppression"))
+                .child(field_label(&t("settings.voice.noiseSuppression"), false))
                 .child(div().mt(px(7.)).child(self.select_box(
                     "suppression",
                     suppression,
-                    SUPPRESSION.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect(),
+                    SUPPRESSION.iter().map(|(v, l)| (v.to_string(), t(l))).collect(),
                     772.,
                     std::rc::Rc::new(|this, v, cx| {
                         let on = v != "off";
@@ -3653,7 +3951,7 @@ impl Shell {
                     .font_weight(FontWeight::BOLD)
                     .text_color(Theme::ink())
                     .cursor_pointer()
-                    .child(String::from("More voice options"))
+                    .child(t("settings.voice.moreOptions"))
                     .child(ui::icon(if open { "chevron-up" } else { "chevron-down" }, 16., muted))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(s) = this.settings.as_mut() {
@@ -3678,21 +3976,21 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(row("mv-agc", "Automatic input volume", "Levels your voice for you", s.audio.auto_gain).on_click(cx.listener(|this, _, _, cx| this.change_audio(|a| a.auto_gain = !a.auto_gain, cx))))
+                    .child(row("mv-agc", &t("settings.voice.autoGain"), &t(if s.audio.auto_gain { "settings.voice.autoGainOn" } else { "settings.voice.autoGainOff" }), s.audio.auto_gain).on_click(cx.listener(|this, _, _, cx| this.change_audio(|a| a.auto_gain = !a.auto_gain, cx))))
                     .child(
-                        row("mv-aec", "Echo cancellation", "Keep on with speakers. On headphones, off keeps your voice fuller", s.audio.echo_cancellation)
+                        row("mv-aec", &t("settings.voice.echoCancellation"), &t("settings.voice.echoCancellationDesc"), s.audio.echo_cancellation)
                             .on_click(cx.listener(|this, _, _, cx| this.change_audio(|a| a.echo_cancellation = !a.echo_cancellation, cx))),
                     )
-                    .child(row("mv-clarity", "Voice clarity", "Cuts desk thumps, fan rumble and mic pops", s.mic.clarity).on_click(cx.listener(|this, _, _, cx| this.change_mic(|m| m.clarity = !m.clarity, cx))))
+                    .child(row("mv-clarity", &t("settings.voice.voiceClarity"), &t("settings.voice.voiceClarityDesc"), s.mic.clarity).on_click(cx.listener(|this, _, _, cx| this.change_mic(|m| m.clarity = !m.clarity, cx))))
                     .child(
                         Self::switch_box("mv-effect")
                             .items_center()
                             .justify_between()
-                            .child(div().flex().flex_col().gap(px(2.)).child(strong(&t("settings.voice.voiceEffect"))).child(small("Your normal voice".into())))
+                            .child(div().flex().flex_col().gap(px(2.)).child(strong(&t("settings.voice.voiceEffect"))).child(small(tt("settings.voice.effects.none.hint", "Your normal voice"))))
                             .child(self.select_box(
                                 "effect",
                                 s.mic.voice_effect.clone(),
-                                [("none", "None"), ("singer", "Singing voice"), ("vampire", "Vampire"), ("gramophone", "Gramophone")].iter().map(|(v, l)| (v.to_string(), l.to_string())).collect(),
+                                [("none", "Yok", "None"), ("singer", "Şarkı", "Singing voice"), ("vampire", "Vampir", "Vampire"), ("gramophone", "Gramofon", "Gramophone")].iter().map(|(v, _, l)| (v.to_string(), tt(&format!("settings.voice.effects.{v}.label"), l))).collect(),
                                 119.,
                                 std::rc::Rc::new(|this, v, cx| {
                                     if v != "none" {
@@ -3718,8 +4016,8 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .child(Self::discord_button("mv-record".into(), "Record a sample", false).h(px(38.3)).on_click(cx.listener(|this, _, _, cx| this.settings_note("Recording a sample is not in this app yet.", cx))))
-                            .child(Self::hint("Records 10 seconds you can play back or save — handy when someone says you sound odd.")),
+                            .child(Self::discord_button("mv-record".into(), &t("settings.voice.recordSample"), false).h(px(38.3)).on_click(cx.listener(|this, _, _, cx| this.settings_note("Recording a sample is not in this app yet.", cx))))
+                            .child(Self::hint(tv("settings.voice.recordIdleHint", &[("seconds", "10")]))),
                     ),
             );
         }
@@ -3731,9 +4029,9 @@ impl Shell {
                 .mb(px(22.))
                 .flex()
                 .flex_col()
-                .child(field_label("Video"))
-                .child(div().mt(px(10.)).child(small_label("Camera")))
-                .child(div().mt(px(7.)).child(self.select_box("camera", String::new(), vec![(String::new(), "System default".into())], 772., std::rc::Rc::new(|_, _, _| {}), cx)))
+                .child(field_label(&t("settings.voice.video"), false))
+                .child(div().mt(px(10.)).child(small_label(&t("settings.voice.camera"))))
+                .child(div().mt(px(7.)).child(self.select_box("camera", String::new(), vec![(String::new(), t("settings.voice.systemDefault"))], 772., std::rc::Rc::new(|_, _, _| {}), cx)))
                 .child(
                     Self::switch_box("vid-audio")
                         .mt(px(13.))
@@ -3819,7 +4117,7 @@ impl Shell {
         for (id, label) in crate::sounds::SOUNDS.iter().take(shown).skip(4) {
             list = list.child(sound_row(id, label, cx));
         }
-        out.push(div().flex_none().mb(px(22.)).flex().flex_col().child(field_label("Sounds")).child(list).into_any_element());
+        out.push(div().flex_none().mb(px(22.)).flex().flex_col().child(field_label(&t("settings.voiceSounds.title"), false)).child(list).into_any_element());
         // Foldouts: keybinds, spatial audio, connection.
         let foldout = |key: &'static str, title: &str, open: bool, body: gpui::Div, cx: &mut Context<Self>| {
             div()
@@ -3875,7 +4173,7 @@ impl Shell {
                 .cursor_pointer()
                 .child(div().text_size(px(16.)).line_height(px(24.)).text_color(Theme::ink()).child(title.to_string()))
                 .when_some(combo, |d, c| {
-                    d.child(div().px(px(8.)).py(px(3.)).rounded(px(6.)).bg(Hsla::from(Theme::ink()).opacity(0.1)).border_1().border_color(Theme::line()).text_size(px(12.)).line_height(px(18.)).text_color(Theme::muted()).child(if capturing { "Press keys…".to_string() } else { c }))
+                    d.child(div().px(px(8.)).py(px(3.)).rounded(px(6.)).bg(Hsla::from(Theme::ink()).opacity(0.1)).border_1().border_color(Theme::line()).text_size(px(12.)).line_height(px(18.)).text_color(Theme::muted()).child(if capturing { t("settings.voice.pressKeyClear") } else { c }))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if id == "whisper" {
@@ -3893,10 +4191,10 @@ impl Shell {
             .flex()
             .flex_col()
             .child(Self::hint(t("settings.voice.keybindsDesc")).mb(px(12.)))
-            .child(bind_row("mute", "Toggle mute", Some(key_label(&s.mic.mute_key)), capturing == Some("mute"), cx).mb(px(14.)))
-            .child(bind_row("deafen", "Toggle deafen", Some(key_label(&s.mic.deafen_key)), capturing == Some("deafen"), cx).mb(px(14.)))
-            .child(bind_row("whisper", "Set a whisper key", None, false, cx));
-        out.push(foldout("keybinds", "Keybinds", s.open_details.contains("keybinds"), keybinds, cx));
+            .child(bind_row("mute", &t("settings.voice.toggleMute"), Some(key_label(&s.mic.mute_key)), capturing == Some("mute"), cx).mb(px(14.)))
+            .child(bind_row("deafen", &t("settings.voice.toggleDeafen"), Some(key_label(&s.mic.deafen_key)), capturing == Some("deafen"), cx).mb(px(14.)))
+            .child(bind_row("whisper", &t("settings.voice.setWhisperKey"), None, false, cx));
+        out.push(foldout("keybinds", &t("settings.voice.keybinds"), s.open_details.contains("keybinds"), keybinds, cx));
         let spatial = div().child(
             Self::switch_box("spatial-table")
                 .items_center()
@@ -3906,17 +4204,17 @@ impl Shell {
                 .child(Self::checkbox(false))
                 .on_click(cx.listener(|this, _, _, cx| this.settings_note("Spatial audio is not in this app yet.", cx))),
         );
-        out.push(foldout("spatial", "Spatial audio", s.open_details.contains("spatial"), spatial, cx));
+        out.push(foldout("spatial", &t("settings.voice.spatialAudio"), s.open_details.contains("spatial"), spatial, cx));
         let region = self.call.as_ref().and_then(|c| c.region.clone());
         let connection = div()
             .flex()
             .flex_col()
             .child(Self::hint(match region {
-                Some(r) => format!("Connected through the {} relay.", if r == "de" { "Germany" } else { "Netherlands" }),
+                Some(r) => format!("Connected through the {} relay.", if r == "de" { t("voice.conn.germany") } else { t("voice.conn.netherlands") }),
                 None => "Not checked yet. Join a voice room to test the relay.".into(),
             }))
-            .child(div().flex().child(Self::plain("conn-check".into(), "Check again")));
-        out.push(foldout("connection", "Connection", s.open_details.contains("connection"), connection, cx));
+            .child(div().flex().child(Self::plain("conn-check".into(), &t("settings.voice.checkAgain"))));
+        out.push(foldout("connection", &t("settings.voice.connection"), s.open_details.contains("connection"), connection, cx));
         out.push(Self::hint(t("settings.voice.footnote")).flex_none().mt(px(8.)).opacity(0.8).into_any_element());
         let _ = window;
         out
@@ -4045,7 +4343,7 @@ impl Shell {
         );
         // Layout.
         let layout = load_layout();
-        let option = |id: String, label: &'static str, active: bool, diagram: gpui::Div| {
+        let option = |id: String, label: &str, active: bool, diagram: gpui::Div| {
             div()
                 .id(SharedString::from(id))
                 .w(px(82.))
@@ -4062,7 +4360,7 @@ impl Shell {
                 .gap(px(5.))
                 .cursor_pointer()
                 .child(diagram.w(px(64.)).h(px(42.)).rounded(px(6.)).bg(Theme::chat_bg()).border_1().border_color(Theme::line()).relative())
-                .child(div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(label))
+                .child(div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(ink).child(label.to_string()))
         };
         let block = |x: f32, y: f32, w: f32, h: f32, c: Hsla| div().absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).rounded(px(2.)).bg(c);
         let dim = ink.opacity(0.06);
@@ -4075,16 +4373,17 @@ impl Shell {
                 .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight(750.)).text_color(muted).child(label.upper()))
                 .child(div().flex().gap(px(8.)).children(options))
         };
-        let channels: Vec<_> = [("left", "Left"), ("right", "Right"), ("top", "Top"), ("bottom", "Bottom")]
+        let channels: Vec<_> = [("left", "layout.side.left"), ("right", "layout.side.right"), ("top", "layout.side.top"), ("bottom", "layout.side.bottom")]
             .into_iter()
             .map(|(v, l)| {
+                let l = t(l);
                 let d = match v {
                     "left" => div().child(block(3., 3., 14., 34., lavender)).child(block(19., 3., 26., 34., dim)).child(block(47., 3., 12., 34., mid)),
                     "right" => div().child(block(45., 3., 14., 34., lavender)).child(block(3., 3., 26., 34., dim)).child(block(31., 3., 12., 34., mid)),
                     "top" => div().child(block(3., 3., 56., 8., lavender)).child(block(3., 13., 42., 24., dim)).child(block(47., 13., 12., 24., mid)),
                     _ => div().child(block(3., 29., 56., 8., lavender)).child(block(3., 3., 42., 24., dim)).child(block(47., 3., 12., 24., mid)),
                 };
-                option(format!("lay-ch-{v}"), l, layout.channels == v, d).on_click(cx.listener(move |this, _, _, cx| {
+                option(format!("lay-ch-{v}"), &l, layout.channels == v, d).on_click(cx.listener(move |this, _, _, cx| {
                     this.change_layout(|l| l.channels = v.into(), cx);
                     if v != "left" {
                         this.settings_note("Only the default layout is in this app so far; this is saved for later.", cx);
@@ -4092,15 +4391,16 @@ impl Shell {
                 }))
             })
             .collect();
-        let members: Vec<_> = [("right", "Right"), ("left", "Left")]
+        let members: Vec<_> = [("right", "layout.side.right"), ("left", "layout.side.left")]
             .into_iter()
             .map(|(v, l)| {
+                let l = t(l);
                 let d = if v == "right" {
                     div().child(block(3., 3., 14., 34., mid)).child(block(19., 3., 26., 34., dim)).child(block(47., 3., 12., 34., lavender))
                 } else {
                     div().child(block(3., 3., 14., 34., mid)).child(block(33., 3., 26., 34., dim)).child(block(19., 3., 12., 34., lavender))
                 };
-                option(format!("lay-mem-{v}"), l, layout.members == v, d).on_click(cx.listener(move |this, _, _, cx| {
+                option(format!("lay-mem-{v}"), &l, layout.members == v, d).on_click(cx.listener(move |this, _, _, cx| {
                     this.change_layout(|l| l.members = v.into(), cx);
                     if v != "right" {
                         this.settings_note("Only the default layout is in this app so far; this is saved for later.", cx);
@@ -4108,16 +4408,17 @@ impl Shell {
                 }))
             })
             .collect();
-        let calls: Vec<_> = [("bottom", "Bottom"), ("top", "Top"), ("left", "Left"), ("right", "Right")]
+        let calls: Vec<_> = [("bottom", "layout.side.bottom"), ("top", "layout.side.top"), ("left", "layout.side.left"), ("right", "layout.side.right")]
             .into_iter()
             .map(|(v, l)| {
+                let l = t(l);
                 let bar = match v {
                     "bottom" => block(18., 30., 26., 5., lavender),
                     "top" => block(18., 5., 26., 5., lavender),
                     "left" => block(5., 9., 5., 22., lavender),
                     _ => block(52., 9., 5., 22., lavender),
                 };
-                option(format!("lay-call-{v}"), l, layout.call == v, div().child(block(3., 3., 56., 34., dim)).child(bar)).on_click(cx.listener(move |this, _, _, cx| {
+                option(format!("lay-call-{v}"), &l, layout.call == v, div().child(block(3., 3., 56., 34., dim)).child(bar)).on_click(cx.listener(move |this, _, _, cx| {
                     this.change_layout(|l| l.call = v.into(), cx);
                     if v != "bottom" {
                         this.settings_note("Only the default layout is in this app so far; this is saved for later.", cx);
@@ -4125,7 +4426,7 @@ impl Shell {
                 }))
             })
             .collect();
-        let show = |id: &'static str, label: &'static str, on: bool, cx: &mut Context<Self>| {
+        let show = |id: &'static str, label: &str, on: bool, cx: &mut Context<Self>| {
             div()
                 .id(id)
                 .px(px(4.))
@@ -4152,7 +4453,7 @@ impl Shell {
                         .text_color(gpui::white())
                         .when(on, |d| d.child("✓")),
                 )
-                .child(label)
+                .child(label.to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.change_layout(
                         |l| match id {
@@ -4190,8 +4491,8 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .gap(px(6.))
-                        .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight(750.)).text_color(muted).child("SHOW"))
-                        .child(div().flex().gap(px(8.)).child(show("show-banner", "Server banner", layout.banner, cx)).child(show("show-events", "Events", layout.events, cx)).child(show("show-topic", "Channel topic", layout.topic, cx))),
+                        .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight(750.)).text_color(muted).child(t("layout.show").upper()))
+                        .child(div().flex().gap(px(8.)).child(show("show-banner", &t("layout.part.banner"), layout.banner, cx)).child(show("show-events", &t("layout.part.events"), layout.events, cx)).child(show("show-topic", &t("layout.part.topic"), layout.topic, cx))),
                 )
                 .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(t("layout.phoneNote")))
                 .child(div().flex().child(
@@ -4256,7 +4557,7 @@ impl Shell {
     }
 
     /// A `.discord-btn` with its icon before the label, 36px (`text-xs` buttons).
-    fn icon_button(id: &'static str, icon: &'static str, label: &'static str, primary: bool) -> gpui::Stateful<gpui::Div> {
+    fn icon_button(id: &'static str, icon: &'static str, label: String, primary: bool) -> gpui::Stateful<gpui::Div> {
         let fg: Hsla = if primary { rgb(0x15121f).into() } else { gpui::white() };
         div()
             .id(id)
@@ -4291,8 +4592,8 @@ impl Shell {
                 div()
                     .flex()
                     .gap(px(8.))
-                    .child(Self::icon_button("ap-create", "plus", "Create", true).on_click(cx.listener(|this, _, _, cx| this.settings_note("Making themes is not in this app yet.", cx))))
-                    .child(Self::icon_button("ap-import", "download", "Import", false).on_click(cx.listener(|this, _, _, cx| this.settings_note("Importing themes is not in this app yet.", cx)))),
+                    .child(Self::icon_button("ap-create", "plus", t("appearance.create"), true).on_click(cx.listener(|this, _, _, cx| this.settings_note("Making themes is not in this app yet.", cx))))
+                    .child(Self::icon_button("ap-import", "download", t("appearance.import"), false).on_click(cx.listener(|this, _, _, cx| this.settings_note("Importing themes is not in this app yet.", cx)))),
             );
         let mut grid = div().flex_none().mt(px(12.)).flex().flex_col().gap(px(10.));
         let themes = crate::theme::all_themes();
@@ -4755,7 +5056,7 @@ impl Shell {
                         }
                         let next = s.disabled_modules.clone();
                         this.me.disabled_modules = next.clone();
-                        this.save_profile_field(json!({ "disabledModules": next }), None, "Could not save that.", cx);
+                        this.save_profile_field(json!({ "disabledModules": next }), None, "Could not save that.".into(), cx);
                         cx.notify();
                     }))
                     .into_any_element(),
@@ -4887,7 +5188,7 @@ impl Shell {
         let label = |text: &str| div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(text.upper());
         let heading = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(muted).child(text.upper());
         let options = |list: &[(&str, &str)]| list.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect::<Vec<_>>();
-        let describe = |v: f32, low: &str, high: &str| if v < 0.97 { low.to_string() } else if v > 1.03 { high.to_string() } else { "normal".into() };
+        let describe = |v: f32, low: &str, high: &str| if v < 0.97 { crate::i18n::t(low) } else if v > 1.03 { crate::i18n::t(high) } else { crate::i18n::t("tts.normal") };
         let value_label = |name: &str, v: f32, desc: String| {
             div()
                 .flex()
@@ -4901,15 +5202,7 @@ impl Shell {
             .w(px(560.))
             .flex()
             .flex_col()
-            .child({
-                // The two commands are `<code>`: monospace.
-                let (a, b, c, d) = ("Turkish is spoken by Alania (on the server) when it is available, else EMA Lightning on your device. English is made on your device with Paradee (or Piper for the male voice); the first use downloads the voice once. These are the same settings as ", "/tts on|off", " and ", "/ttsvoice");
-                let text = format!("{a}{b}{c}{d}.");
-                let color: Hsla = rgb(0xaaaeba).into();
-                let run = |len: usize, family: &str| gpui::TextRun { len, font: gpui::font(family.to_string()), color, background_color: None, underline: None, strikethrough: None };
-                let runs = vec![run(a.len(), crate::theme::UI_FONT), run(b.len(), crate::theme::MONO_FONT), run(c.len(), crate::theme::UI_FONT), run(d.len(), crate::theme::MONO_FONT), run(1, crate::theme::UI_FONT)];
-                div().text_size(px(13.)).line_height(px(19.5)).child(gpui::StyledText::new(text).with_runs(runs))
-            })
+            .child(Self::hint(crate::i18n::t("tts.intro")))
             .child(
                 div()
                     .id("tts-playback")
@@ -4926,7 +5219,7 @@ impl Shell {
             .child(heading(&crate::i18n::t("tts.yourVoice")).mt(px(26.)))
             .child(Self::hint(crate::i18n::t("tts.yourVoiceHint")).mt(px(8.)))
             .child(label(&crate::i18n::t("tts.englishVoice")).mt(px(34.)))
-            .child(div().mt(px(14.)).child(self.select_box("tts-speaker", t.speaker.clone(), options(&[("default", "Female"), ("male", "Male")]), 560., std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.speaker = v, cx)), cx)))
+            .child(div().mt(px(14.)).child(self.select_box("tts-speaker", t.speaker.clone(), options(&[("default", &crate::i18n::t("tts.female")), ("male", &crate::i18n::t("tts.male"))]), 560., std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.speaker = v, cx)), cx)))
             .child(label(&crate::i18n::t("tts.turkishVoice")).mt(px(22.)))
             .child(div().mt(px(14.)).child(self.select_box(
                 "tts-turkish",
@@ -4936,13 +5229,14 @@ impl Shell {
                 std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.turkish = v, cx)),
                 cx,
             )))
-            .child(value_label("Tempo", t.tempo, describe(t.tempo, "slower", "faster")).mt(px(22.)))
+            .when(s.speech_server == Some(false), |d| d.child(Self::hint(crate::i18n::t("tts.noAlaniaKey")).mt(px(8.))))
+            .child(value_label(&crate::i18n::t("tts.tempo"), t.tempo, describe(t.tempo, "tts.slower", "tts.faster")).mt(px(if s.speech_server == Some(false) { 32. } else { 22. })))
             .child(div().mt(px(14.)).child(self.range("tts-tempo", (t.tempo - 0.6) / 0.7, 560., std::rc::Rc::new(|this, f, cx| this.change_tts(|t| t.tempo = ((0.6 + f * 0.7) * 20.).round() / 20., cx)), cx)))
-            .child(value_label("Pitch", t.pitch, describe(t.pitch, "deeper", "higher")).mt(px(22.)))
+            .child(value_label(&crate::i18n::t("tts.pitch"), t.pitch, describe(t.pitch, "tts.deeper", "tts.higher")).mt(px(22.)))
             .child(div().mt(px(14.)).child(self.range("tts-pitch", (t.pitch - 0.75) / 0.4, 560., std::rc::Rc::new(|this, f, cx| this.change_tts(|t| t.pitch = ((0.75 + f * 0.4) * 20.).round() / 20., cx)), cx)))
-            .child(label(&crate::i18n::t("settings.studio.effectTitle")).mt(px(22.)))
-            .child(div().mt(px(14.)).child(self.select_box("tts-effect", t.effect.clone(), options(&[("none", "Natural"), ("robot", "Robot")]), 560., std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.effect = v, cx)), cx)))
-            .child(heading(&crate::i18n::t("accessibilitySettings.preview")).mt(px(26.)))
+            .child(label(&crate::i18n::t("tts.effect")).mt(px(22.)))
+            .child(div().mt(px(14.)).child(self.select_box("tts-effect", t.effect.clone(), options(&[("none", &crate::i18n::t("tts.effectNatural")), ("robot", &crate::i18n::t("tts.effectRobot"))]), 560., std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.effect = v, cx)), cx)))
+            .child(heading(&crate::i18n::t("tts.preview")).mt(px(26.)))
             .child(
                 div()
                     .mt(px(8.))
@@ -4957,7 +5251,7 @@ impl Shell {
                         this.change_tts(|t| t.lang = v, cx)
                     }), cx))
                     .child(Self::field(&s.tts_text, window, cx).flex_1())
-                    .child(Self::primary("tts-play".into(), "Play", true).on_click(cx.listener(|this, _, _, cx| {
+                    .child(Self::primary("tts-play".into(), crate::i18n::t("tts.play"), true).on_click(cx.listener(|this, _, _, cx| {
                         // The voice as set here, saying what is in the box.
                         let Some(s) = this.settings.as_ref() else { return };
                         let text = s.tts_text.read(cx).text();
@@ -4974,15 +5268,16 @@ impl Shell {
             .child(div().mt(px(14.)).child(self.select_box(
                 "tts-engine",
                 t.engine.clone(),
-                options(&[("auto", "Automatic (Duyu when available)"), ("duyu", "Duyu"), ("browser", "Browser")]),
+                options(&[("auto", &crate::i18n::t("tts.recognizerAuto")), ("duyu", "Duyu"), ("browser", &crate::i18n::t("tts.recognizerBrowser"))]),
                 560.,
                 std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.engine = v, cx)),
                 cx,
             )))
-            .when(t.engine != "browser", |d| {
+            .when(t.engine != "browser" && s.speech_server != Some(false), |d| {
                 d.child(label(&crate::i18n::t("tts.duyuLanguage")).mt(px(22.)))
-                    .child(div().mt(px(14.)).child(self.select_box("tts-duyu", t.language.clone(), options(&[("tr", "Turkish"), ("auto", "Detect")]), 560., std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.language = v, cx)), cx)))
+                    .child(div().mt(px(14.)).child(self.select_box("tts-duyu", t.language.clone(), options(&[("tr", &crate::i18n::t("tts.langTurkish")), ("auto", &crate::i18n::t("tts.langDetect"))]), 560., std::rc::Rc::new(|this, v, cx| this.change_tts(|t| t.language = v, cx)), cx)))
             })
+            .when(s.speech_server == Some(false), |d| d.child(Self::hint(crate::i18n::t("tts.noDuyuKey")).mt(px(8.))))
             .child(div().mt(px(18.)).flex().child(
                 div()
                     .id("tts-reset")

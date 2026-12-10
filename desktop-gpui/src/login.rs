@@ -127,15 +127,21 @@ impl LoginView {
             this.update(cx, |this, cx| {
                 this.checking = false;
                 if let Ok(Some(user)) = user {
-                    api::store::save(&api::store::Saved { base: client.base().to_string(), token: client.token(), username: Some(user.username.clone()), accounts: None });
+                    // A development run (HOFFLE_SESSION set) never touches the saved session.
+                    let dev = std::env::var_os("HOFFLE_SESSION").is_some();
+                    if !dev {
+                        api::store::save(&api::store::Saved { base: client.base().to_string(), token: client.token(), username: Some(user.username.clone()), accounts: None });
+                    }
                     // The page's account vault comes along, so Add account keeps this one.
                     let (base, vault_client) = (client.base().to_string(), client.clone());
                     crate::webview::session_cookie(&base, api::ACCOUNTS_COOKIE, move |vault| {
                         if vault.is_some() {
                             vault_client.set_accounts(vault.clone());
-                            let mut saved = api::store::load();
-                            saved.accounts = vault;
-                            api::store::save(&saved);
+                            if !dev {
+                                let mut saved = api::store::load();
+                                saved.accounts = vault;
+                                api::store::save(&saved);
+                            }
                         }
                     });
                     this.gate = None;
@@ -182,12 +188,14 @@ impl LoginView {
                 this.busy = false;
                 match result {
                     Ok(LoginOutcome::SignedIn(user)) => {
-                        api::store::save(&api::store::Saved {
-                            base: client.base().to_string(),
-                            token: client.token(),
-                            username: Some(user.username.clone()),
-                            accounts: client.accounts(),
-                        });
+                        if std::env::var_os("HOFFLE_SESSION").is_none() {
+                            api::store::save(&api::store::Saved {
+                                base: client.base().to_string(),
+                                token: client.token(),
+                                username: Some(user.username.clone()),
+                                accounts: client.accounts(),
+                            });
+                        }
                         cx.emit(LoginEvent::SignedIn(client, user));
                     }
                     Ok(LoginOutcome::SecondFactor { ticket }) => {
@@ -232,6 +240,17 @@ impl Render for LoginView {
             if std::env::var_os("HOFFLE_DEBUG").is_some() && !TRACED.swap(true, std::sync::atomic::Ordering::Relaxed) {
                 cx.spawn(async move |this, cx| {
                     cx.background_executor().timer(std::time::Duration::from_secs(6)).await;
+                    // HOFFLE_DEV_GATE_JS: a script run in the page (to fill in the sign-up in a test),
+                    // then what the page shows 6 seconds later.
+                    if let Ok(js) = std::env::var("HOFFLE_DEV_GATE_JS") {
+                        this.update(cx, |this, _| {
+                            if let Some(gate) = this.gate.as_ref() {
+                                gate.eval_with(&js, |_| {});
+                            }
+                        })
+                        .ok();
+                        cx.background_executor().timer(std::time::Duration::from_secs(6)).await;
+                    }
                     this.update(cx, |this, _| {
                         if let Some(gate) = this.gate.as_ref() {
                             gate.eval_with(

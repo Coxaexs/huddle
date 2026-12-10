@@ -54,6 +54,20 @@ pub(super) struct ServerSettings {
     role_menu: Option<String>,
     role_search: Entity<TextInput>,
     role_emoji: Entity<TextInput>,
+    /// The name field of each role opened in the editor (Enter saves, Escape puts the name back).
+    role_names: std::collections::HashMap<String, Entity<TextInput>>,
+    role_names_pending: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// The colour row under the role's swatch is open.
+    role_palette: bool,
+    category_open: bool,
+    assets_emojis: bool,
+    assets_stickers: bool,
+    importing_assets: bool,
+    archive_channel: String,
+    archive_open: bool,
+    archive_data: Option<Value>,
+    archive_name: String,
+    importing_archive: bool,
     /// The role open in the editor ("@everyone" for the server's defaults).
     active_role: Option<String>,
     pub(super) main_scroll: gpui::ScrollHandle,
@@ -98,12 +112,8 @@ pub(super) struct ServerSettings {
     _subs: Vec<Subscription>,
 }
 
-const STARTER_TEMPLATES: [(&str, &str, &str); 4] = [
-    ("gaming", "Gaming Hangout", "Announcements, clips, squad voice rooms & roles"),
-    ("dnd", "D&D Campaign Hub", "Lore forum, session recaps, dice chat & GM rooms"),
-    ("study", "Study & Co-working", "Daily goals, resource forum & quiet focus voice"),
-    ("community", "Public Community", "Welcome & rules, say-hi, looking-for-group, questions & a bug forum"),
-];
+/// SERVER_TEMPLATES (lib/server-templates.ts): id and icon; the title and text are `template.<id>.title|desc`.
+const STARTER_TEMPLATES: [(&str, &str); 8] = [("gaming", "🎮"), ("dnd", "🐉"), ("community", "🌐"), ("study", "📚"), ("friends", "☕"), ("creator", "🎬"), ("devteam", "💻"), ("bookclub", "📖")];
 
 /// Chrome's radio button in the dark scheme (13px).
 fn radio(on: bool) -> gpui::Div {
@@ -202,7 +212,22 @@ fn clamp_int(text: &str, fallback: i64, max: i64) -> i64 {
 }
 
 /// WelcomeConfig as edited here.
+struct PickRow {
+    role_id: String,
+    name: String,
+    color: String,
+    permissions: u64,
+    emoji: Entity<TextInput>,
+    note: Entity<TextInput>,
+    _subs: Vec<Subscription>,
+}
+
 struct Welcome {
+    picks: Vec<PickRow>,
+    new_role: Entity<TextInput>,
+    add_open: bool,
+    creating_role: bool,
+    responses: Vec<Value>,
     enabled: bool,
     rules: Entity<crate::textarea::TextArea>,
     fields: Vec<WelcomeField>,
@@ -259,6 +284,21 @@ fn audit_matches(action: &str, cat: &str) -> bool {
 static PERMISSIONS: std::sync::LazyLock<Vec<(u64, String, String, String)>> = std::sync::LazyLock::new(|| {
     crate::assets::ASSETS.iter().find(|(p, _)| *p == "data/permissions.json").and_then(|(_, b)| serde_json::from_slice(b).ok()).unwrap_or_default()
 });
+
+/// Object.entries(Permission) lower-cased: the `perm.<key>.label|desc` keys.
+fn perm_key(flag: u64) -> Option<&'static str> {
+    const KEYS: [&str; 31] = [
+        "administrator", "manage_channels", "moderate", "manage_server", "record_sessions", "manage_roles", "view_audit_log", "manage_emojis", "create_invites", "change_nickname", "manage_nicknames", "kick_members", "ban_members",
+        "send_messages", "send_messages_in_threads", "create_public_threads", "embed_links", "attach_files", "add_reactions", "use_external_emojis", "mention_everyone", "manage_messages", "read_message_history", "connect", "speak",
+        "video", "mute_members", "deafen_members", "move_members", "priority_speaker", "view_channel",
+    ];
+    if flag.count_ones() != 1 {
+        return None;
+    }
+    KEYS.get(flag.trailing_zeros() as usize).copied()
+}
+
+const DISCOVER_CATEGORIES: [&str; 8] = ["community", "gaming", "dnd", "study", "creative", "tech", "music", "other"];
 
 const EVERYONE: &str = "@everyone";
 
@@ -339,7 +379,7 @@ impl Shell {
             cx.notify();
         }));
         let role_search = cx.new(|cx| TextInput::new(t("serverRoles.search"), cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
-        let role_emoji = cx.new(|cx| TextInput::new(t("roleIcon.emoji"), cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
+        let role_emoji = cx.new(|cx| TextInput::new(t("roleIcon.emoji"), cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: rgb(0x757575).into() }));
         for input in [&role_search, &role_emoji] {
             subs.push(cx.subscribe_in(input, window, |this, _, event, _, cx| {
                 match event {
@@ -432,6 +472,18 @@ impl Shell {
             role_menu: None,
             role_search,
             role_emoji,
+            role_names: Default::default(),
+            role_names_pending: Default::default(),
+            role_palette: false,
+            category_open: false,
+            assets_emojis: true,
+            assets_stickers: true,
+            importing_assets: false,
+            archive_channel: String::new(),
+            archive_open: false,
+            archive_data: None,
+            archive_name: String::new(),
+            importing_archive: false,
             active_role,
             main_scroll: gpui::ScrollHandle::new(),
             invites: None,
@@ -662,7 +714,7 @@ impl Shell {
             }
         }
         if can.manage_server || can.owner {
-            side = side.child(divider()).child(item("community", "Enable Community".into(), cx)).child(item("template", t("serverSettings.tab.templates"), cx));
+            side = side.child(divider()).child(item("community", t("serverSettings.tab.enableCommunity"), cx)).child(item("template", t("serverSettings.tab.templates"), cx));
         }
         side = side.child(divider());
         let red: Hsla = rgb(0xf23f43).into();
@@ -809,10 +861,10 @@ impl Shell {
         let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.upper());
         let hint = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(text.to_string());
         let field = || div().flex().flex_col().gap(px(8.));
-        let primary = |id: &'static str, text: &'static str| {
+        let primary = |id: &'static str, text: String| {
             div().id(id).h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().hover(|s| s.opacity(0.9)).child(text)
         };
-        let secondary = |id: &'static str, text: &'static str| {
+        let secondary = |id: &'static str, text: String| {
             div()
                 .id(id)
                 .h(px(38.25))
@@ -891,9 +943,9 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .child(primary("ss-icon-up", "Upload Server Icon").on_click(cx.listener(|this, _, _, cx| this.upload_server_image(false, cx))))
+                            .child(primary("ss-icon-up", t("serverProfile.uploadIcon")).on_click(cx.listener(|this, _, _, cx| this.upload_server_image(false, cx))))
                             .when(!s.icon_url.is_empty(), |d| {
-                                d.child(secondary("ss-icon-rm", "Remove Icon").on_click(cx.listener(|this, _, _, cx| {
+                                d.child(secondary("ss-icon-rm", t("serverOverview.removeIcon")).on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(s) = this.server_settings.as_mut() {
                                         s.icon_url.clear();
                                     }
@@ -911,9 +963,9 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .child(primary("ss-banner-up", "Upload Server Banner").on_click(cx.listener(|this, _, _, cx| this.upload_server_image(true, cx))))
+                            .child(primary("ss-banner-up", t("serverProfile.uploadBanner")).on_click(cx.listener(|this, _, _, cx| this.upload_server_image(true, cx))))
                             .when(!s.banner_url.is_empty(), |d| {
-                                d.child(secondary("ss-banner-rm", "Remove Banner").on_click(cx.listener(|this, _, _, cx| {
+                                d.child(secondary("ss-banner-rm", t("serverProfile.removeBanner")).on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(s) = this.server_settings.as_mut() {
                                         s.banner_url.clear();
                                     }
@@ -925,7 +977,7 @@ impl Shell {
             .child(field().child(label(&t("serverProfile.bannerGradient"))).child(swatches))
             .child(field().child(label(&t("serverProfile.traits"))).child(hint(&t("serverProfile.traitsHint"))).child(traits));
         if can.manage_server {
-            left = left.child(div().flex().child(primary("ss-save", "Save Changes").on_click(cx.listener(|this, _, _, cx| this.save_server_profile(cx)))));
+            left = left.child(div().flex().child(primary("ss-save", t("serverOverview.save")).on_click(cx.listener(|this, _, _, cx| this.save_server_profile(cx)))));
         }
 
         // `.server-card-preview`.
@@ -991,7 +1043,7 @@ impl Shell {
                             .child(div().ml(px(6.)).size(px(8.)).rounded_full().bg(rgb(0x80848e)))
                             .child(tv("serverProfile.members", &[("count", &(if members > 0 { members } else { 12 }).to_string())])),
                     )
-                    .child(div().mt(px(10.)).text_size(px(11.)).line_height(px(16.5)).text_color(muted).child("Est. Jun 2026")),
+                    .child(div().mt(px(10.)).text_size(px(11.)).line_height(px(16.5)).text_color(muted).child(est_text(&server.created_at))),
             );
         div().flex().items_start().gap(px(48.)).child(left).child(card).into_any_element()
     }
@@ -1346,6 +1398,75 @@ impl Shell {
     }
 
     /// toggleRolePermission(): the flag flipped, shown at once (the next toggle builds on it).
+    /// Development: HOFFLE_DEV_SS_ROLE opens the nth role in the editor.
+    pub(super) fn dev_ss_role(&mut self, n: usize) {
+        let Some(s) = self.server_settings.as_mut() else { return };
+        s.active_role = self.servers.iter().find(|x| x.id == s.server_id).and_then(|x| x.roles.get(n)).map(|r| r.id.clone());
+    }
+
+    /// The role's name field: Enter saves it, Escape puts the old name back; its text takes the role's colour.
+    fn make_role_name_input(&mut self, rid: String, name: String, color: String, cx: &mut Context<Self>) {
+        let Some(s) = self.server_settings.as_mut() else { return };
+        s.role_names_pending.borrow_mut().remove(&rid);
+        let ink: Hsla = crate::theme::css_color(&color).unwrap_or_else(|| Theme::ink().into());
+        let input = cx.new(|cx| {
+            let mut i = TextInput::new("", cx).look(Look { size: 14., line_height: 21., height: 21., color: ink, placeholder: Theme::muted().into() });
+            i.set_text(name.clone(), cx);
+            i.move_to_start(cx);
+            i
+        });
+        let id = rid.clone();
+        let sub = cx.subscribe(&input, move |this, input, event, cx| match event {
+            InputEvent::Submit => this.commit_role_name(id.clone(), input.read(cx).text(), cx),
+            InputEvent::Escape => {
+                let old = this.servers.iter().flat_map(|s| s.roles.iter()).find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default();
+                input.update(cx, |i, cx| i.set_text(old, cx));
+            }
+            InputEvent::Changed => {
+                let text = input.read(cx).text();
+                if text.chars().count() > 40 {
+                    let cut: String = text.chars().take(40).collect();
+                    input.update(cx, |i, cx| i.set_text(cut, cx));
+                }
+            }
+        });
+        s.expr_subs.push(sub);
+        s.role_names.insert(rid, input);
+        cx.notify();
+    }
+
+    /// updateRoleDetails(): PATCH the name, then "Role updated.".
+    fn commit_role_name(&mut self, rid: String, name: String, cx: &mut Context<Self>) {
+        let name = name.trim().to_string();
+        let same = self.servers.iter().flat_map(|s| s.roles.iter()).find(|r| r.id == rid).is_none_or(|r| r.name == name);
+        if name.is_empty() || same {
+            return;
+        }
+        let path = format!("/api/roles/{}", url::form_urlencoded::byte_serialize(rid.as_bytes()).collect::<String>());
+        self.role_call("PATCH", path, json!({ "name": name }), Some("Role updated.".into()), cx);
+    }
+
+    fn set_role_color(&mut self, rid: String, color: String, cx: &mut Context<Self>) {
+        if let Some(s) = self.server_settings.as_mut() {
+            s.role_palette = false;
+            s.role_names.remove(&rid);
+        }
+        let path = format!("/api/roles/{}", url::form_urlencoded::byte_serialize(rid.as_bytes()).collect::<String>());
+        self.role_call("PATCH", path, json!({ "color": color }), Some("Role updated.".into()), cx);
+    }
+
+    /// handleDeleteRole(): the confirm, then DELETE /api/roles/<id>.
+    fn confirm_delete_role(&mut self, rid: String, name: String, cx: &mut Context<Self>) {
+        self.confirm = Some(Confirm {
+            title: format!("Delete {name}?"),
+            text: format!("Are you sure you want to delete the role \"{name}\"? This will remove it from all members."),
+            ok: "Delete Role".into(),
+            cancel: t("common.cancel"),
+            action: ConfirmAction::RemoveExpression("roles", rid),
+        });
+        cx.notify();
+    }
+
     fn toggle_role_permission(&mut self, flag: u64, cx: &mut Context<Self>) {
         let Some(s) = self.server_settings.as_ref() else { return };
         let Some(role_id) = s.active_role.clone() else { return };
@@ -1421,9 +1542,10 @@ impl Shell {
         let grey: Hsla = rgb(0x949ba4).into();
         let lavender: Hsla = Theme::lavender().into();
         let on_accent: Hsla = rgb(0x15121f).into();
+        let member_list: Vec<&crate::model::Member> = self.members.get(&server.id).map(|m| m.iter().collect()).unwrap_or_default();
+        let has_role = |m: &crate::model::Member, rid: &str| m.role_ids.get(&server.id).and_then(|v| v.as_array()).is_some_and(|a| a.iter().any(|v| v.as_str() == Some(rid)));
         let query = s.role_search.read(cx).text().to_lowercase();
         let roles: Vec<&crate::model::Role> = server.roles.iter().filter(|r| r.name.to_lowercase().contains(&query)).collect();
-        let members = self.members.get(&server.id).map(|m| m.len()).unwrap_or(0);
         let active = s.active_role.clone();
         let everyone = active.as_deref() == Some(EVERYONE);
         let _ = window;
@@ -1463,7 +1585,7 @@ impl Shell {
                     .gap(px(16.))
                     .child(div().flex_1().relative().h(px(43.)).pl(px(36.)).pr(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(div().absolute().left(px(12.)).top(px(14.)).opacity(0.6).child(ui::icon("search", 14., ink))).child(div().flex_1().child(s.role_search.clone())))
                     .when(can.roles, |d| {
-                        d.child(div().id("ss-create-role").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(String::from("Create Role")).on_click(cx.listener(|this, _, window, cx| {
+                        d.child(div().id("ss-create-role").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("serverRoles.createRole")).on_click(cx.listener(|this, _, window, cx| {
                             this.open_prompt(super::channel_tools::PromptKind::CreateRole, "Create Role".into(), "Enter a name for the new role:".into(), String::new(), "e.g. Moderator", "Create Role", None, window, cx);
                         })))
                     }),
@@ -1481,7 +1603,7 @@ impl Shell {
                     div().text_size(px(14.)).child(i.clone()).into_any_element()
                 }
             });
-            let act = |id: String, icon: &'static str, tip: &'static str| div().id(SharedString::from(id)).p(px(6.)).rounded(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.08))).tooltip(ui::tooltip(tip.to_string())).child(ui::icon(icon, 14., rgb(0xb5bac1)));
+            let act = |id: String, icon: &'static str, tip: String| div().id(SharedString::from(id)).p(px(6.)).rounded(px(4.)).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.08))).tooltip(ui::tooltip(tip)).child(ui::icon(icon, 14., rgb(0xb5bac1)));
             list = list.child(
                 div()
                     .id(SharedString::from(format!("ss-role-{}", r.id)))
@@ -1502,8 +1624,23 @@ impl Shell {
                             .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(gpui::white()).child(r.name.clone()))
                             .children(icon_el),
                     )
-                    .child(div().flex_1().flex().justify_center().child(div().flex().items_center().gap(px(4.)).text_size(px(16.)).line_height(px(24.)).text_color(ink).child(members.to_string()).child(ui::icon("users", 14., ink))))
-                    .child(div().flex().items_center().gap(px(8.)).child(act(format!("ss-role-edit-{}", r.id), "pencil", "Edit Role")).child(act(format!("ss-role-more-{}", r.id), "ellipsis", "More")))
+                    .child(div().flex_1().flex().justify_center().child(div().flex().items_center().gap(px(4.)).text_size(px(16.)).line_height(px(24.)).text_color(ink).child(member_list.iter().filter(|m| has_role(m, &r.id)).count().to_string()).child(ui::icon("users", 14., ink))))
+                    .child(div().flex().items_center().gap(px(8.)).child(act(format!("ss-role-edit-{}", r.id), "pencil", t("serverRoles.editRole")).on_click({
+                    let id = r.id.clone();
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(s) = this.server_settings.as_mut() {
+                            s.active_role = Some(id.clone());
+                        }
+                        cx.notify();
+                    })
+                })).children(can.roles.then(|| {
+                    let (rid, rname) = (r.id.clone(), r.name.clone());
+                    act(format!("ss-role-del-{}", r.id), "trash-2", t("serverRoles.deleteRole")).on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.confirm_delete_role(rid.clone(), rname.clone(), cx);
+                    }))
+                })))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(s) = this.server_settings.as_mut() {
                             s.active_role = Some(id.clone());
@@ -1521,6 +1658,43 @@ impl Shell {
         if let (Some((rid, rname, perms, ricon)), true) = (active_role, can.roles) {
             let mut editor = div().mt(px(24.)).flex().flex_col();
             if rid != EVERYONE {
+                if !s.role_names.contains_key(&rid) && s.role_names_pending.borrow_mut().insert(rid.clone()) {
+                    let (id, name, color) = (rid.clone(), rname.clone(), server.roles.iter().find(|r| r.id == rid).map(|r| r.color.clone()).unwrap_or_default());
+                    cx.spawn(async move |this, cx| {
+                        this.update(cx, |this, cx| this.make_role_name_input(id, name, color, cx)).ok();
+                    })
+                    .detach();
+                }
+                let color_css = server.roles.iter().find(|r| r.id == rid).map(|r| r.color.clone()).unwrap_or_default();
+                let swatch_color: Hsla = crate::theme::css_color(&color_css).unwrap_or(rgb(0x99aab5).into());
+                let palette_open = s.role_palette;
+                let mut head = div().mb(px(2.)).flex().flex_col().gap(px(8.)).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().id("ss-role-color").size(px(32.)).flex_none().rounded(px(2.)).bg(swatch_color).border_1().border_color(rgb(0x767676)).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(s) = this.server_settings.as_mut() {
+                                s.role_palette = !s.role_palette;
+                            }
+                            cx.notify();
+                        })))
+                        .child(div().flex_1().h(px(43.)).px(px(14.)).rounded(px(6.)).bg(rgb(0x1e1f22)).border_1().border_color(rgba(0xffffff14)).flex().items_center().font_weight(FontWeight::BOLD).children(s.role_names.get(&rid).cloned()))
+                        .child(div().min_w(px(52.)).text_size(px(12.)))
+                        .child({
+                            let (rid, rname) = (rid.clone(), rname.clone());
+                            div().id("ss-role-delete").flex_none().px(px(10.)).py(px(5.)).rounded(px(8.)).border_1().border_color(Theme::line()).text_size(px(16.)).line_height(px(24.)).text_color(Theme::coral()).cursor_pointer().child(t("dialog.delete")).on_click(cx.listener(move |this, _, _, cx| this.confirm_delete_role(rid.clone(), rname.clone(), cx)))
+                        }),
+                );
+                if palette_open {
+                    let mut row = div().ml(px(42.)).flex().flex_wrap().gap(px(6.));
+                    for hex in ["#99aab5", "#1abc9c", "#2ecc71", "#3498db", "#9b59b6", "#e91e63", "#f1c40f", "#e67e22", "#e74c3c", "#95a5a6", "#607d8b", "#ffffff"] {
+                        let rid = rid.clone();
+                        row = row.child(div().id(SharedString::from(format!("ss-role-pal-{hex}"))).size(px(22.)).rounded_full().bg(crate::theme::css_color(hex).unwrap_or(rgb(0x99aab5).into())).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.set_role_color(rid.clone(), hex.to_string(), cx))));
+                    }
+                    head = head.child(row);
+                }
+                editor = editor.child(head);
                 let has_icon = ricon.as_ref().is_some_and(|i| !i.is_empty());
                 let emoji_ok = { let e = s.role_emoji.read(cx).text(); !e.trim().is_empty() && Some(e.trim().to_string()) != ricon };
                 let current: AnyElement = match ricon.as_ref().filter(|i| !i.is_empty()) {
@@ -1576,7 +1750,7 @@ impl Shell {
                         .justify_between()
                         .gap(px(16.))
                         .cursor_pointer()
-                        .child(div().flex_1().flex().flex_col().gap(px(4.)).child(div().text_size(px(15.)).line_height(px(22.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(label.clone())).child(div().text_size(px(13.)).line_height(px(19.5)).text_color(grey).child(desc.clone())))
+                        .child(div().flex_1().flex().flex_col().gap(px(4.)).child(div().text_size(px(15.)).line_height(px(22.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(perm_key(flag).map(|k| t(&format!("perm.{k}.label"))).unwrap_or_else(|| label.clone()))).child(div().text_size(px(13.)).line_height(px(19.5)).text_color(grey).child(perm_key(flag).map(|k| t(&format!("perm.{k}.desc"))).unwrap_or_else(|| desc.clone()))))
                         // Chrome's dark checkbox in the #5865f2 accent.
                         .child(
                             div()
@@ -1592,6 +1766,36 @@ impl Shell {
                         )
                         .on_click(cx.listener(move |this, _, _, cx| this.toggle_role_permission(flag, cx))),
                 );
+            }
+            if !roles.is_empty() && !member_list.is_empty() {
+                let mut list = div().mt(px(8.)).flex().flex_col().gap(px(8.));
+                for m in &member_list {
+                    let mut chips = div().flex().flex_wrap().gap(px(6.));
+                    for r in &roles {
+                        let on = has_role(m, &r.id);
+                        let color: Hsla = crate::theme::css_color(&r.color).unwrap_or_else(|| Theme::muted().into());
+                        let (server_id, user, role) = (server.id.clone(), m.id.clone(), r.id.clone());
+                        chips = chips.child(
+                            div()
+                                .id(SharedString::from(format!("ss-assign-{}-{}", m.id, r.id)))
+                                .px(px(10.))
+                                .py(px(3.))
+                                .rounded_full()
+                                .border_1()
+                                .border_color(if on && !r.color.is_empty() { color } else { Theme::line().into() })
+                                .bg(Theme::paper())
+                                .text_size(px(12.))
+                                .line_height(px(18.))
+                                .font_weight(if on { FontWeight::BOLD } else { FontWeight::NORMAL })
+                                .text_color(if on && !r.color.is_empty() { color } else { muted })
+                                .cursor_pointer()
+                                .child(r.name.clone())
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_member_role(server_id.clone(), user.clone(), role.clone(), !on, cx))),
+                        );
+                    }
+                    list = list.child(div().flex().flex_col().gap(px(4.)).child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).child(m.display_name.clone())).child(chips));
+                }
+                editor = editor.child(div().mt(px(24.)).flex().flex_col().child(div().mb(px(8.)).text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(t("serverRoles.assignRoles").upper())).child(list));
             }
             page = page.child(editor);
         }
@@ -1888,7 +2092,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .child(div().relative().h(px(43.)).pl(px(36.)).pr(px(14.)).rounded(px(6.)).bg(Theme::panel()).border_1().border_color(Theme::line()).flex().items_center().child(div().absolute().left(px(12.)).top(px(14.)).opacity(0.6).child(ui::icon("search", 14., ink))).child(div().flex_1().child(s.ban_search.clone())))
-                    .child(div().flex().child(div().id("ss-bans-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(String::from("Refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("bans", cx))))),
+                    .child(div().flex().child(div().id("ss-bans-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("serverSettings.bans.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("bans", cx))))),
             );
         match &s.bans {
             None => page = page.child(div().text_size(px(13.5)).text_color(muted).child(t("serverSettings.bans.loading"))),
@@ -1926,7 +2130,7 @@ impl Shell {
                             sub.push_str(&tv("serverSettings.bans.bannedBy", &[("name", &(by).to_string())]));
                         }
                         if let Some(at) = b["bannedAt"].as_str().and_then(crate::model::parse_time) {
-                            sub.push_str(&format!(" · {}", at.with_timezone(&chrono::Local).format("%-m/%-d/%Y")));
+                            sub.push_str(&format!(" · {}", at.with_timezone(&chrono::Local).format(if crate::i18n::locale() == "tr" { "%d.%m.%Y" } else { "%-m/%-d/%Y" })));
                         }
                         let avatar_url = b["avatarUrl"].as_str().filter(|u| !u.is_empty()).map(str::to_string);
                         let sid = s.server_id.clone();
@@ -1943,11 +2147,11 @@ impl Shell {
                                 .gap(px(12.))
                                 .child(ui::avatar(self.picture(&avatar_url), b["avatar"].as_str().unwrap_or_default(), b["color"].as_str().unwrap_or_default(), &name, 36.))
                                 .child(div().flex_1().flex().flex_col().child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).text_color(ink).child(name.clone())).child(div().text_size(px(12.)).text_color(muted).child(sub)))
-                                .child(Self::ss_button(SharedString::from(format!("unban-{uid}")), "Unban", "plain").on_click(cx.listener(move |this, _, _, cx| {
+                                .child(Self::ss_button(SharedString::from(format!("unban-{uid}")), &t("serverSettings.bans.unbanBtn"), "plain").on_click(cx.listener(move |this, _, _, cx| {
                                     this.confirm = Some(Confirm {
                                         title: tv("serverSettings.bans.unbanTitle", &[("name", &(name).to_string())]),
-                                        text: "They will be able to read and post here again.".into(),
-                                        ok: "Unban".into(),
+                                        text: t("serverSettings.bans.unbanMsg"),
+                                        ok: t("serverSettings.bans.unbanBtn"),
                                         cancel: t("common.cancel"),
                                         action: ConfirmAction::Moderate(sid.clone(), uid.clone(), name.clone(), "unban"),
                                     });
@@ -1974,7 +2178,7 @@ impl Shell {
         let _ = window;
         let q = s.audit_query.read(cx).text().trim().to_lowercase();
         let mut chips = div().my(px(12.)).flex().flex_wrap().items_center().gap(px(8.));
-        for (id, label) in [("all", "All Actions"), ("moderation", "Moderation"), ("structure", "Channels & Roles"), ("members", "Members & Invites"), ("integrations", "Webhooks & Bots")] {
+        for (id, label) in [("all", t("serverSettings.audit.cat.all")), ("moderation", t("serverSettings.audit.cat.moderation")), ("structure", t("serverSettings.audit.cat.structure")), ("members", t("serverSettings.audit.cat.members")), ("integrations", t("serverSettings.audit.cat.integrations"))] {
             let on = s.audit_cat == id;
             chips = chips.child(
                 div()
@@ -1998,7 +2202,7 @@ impl Shell {
                     })),
             );
         }
-        chips = chips.child(div().ml_auto().w(px(220.)).h(px(28.)).px(px(12.)).flex().items_center().child(s.audit_query.clone()));
+        chips = chips.child(div().ml_auto().flex_none().w(px(220.)).h(px(28.)).px(px(12.)).flex().items_center().child(s.audit_query.clone()));
         let mut page = div()
             .flex()
             .flex_col()
@@ -2009,7 +2213,7 @@ impl Shell {
                     .flex_col()
                     .child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverAudit.title")))
                     .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(tv("serverSettings.audit.subtitle", &[("server", &(server.name).to_string())])))
-                    .child(div().flex().child(div().id("ss-audit-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(String::from("Refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("audit", cx))))),
+                    .child(div().flex().child(div().id("ss-audit-refresh").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).cursor_pointer().child(t("serverSettings.audit.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("audit", cx))))),
             )
             .child(chips);
         match &s.audit {
@@ -2030,13 +2234,13 @@ impl Shell {
                     })
                     .collect();
                 if shown.is_empty() {
-                    page = page.child(div().p(px(24.)).text_size(px(14.)).text_color(muted).child(if all.is_empty() { "Nothing has happened here yet." } else { "No audit entries match your filter." }));
+                    page = page.child(div().mt(px(-4.)).px(px(20.)).py(px(60.)).rounded(px(16.)).bg(Theme::panel()).border_1().border_color(Theme::line()).flex().justify_center().text_size(px(14.)).line_height(px(21.)).text_color(muted).child(t(if all.is_empty() { "serverSettings.audit.empty" } else { "serverSettings.audit.noMatch" })));
                 } else {
                     let mut ul = div().mt(px(14.)).flex().flex_col().gap(px(2.));
                     for (n, e) in shown.iter().enumerate() {
                         let action = e["action"].as_str().unwrap_or_default();
                         let label = AUDIT_LABELS.get(action).cloned().unwrap_or_else(|| action.to_string());
-                        let when = e["createdAt"].as_str().and_then(crate::model::parse_time).map(|t| t.with_timezone(&chrono::Local).format("%-m/%-d/%Y, %-I:%M:%S %p").to_string()).unwrap_or_default();
+                        let when = e["createdAt"].as_str().and_then(crate::model::parse_time).map(|t| t.with_timezone(&chrono::Local).format(if crate::i18n::locale() == "tr" { "%d.%m.%Y %H:%M:%S" } else { "%-m/%-d/%Y, %-I:%M:%S %p" }).to_string()).unwrap_or_default();
                         let mut text = vec![(e["actorName"].as_str().unwrap_or_default().to_string(), FontWeight::BOLD, ink), (format!(" {label}"), FontWeight::NORMAL, ink)];
                         if let Some(target) = e["targetName"].as_str() {
                             text.push((format!(" {target}"), FontWeight::NORMAL, lavender));
@@ -2244,6 +2448,17 @@ impl Shell {
     /// A removal once confirmed: emoji, sticker or sound by id.
     pub(super) fn remove_expression(&mut self, kind: &'static str, id: String, cx: &mut Context<Self>) {
         let enc = url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>();
+        if kind == "roles" {
+            let name = self.servers.iter().flat_map(|s| s.roles.iter()).find(|r| r.id == id).map(|r| r.name.clone()).unwrap_or_default();
+            if let Some(s) = self.server_settings.as_mut() {
+                if s.active_role.as_deref() == Some(id.as_str()) {
+                    s.active_role = None;
+                }
+                s.role_names.remove(&id);
+            }
+            self.role_call("DELETE", format!("/api/roles/{enc}"), json!({}), Some(format!("Role \"{name}\" deleted.")), cx);
+            return;
+        }
         let path = match kind {
             "emojis" => format!("/api/emojis?id={enc}"),
             "stickers" => format!("/api/stickers/packs?id={enc}"),
@@ -2257,7 +2472,7 @@ impl Shell {
         }, cx);
     }
 
-    fn expr_table_head() -> gpui::Div {
+    fn expr_table_head(emoji_tab: bool) -> gpui::Div {
         div()
             .px(px(14.))
             .py(px(10.))
@@ -2268,9 +2483,9 @@ impl Shell {
             .line_height(px(16.5))
             .font_weight(FontWeight::BOLD)
             .text_color(rgb(0x949ba4))
-            .child(div().w(px(72.)).child(t("serverSettings.emoji.colEmoji")))
-            .child(div().flex_1().child(t("serverSettings.emoji.colName")))
-            .child(t("serverSettings.emoji.colActions"))
+            .child(div().w(px(72.)).child(t(if emoji_tab { "serverSettings.emoji.colEmoji" } else { "settings.expr.colEmoji" })))
+            .child(div().flex_1().child(t(if emoji_tab { "serverSettings.emoji.colName" } else { "settings.expr.colName" })))
+            .child(t(if emoji_tab { "serverSettings.emoji.colActions" } else { "settings.expr.colActions" }))
     }
 
     fn table_button_icon(id: SharedString, label: &str, icon: &'static str) -> gpui::Stateful<gpui::Div> {
@@ -2329,6 +2544,7 @@ impl Shell {
     fn empty_box(icons: Vec<&'static str>, title: &str, text: &str) -> gpui::Div {
         let ink: Hsla = Theme::ink().into();
         div()
+            .mt(px(20.))
             .px(px(20.))
             .py(px(60.))
             .rounded(px(16.))
@@ -2338,7 +2554,7 @@ impl Shell {
             .flex()
             .flex_col()
             .items_center()
-            .child(div().size(px(120.)).rounded_full().bg(ink.opacity(0.06)).flex().items_center().justify_center().gap(px(6.)).children(icons.into_iter().map(|i| ui::icon(i, if title.contains("EMOJI") { 22. } else { 42. }, ink))))
+            .child(div().size(px(120.)).rounded_full().bg(ink.opacity(0.06)).flex().items_center().justify_center().when(icons.len() > 1, |d| d.flex_col()).gap(px(if icons.len() > 1 { 0.7 } else { 6. })).children({ let n = icons.len(); icons.into_iter().map(move |i| ui::icon(i, if n > 1 { 22. } else { 42. }, ink)) }))
             .child(div().mt(px(12.)).text_size(px(18.)).line_height(px(27.)).font_weight(FontWeight::EXTRA_BOLD).text_color(ink).child(title.to_string()))
             .child(div().mt(px(12.)).text_size(px(14.)).line_height(px(21.)).text_color(Theme::muted()).child(text.to_string()))
     }
@@ -2349,15 +2565,19 @@ impl Shell {
             self.ss_load("emojis", cx);
         }
         let manage = can.manage_server || can.owner;
-        let button = manage.then(|| Self::upload_button("ss-emoji-up", if s.uploading { "Uploading..." } else { "Upload Emoji" }, s.uploading).on_click(cx.listener(|this, _, window, cx| this.pick_emoji(window, cx))));
+        let button = manage.then(|| Self::upload_button("ss-emoji-up", &if s.uploading { t("serverSettings.emoji.uploading") } else { t("serverSettings.emoji.upload") }, s.uploading).on_click(cx.listener(|this, _, window, cx| this.pick_emoji(window, cx))));
         // `.emoji-pane`: the title and the line are the pane's own children, 24px apart.
-        let mut page = Self::expr_header("", String::new(), None, "").child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(Theme::ink()).child("Emoji")).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(Theme::muted()).child(t("serverSettings.emoji.subtitle"))).children(button.map(|b| div().flex().flex_col().gap(px(12.)).child(div().flex().child(b)).child(div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(0x949ba4)).child(t("serverSettings.emoji.dragNote")))));
+        let mut page = Self::expr_header("", String::new(), None, "").child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(Theme::ink()).child("Emoji")).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(Theme::muted()).child(t("serverSettings.emoji.subtitle")));
+        if manage {
+            page = page.child(div().mb(px(12.)).text_size(px(13.)).line_height(px(19.5)).text_color(rgb(0xaaaeba)).child(t("discordImport.emojiTip")));
+        }
+        page = page.children(button.map(|b| div().flex().flex_col().gap(px(12.)).child(div().flex().child(b)).child(div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(0x949ba4)).child(t("serverSettings.emoji.dragNote")))));
         let _unused = Self::expr_header("Emoji", "Add up to 50 custom emoji that anyone can use in this server. Animated GIF emoji may be used by members with Discord Nitro.".into(), None, "");
         match &s.emojis {
             None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child(t("serverSettings.emoji.loading"))),
-            Some(list) if list.is_empty() => page = page.child(Self::empty_box(vec!["crown", "smile", "ellipsis", "skull"], "NO EMOJI", "Get the party started by uploading an emoji")),
+            Some(list) if list.is_empty() => page = page.child(Self::empty_box(vec!["crown", "smile", "ellipsis", "skull"], &t("serverSettings.emoji.emptyTitle"), &t("serverSettings.emoji.emptySubtitle"))),
             Some(list) => {
-                let mut table = div().rounded(px(12.)).border_1().border_color(Theme::divider()).overflow_hidden().flex().flex_col().child(Self::expr_table_head());
+                let mut table = div().rounded(px(12.)).border_1().border_color(Theme::divider()).overflow_hidden().flex().flex_col().child(Self::expr_table_head(true));
                 for (n, e) in list.iter().enumerate() {
                     let (id, name) = (e["id"].as_str().unwrap_or_default().to_string(), e["name"].as_str().unwrap_or_default().to_string());
                     let url = e["url"].as_str().map(|u| self.client.absolute(u)).unwrap_or_default();
@@ -2373,7 +2593,7 @@ impl Shell {
                             .child(div().w(px(72.)).child(gpui::img(url).size(px(32.)).object_fit(gpui::ObjectFit::Contain)))
                             .child(div().flex_1().text_size(px(14.)).line_height(px(21.)).text_color(rgb(0xdbdee1)).child(format!(":{name}:")))
                             .when(manage, |d| {
-                                d.child(Self::table_button(SharedString::from(format!("emoji-rm-{n}")), "Remove", true).on_click(cx.listener(move |this, _, _, cx| {
+                                d.child(Self::table_button(SharedString::from(format!("emoji-rm-{n}")), &t("common.remove"), true).on_click(cx.listener(move |this, _, _, cx| {
                                     this.confirm = Some(Confirm {
                                         title: format!("Remove :{label}:?"),
                                         text: "This emoji will be permanently removed from this server.".into(),
@@ -2398,11 +2618,11 @@ impl Shell {
             self.ss_load("stickers", cx);
         }
         let manage = can.expressions;
-        let button = manage.then(|| Self::upload_button("ss-sticker-up", if s.uploading { "Uploading…" } else { "Upload Stickers" }, s.uploading).on_click(cx.listener(|this, _, _, cx| this.upload_expressions("stickers", cx))));
-        let mut page = Self::expr_header("Stickers", "Stickers anyone in this server can send from the sticker picker. PNG, GIF and WebP images up to 8 MB work best.".into(), button, "You can pick several images at once.");
+        let button = manage.then(|| Self::upload_button("ss-sticker-up", &if s.uploading { t("settings.deco.uploading") } else { t("settings.expr.uploadStickers") }, s.uploading).on_click(cx.listener(|this, _, _, cx| this.upload_expressions("stickers", cx))));
+        let mut page = Self::expr_header(&t("settings.expr.stickersTitle"), t("settings.expr.stickersSubtitle"), button, &t("settings.expr.pickImagesHint"));
         match &s.stickers {
             None => page = page.child(div().text_size(px(14.)).text_color(Theme::muted()).child(t("settings.expr.loadingStickers"))),
-            Some(list) if list.is_empty() => page = page.child(Self::empty_box(vec!["sticker"], "NO STICKERS", if manage { "Upload an image to make the first one." } else { "Nobody has added any yet." })),
+            Some(list) if list.is_empty() => page = page.child(Self::empty_box(vec!["sticker"], &t("settings.expr.noStickers"), &t(if manage { "settings.expr.noStickersManage" } else { "settings.expr.noStickersEmpty" }))),
             Some(list) => {
                 let main_w = f32::from(window.viewport_size().width) - 240. - 120.;
                 let cols = ((main_w + 12.) / 152.).floor().max(1.);
@@ -2449,9 +2669,9 @@ impl Shell {
                                         .child(ui::icon("trash-2", 14., rgb(0xf87171)))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             this.confirm = Some(Confirm {
-                                                title: format!("Remove \"{name}\"?"),
-                                                text: "It will disappear from the sticker picker for everyone.".into(),
-                                                ok: "Remove Sticker".into(),
+                                                title: tv("settings.expr.removeTitle", &[("name", &name)]),
+                                                text: t("settings.expr.removeStickerMsg"),
+                                                ok: t("settings.expr.removeStickerConfirm"),
                                                 cancel: t("common.cancel"),
                                                 action: ConfirmAction::RemoveExpression("stickers", id.clone()),
                                             });
@@ -2473,8 +2693,8 @@ impl Shell {
             self.ss_load("sounds", cx);
         }
         let manage = can.expressions;
-        let button = manage.then(|| Self::upload_button("ss-sound-up", if s.uploading { "Uploading…" } else { "Upload Sounds" }, s.uploading).on_click(cx.listener(|this, _, _, cx| this.upload_expressions("sounds", cx))));
-        let mut page = Self::expr_header("Soundboard", "Clips anyone in a voice channel here can play for the room. MP3, OGG, WAV or M4A up to 3 MB. Click a name or emoji to change it.".into(), button, "You can pick several clips at once.");
+        let button = manage.then(|| Self::upload_button("ss-sound-up", &if s.uploading { t("settings.deco.uploading") } else { t("settings.expr.uploadSounds") }, s.uploading).on_click(cx.listener(|this, _, _, cx| this.upload_expressions("sounds", cx))));
+        let mut page = Self::expr_header(&t("settings.expr.soundboardTitle"), t("settings.expr.soundboardSubtitle"), button, &t("settings.expr.pickClipsHint"));
         let row = |n: usize, snd: &Value, editable: bool, cx: &mut Context<Self>| {
             let (id, name) = (snd["id"].as_str().unwrap_or_default().to_string(), snd["name"].as_str().unwrap_or_default().to_string());
             let url = snd["url"].as_str().map(|u| self.client.absolute(u)).unwrap_or_default();
@@ -2495,7 +2715,7 @@ impl Shell {
                     div()
                         .flex()
                         .gap(px(6.))
-                        .child(Self::table_button_icon(SharedString::from(format!("snd-play-{id}")), "Play", "play").on_click(cx.listener(move |this, _, _, cx| {
+                        .child(Self::table_button_icon(SharedString::from(format!("snd-play-{id}")), &t("settings.expr.play"), "play").on_click(cx.listener(move |this, _, _, cx| {
                             let (client, url) = (client.clone(), url.clone());
                             cx.spawn(async move |this, cx| {
                                 let ext = url.rsplit('.').next().filter(|e| e.len() <= 4).unwrap_or("mp3").to_string();
@@ -2510,11 +2730,11 @@ impl Shell {
                             let _ = this;
                         })))
                         .when(editable, |d| {
-                            d.child(Self::table_button(SharedString::from(format!("snd-rm-{id}")), "Remove", true).on_click(cx.listener(move |this, _, _, cx| {
+                            d.child(Self::table_button(SharedString::from(format!("snd-rm-{id}")), &t("settings.expr.remove"), true).on_click(cx.listener(move |this, _, _, cx| {
                                 this.confirm = Some(Confirm {
-                                    title: format!("Remove \"{name}\"?"),
-                                    text: if personal { "It will be removed from your personal pack.".into() } else { "It will disappear from the soundboard for everyone.".into() },
-                                    ok: "Remove Sound".into(),
+                                    title: tv("settings.expr.removeTitle", &[("name", &name)]),
+                                    text: t(if personal { "settings.expr.removePersonalSoundMsg" } else { "settings.expr.removeServerSoundMsg" }),
+                                    ok: t("settings.expr.removeSoundConfirm"),
                                     cancel: t("common.cancel"),
                                     action: ConfirmAction::RemoveExpression("sounds", id.clone()),
                                 });
@@ -2529,9 +2749,9 @@ impl Shell {
                 let shared: Vec<&Value> = list.iter().filter(|x| !x["personal"].as_bool().unwrap_or(false)).collect();
                 let personal: Vec<&Value> = list.iter().filter(|x| x["personal"].as_bool().unwrap_or(false)).collect();
                 if shared.is_empty() {
-                    page = page.child(Self::empty_box(vec!["music"], "NO SERVER SOUNDS", if manage { "Upload a clip to start the soundboard. The built-in sounds are always there too." } else { "Only the built-in sounds for now." }));
+                    page = page.child(Self::empty_box(vec!["music"], &t("settings.expr.noSounds"), &t(if manage { "settings.expr.noSoundsManage" } else { "settings.expr.noSoundsEmpty" })));
                 } else {
-                    let mut table = div().rounded(px(12.)).border_1().border_color(Theme::divider()).overflow_hidden().flex().flex_col().child(Self::expr_table_head());
+                    let mut table = div().rounded(px(12.)).border_1().border_color(Theme::divider()).overflow_hidden().flex().flex_col().child(Self::expr_table_head(false));
                     for (n, snd) in shared.iter().enumerate() {
                         table = table.child(row(n, snd, manage, cx));
                     }
@@ -2568,7 +2788,8 @@ impl Shell {
             server.is_public = is_public;
             server.disabled_modules = disabled.clone();
         }
-        let body = json!({ "isPublic": is_public, "description": description, "disabledModules": disabled });
+        let category = self.servers.iter().find(|x| x.id == sid).and_then(|x| x.discover_category.clone()).filter(|c| DISCOVER_CATEGORIES.contains(&c.as_str())).unwrap_or_else(|| "community".into());
+        let body = json!({ "isPublic": is_public, "description": description, "disabledModules": disabled, "discoverCategory": category });
         self.ss_call(move |c| c.settings_patch(&path, body), |this, cx| {
             if let Some(s) = this.server_settings.as_mut() {
                 s.saving_access = false;
@@ -2595,6 +2816,42 @@ impl Shell {
         let small = |text: String| div().mt(px(4.)).opacity(0.75).text_size(px(12.)).line_height(px(16.)).text_color(ink).child(text);
         let slug = server.vanity_code.clone().unwrap_or_else(|| server.id.clone()).to_lowercase();
         let (d0, d1) = (disabled.clone(), disabled.clone());
+        let current_cat = server.discover_category.clone().filter(|c| DISCOVER_CATEGORIES.contains(&c.as_str())).unwrap_or_else(|| "community".into());
+        let cat_label = |c: &str| t(&if c == "other" { "discover.category.misc".to_string() } else { format!("discover.category.{c}") });
+        let mut category_select = div().relative().mb(px(18.)).child(
+            div()
+                .id("ss-category")
+                .w_full()
+                .h(px(26.))
+                .px(px(4.))
+                .flex()
+                .items_center()
+                .justify_between()
+                .text_size(px(16.))
+                .text_color(ink)
+                .when(manage, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(s) = this.server_settings.as_mut() {
+                        s.category_open = !s.category_open;
+                    }
+                    cx.notify();
+                })))
+                .child(cat_label(&current_cat))
+                .child(ui::icon("chevron-down", 14., ink)),
+        );
+        if s.category_open {
+            let mut menu = div().absolute().top(px(46.)).left_0().w_full().p(px(4.)).rounded(px(8.)).bg(Theme::panel()).border_1().border_color(Theme::line()).shadow(ui::card_shadow()).flex().flex_col();
+            for c in DISCOVER_CATEGORIES {
+                let (cat, dis) = (c.to_string(), disabled.clone());
+                menu = menu.child(div().id(SharedString::from(format!("ss-cat-{c}"))).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(14.)).text_color(ink).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.08))).child(cat_label(c)).on_click(cx.listener(move |this, _, _, cx| {
+                    let sid = this.server_settings.as_mut().map(|s| { s.category_open = false; s.server_id.clone() }).unwrap_or_default();
+                    if let Some(server) = this.servers.iter_mut().find(|x| x.id == sid) {
+                        server.discover_category = Some(cat.clone());
+                    }
+                    this.save_access(is_public, dis.clone(), cx);
+                })));
+            }
+            category_select = category_select.child(gpui::deferred(menu).with_priority(3));
+        }
         let top = box_()
             .gap(px(16.))
             .child(
@@ -2604,7 +2861,7 @@ impl Shell {
                     .items_start()
                     .justify_between()
                     .gap(px(16.))
-                    .child(div().flex_1().min_w_0().child(h3(if is_public { "globe" } else { "lock" }, if is_public { rgb(0x34d399).into() } else { rgb(0xfbbf24).into() }, 1., "Public Server Directory".into())).child(small(tv("serverSettings.access.publicDesc", &[("server", &(server.name).to_string())]))))
+                    .child(div().flex_1().min_w_0().child(h3(if is_public { "globe" } else { "lock" }, if is_public { rgb(0x34d399).into() } else { rgb(0xfbbf24).into() }, 1., t("serverSettings.access.publicTitle"))).child(small(tv("serverSettings.access.publicDesc", &[("server", &(server.name).to_string())]))))
                     .child(checkbox(is_public, false))
                     .when(manage, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.save_access(!is_public, d0.clone(), cx)))),
             )
@@ -2617,15 +2874,15 @@ impl Shell {
                     .gap(px(16.))
                     .child({
                         // One paragraph, the address underlined inside it.
-                        let before = "Anyone can read this server's open channels at ";
+                        let before = t("serverSettings.access.webDescBefore");
                         let link = format!("hoffle.online/s/{slug}");
-                        let text = format!("{before}{link}, and search engines can list them. Private channels, 18+ channels and any channel with its own permissions stay hidden. Tell your members before you turn this on.");
+                        let text = format!("{before}{link}{}", t("serverSettings.access.webDescAfter"));
                         let range = before.len()..before.len() + link.len();
                         let styled = gpui::StyledText::new(text).with_highlights(vec![(range, gpui::HighlightStyle { underline: Some(gpui::UnderlineStyle { thickness: px(1.), color: Some(ink), wavy: false }), ..Default::default() })]);
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(h3("globe", if web_public { rgb(0x38bdf8).into() } else { ink }, if web_public { 1. } else { 0.6 }, "Readable on the web".into()))
+                            .child(h3("globe", if web_public { rgb(0x38bdf8).into() } else { ink }, if web_public { 1. } else { 0.6 }, t("serverSettings.access.webTitle")))
                             .child(div().mt(px(4.)).opacity(0.75).text_size(px(12.)).line_height(px(16.)).text_color(ink).child(styled))
                     })
                     .child(checkbox(web_public, false))
@@ -2636,7 +2893,7 @@ impl Shell {
                             let path = path.clone();
                             this.ss_call(move |c| c.settings_patch(&path, json!({ "webPublic": next })), move |this, cx| {
                                 this.load_servers(cx);
-                                this.server_notice(if next { "Open channels are now readable on the web." } else { "This server is no longer readable on the web." }.into(), cx);
+                                this.server_notice(t(if next { "serverSettings.access.webOnNotice" } else { "serverSettings.access.webOffNotice" }), cx);
                             }, cx);
                         }))
                     }),
@@ -2646,7 +2903,9 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(6.))
-                    .child(div().opacity(0.75).text_size(px(11.)).line_height(px(14.67)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child("COMMUNITY DESCRIPTION (SHOWN IN PUBLIC SERVER DIRECTORY)"))
+                    .child(div().opacity(0.75).text_size(px(11.)).line_height(px(14.67)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(t("discover.category.label").upper()))
+                    .child(category_select)
+                    .child(div().opacity(0.75).text_size(px(11.)).line_height(px(14.67)).font_weight(FontWeight::EXTRA_BOLD).text_color(rgb(0xc9cad2)).child(t("serverSettings.access.descLabel").upper()))
                     .child(
                         div()
                             .flex()
@@ -2666,7 +2925,7 @@ impl Shell {
                                     .text_color(on_accent)
                                     .when(!manage, |d| d.opacity(0.5))
                                     .when(manage, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.save_access(is_public, d1.clone(), cx))))
-                                    .child(if s.saving_access { "Saving…" } else { "Save" }),
+                                    .child(t(if s.saving_access { "serverSettings.access.saving" } else { "common.save" })),
                             ),
                     ),
             );
@@ -2703,7 +2962,7 @@ impl Shell {
         }
         let bottom = box_()
             .gap(px(12.))
-            .child(div().child(h3("layers", rgb(0x818cf8).into(), 1., "Server Feature Modules (\u{201c}Simple by default, deep when you want it\u{201d})".into())).child(small(tv("serverSettings.access.modulesDesc", &[("server", &(server.name).to_string())]))))
+            .child(div().child(h3("layers", rgb(0x818cf8).into(), 1., t("serverSettings.access.modulesTitle"))).child(small(tv("serverSettings.access.modulesDesc", &[("server", &(server.name).to_string())]))))
             .child(modules);
         div()
             .flex()
@@ -2736,8 +2995,13 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { client.get_value(&path) }).await;
             this.update(cx, |this, cx| {
+                let result_responses: Vec<Value> = result.as_ref().ok().and_then(|v| v.get("responses").and_then(Value::as_array).cloned()).unwrap_or_default();
                 let w = result.ok().and_then(|v| v.get("welcome").cloned()).unwrap_or(Value::Null);
                 this.set_welcome(&w, cx);
+                let responses = result_responses;
+                if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                    w.responses = responses;
+                }
                 if let Some(s) = this.server_settings.as_ref() {
                     s.loading.borrow_mut().remove("welcome");
                 }
@@ -2748,10 +3012,47 @@ impl Shell {
         .detach();
     }
 
+    fn pick_row(&self, role_id: String, name: String, color: String, permissions: u64, emoji: &str, note: &str, cx: &mut Context<Self>) -> PickRow {
+        let look = |size: f32| Look { size, line_height: size * 1.5, height: size * 1.5, color: Theme::ink().into(), placeholder: rgb(0x757575).into() };
+        let emoji_in = cx.new(|cx| {
+            let mut i = TextInput::new("🙂", cx).look(look(14.)).centered();
+            i.set_text(emoji.to_string(), cx);
+            i
+        });
+        let note_in = cx.new(|cx| {
+            let mut i = TextInput::new("What is this role for?", cx).look(look(14.));
+            i.set_text(note.to_string(), cx);
+            i.move_to_start(cx);
+            i
+        });
+        let e = emoji_in.clone();
+        let sub = cx.subscribe(&emoji_in, move |_, _, ev, cx| {
+            if matches!(ev, InputEvent::Changed) {
+                let text = e.read(cx).text();
+                let chars: Vec<char> = text.chars().collect();
+                if chars.len() > 8 {
+                    let cut: String = chars[chars.len() - 8..].iter().collect();
+                    e.update(cx, |i, cx| i.set_text(cut, cx));
+                }
+            }
+        });
+        let n = note_in.clone();
+        let sub2 = cx.subscribe(&note_in, move |_, _, ev, cx| {
+            if matches!(ev, InputEvent::Changed) {
+                let text = n.read(cx).text();
+                if text.chars().count() > 200 {
+                    let cut: String = text.chars().take(200).collect();
+                    n.update(cx, |i, cx| i.set_text(cut, cx));
+                }
+            }
+        });
+        PickRow { role_id, name, color, permissions, emoji: emoji_in, note: note_in, _subs: vec![sub, sub2] }
+    }
+
     fn set_welcome(&mut self, w: &Value, cx: &mut Context<Self>) {
         let rules_text = w["rules"].as_str().unwrap_or_default().to_string();
         let rules = cx.new(|cx| {
-            let mut a = crate::textarea::TextArea::new("1. Be kind to each other.\n2. No spam or self-promotion.\n3. Keep it safe for work.", cx).text(14., 21.).min_height(147.).enter_newline().placeholder_color(Hsla::from(Theme::muted()).opacity(0.75));
+            let mut a = crate::textarea::TextArea::new(t("welcome.rulesPlaceholder"), cx).text(14., 21.).min_height(147.).enter_newline().placeholder_color(Hsla::from(Theme::muted()).opacity(0.75));
             a.set_value(rules_text, cx);
             a
         });
@@ -2767,8 +3068,24 @@ impl Shell {
             })
             .unwrap_or_default();
         let sub = cx.subscribe(&rules, |_, _, _, cx| cx.notify());
+        let first = self.server_settings.as_ref().is_some_and(|s| s.welcome.is_none());
+        let mut offered: Vec<PickRow> = Vec::new();
+        if first {
+            let sid = self.server_settings.as_ref().map(|s| s.server_id.clone()).unwrap_or_default();
+            let mut roles: Vec<crate::model::Role> = self.servers.iter().find(|x| x.id == sid).map(|x| x.roles.iter().filter(|r| r.pick.is_some() && r.permissions == 0).cloned().collect()).unwrap_or_default();
+            roles.sort_by_key(|r| r.pick.as_ref().map(|p| p.order).unwrap_or(0));
+            for r in roles {
+                let pick = r.pick.clone().unwrap_or_default();
+                offered.push(self.pick_row(r.id, r.name, r.color, r.permissions, &pick.emoji, &pick.note, cx));
+            }
+        }
+        let new_role_input = cx.new(|cx| TextInput::new("New role, e.g. Minecraft", cx).look(Look { size: 14., line_height: 21., height: 21., color: Theme::ink().into(), placeholder: rgb(0x757575).into() }));
         if let Some(s) = self.server_settings.as_mut() {
-            s.welcome = Some(Welcome { enabled: w["enabled"].as_bool().unwrap_or(false), rules, fields, saving: false, type_open: None, _subs: vec![sub] });
+            let (picks, new_role, responses) = match s.welcome.take() {
+                Some(old) => (old.picks, old.new_role, old.responses),
+                None => (offered, new_role_input, Vec::new()),
+            };
+            s.welcome = Some(Welcome { picks, new_role, add_open: false, creating_role: false, responses, enabled: w["enabled"].as_bool().unwrap_or(false), rules, fields, saving: false, type_open: None, _subs: vec![sub] });
         }
     }
 
@@ -2783,6 +3100,47 @@ impl Shell {
         cx.notify();
     }
 
+    /// createRole() in RolePickerEditor: a role at the bottom, offered at once.
+    fn create_pick_role(&mut self, name: String, emoji: String, note: String, cx: &mut Context<Self>) {
+        let name = name.trim().to_string();
+        let Some(s) = self.server_settings.as_mut() else { return };
+        if name.is_empty() {
+            return;
+        }
+        let Some(w) = s.welcome.as_mut() else { return };
+        w.creating_role = true;
+        let sid = s.server_id.clone();
+        let before: std::collections::HashSet<String> = self.servers.iter().find(|x| x.id == sid).map(|x| x.roles.iter().map(|r| r.id.clone()).collect()).unwrap_or_default();
+        let client = self.client.clone();
+        let body = json!({ "serverId": sid, "name": name, "atBottom": true });
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { client.settings_post("/api/roles", body) }).await;
+            this.update(cx, |this, cx| {
+                if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                    w.creating_role = false;
+                }
+                match result {
+                    Ok(v) => {
+                        let created = v.get("servers").and_then(Value::as_array).and_then(|a| a.iter().find(|s| s["id"] == sid.as_str())).and_then(|s| s["roles"].as_array()).and_then(|r| r.iter().find(|r| !before.contains(r["id"].as_str().unwrap_or_default()))).cloned();
+                        if let Some(r) = created {
+                            let row = this.pick_row(r["id"].as_str().unwrap_or_default().to_string(), r["name"].as_str().unwrap_or_default().to_string(), r["color"].as_str().unwrap_or_default().to_string(), r["permissions"].as_u64().unwrap_or(0), &emoji, &note, cx);
+                            if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                                w.picks.push(row);
+                                w.new_role.update(cx, |i, cx| i.set_text("", cx));
+                            }
+                        }
+                        this.load_servers(cx);
+                    }
+                    Err(e) => this.server_notice(if e.to_string().is_empty() { "Could not create the role.".into() } else { e.to_string() }, cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     /// save(): PUT the whole config; the answer replaces it.
     fn save_welcome(&mut self, cx: &mut Context<Self>) {
         let Some(s) = self.server_settings.as_mut() else { return };
@@ -2794,9 +3152,15 @@ impl Shell {
             "rules": w.rules.read(cx).value(),
             "fields": w.fields.iter().map(|f| json!({ "id": f.id, "label": f.label.read(cx).text(), "type": f.kind, "required": f.required })).collect::<Vec<_>>(),
         });
+        let picks_path = format!("{path}").replace("/welcome", "/role-picker");
+        let picks_body = json!({ "picks": w.picks.iter().map(|p| json!({ "roleId": p.role_id, "emoji": p.emoji.read(cx).text().trim(), "note": p.note.read(cx).text().trim() })).collect::<Vec<_>>() });
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { client.settings_put(&path, body) }).await;
+            let result = cx.background_executor().spawn(async move {
+                let saved = client.settings_put(&path, body)?;
+                client.settings_put(&picks_path, picks_body)?;
+                Ok::<Value, anyhow::Error>(saved)
+            }).await;
             this.update(cx, |this, cx| {
                 match result {
                     Ok(v) => {
@@ -2828,7 +3192,7 @@ impl Shell {
                 this.update(cx, |this, cx| this.load_welcome(cx)).ok();
             })
             .detach();
-            return div().text_size(px(14.)).text_color(muted).child(t("chat.saved.loading")).into_any_element();
+            return div().text_size(px(14.)).text_color(muted).child(t("welcome.loading")).into_any_element();
         };
         let label = |text: &str| div().text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::EXTRA_BOLD).text_color(muted).child(text.upper());
         let hint = |text: &str| div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(text.to_string());
@@ -2930,19 +3294,144 @@ impl Shell {
                     .child(secondary("wf-add".into()).child(ui::icon("plus", 14., ink)).child(t("welcome.addQuestion")).on_click(cx.listener(|this, _, _, cx| this.add_welcome_field("", "text", cx))))
                     .when(empty, |d| {
                         d.child(secondary("wf-preset".into()).child(t("welcome.preset")).on_click(cx.listener(|this, _, _, cx| {
-                            this.add_welcome_field("Name", "text", cx);
-                            this.add_welcome_field("Birthdate", "date", cx);
-                            this.add_welcome_field("Tell us a bit about yourself", "long", cx);
+                            this.add_welcome_field(&t("welcome.presetName"), "text", cx);
+                            this.add_welcome_field(&t("welcome.presetBirthdate"), "date", cx);
+                            this.add_welcome_field(&t("welcome.presetAbout"), "long", cx);
                         })))
                     }),
             );
         }
         let saving = w.saving;
+        let server_roles: Vec<crate::model::Role> = self.servers.iter().find(|x| x.id == s.server_id).map(|x| x.roles.clone()).unwrap_or_default();
+        let picker = {
+            let secondary_sm = |id: SharedString| div().id(id).h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(Theme::card()).border_1().border_color(Theme::line()).flex().items_center().gap(px(6.)).text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(ink).cursor_pointer();
+            let icon_btn = |id: SharedString, icon: &'static str, off: bool| div().id(id).p(px(6.)).rounded(px(4.)).when(off, |d| d.opacity(0.4)).when(!off, |d| d.cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.1)))).child(ui::icon(icon, 15., rgb(0xb5bac1)));
+            let code = |text: &str| div().px(px(4.)).rounded(px(3.)).bg(gpui::white().opacity(0.08)).font_family(crate::theme::MONO_FONT).text_size(px(12.)).child(text.to_string());
+            let before = "Let members pick roles for themselves, like a Notifications role (anyone who pings ";
+            let hint_text = format!("{before}@Notifications reaches everyone who took it) or one role per game. New members see these on the welcome screen, and everyone can change them any time from the server menu \u{2192} Pick your roles. Only roles without permissions can be offered.");
+            let range = before.len()..before.len() + "@Notifications".len();
+            let styled = gpui::StyledText::new(hint_text).with_highlights(vec![(range, gpui::HighlightStyle { background_color: Some(gpui::white().opacity(0.08)), ..Default::default() })]);
+            let _ = code;
+            let mut col = div().flex().flex_col().gap(px(8.)).child(label("Role picker (optional)")).child(div().text_size(px(13.)).line_height(px(19.5)).text_color(muted).child(styled));
+            if !enabled && !w.picks.is_empty() {
+                col = col.child(div().text_size(px(12.)).text_color(rgb(0xf0b232)).child("The welcome screen is off, so new members will only find these in the server menu."));
+            }
+            let count = w.picks.len();
+            for (n, row) in w.picks.iter().enumerate() {
+                let color: Hsla = crate::theme::css_color(&row.color).unwrap_or_else(|| ink);
+                col = col.child(
+                    div()
+                        .mb(px(8.))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().flex_none().w(px(52.)).h(px(43.)).px(px(4.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().justify_center().child(row.emoji.clone()))
+                        .child(div().flex_none().max_w(px(140.)).overflow_hidden().whitespace_nowrap().font_weight(FontWeight::SEMIBOLD).text_color(color).child(row.name.clone()))
+                        .child(div().flex_1().min_w_0().h(px(43.)).px(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(row.note.clone()))
+                        .children((row.permissions != 0).then(|| div().text_size(px(12.)).text_color(rgb(0xf0b232)).child("has permissions")))
+                        .child(icon_btn(SharedString::from(format!("rp-up-{n}")), "arrow-up", n == 0).when(n > 0, |d| d.on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                                w.picks.swap(n, n - 1);
+                            }
+                            cx.notify();
+                        }))))
+                        .child(icon_btn(SharedString::from(format!("rp-down-{n}")), "arrow-down", n + 1 == count).when(n + 1 < count, |d| d.on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                                w.picks.swap(n, n + 1);
+                            }
+                            cx.notify();
+                        }))))
+                        .child(icon_btn(SharedString::from(format!("rp-rm-{n}")), "trash-2", false).on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                                w.picks.remove(n);
+                            }
+                            cx.notify();
+                        }))),
+                );
+            }
+            if count < 25 {
+                let mut addable: Vec<&crate::model::Role> = server_roles.iter().filter(|r| !w.picks.iter().any(|p| p.role_id == r.id)).collect();
+                addable.sort_by_key(|r| std::cmp::Reverse(r.position));
+                let mut add = div().flex().flex_wrap().items_center().gap(px(8.));
+                if !addable.is_empty() {
+                    let mut select = div().relative().flex_1().min_w(px(200.)).child(
+                        div().id("rp-add").w_full().h(px(43.)).px(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().justify_between().text_size(px(14.)).text_color(ink).cursor_pointer().child("Offer an existing role…").child(ui::icon("chevron-down", 14., ink)).on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                                w.add_open = !w.add_open;
+                            }
+                            cx.notify();
+                        })),
+                    );
+                    if w.add_open {
+                        let mut menu = div().absolute().top(px(46.)).left_0().w_full().max_h(px(240.)).overflow_hidden().p(px(4.)).rounded(px(8.)).bg(Theme::panel()).border_1().border_color(Theme::line()).shadow(ui::card_shadow()).flex().flex_col();
+                        for (n, r) in addable.iter().enumerate() {
+                            let ok = r.permissions == 0;
+                            let r = (*r).clone();
+                            menu = menu.child(div().id(SharedString::from(format!("rp-add-{n}"))).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(13.)).text_color(if ok { ink } else { muted }).when(ok, |d| d.cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.08)))).child(format!("{}{}", r.name, if ok { "" } else { " (gives permissions)" })).on_click(cx.listener(move |this, _, _, cx| {
+                                if r.permissions != 0 {
+                                    return;
+                                }
+                                let row = this.pick_row(r.id.clone(), r.name.clone(), r.color.clone(), r.permissions, "", "", cx);
+                                if let Some(w) = this.server_settings.as_mut().and_then(|s| s.welcome.as_mut()) {
+                                    w.picks.push(row);
+                                    w.add_open = false;
+                                }
+                                cx.notify();
+                            })));
+                        }
+                        select = select.child(gpui::deferred(menu).with_priority(3));
+                    }
+                    add = add.child(select);
+                }
+                let creating = w.creating_role;
+                let name_ok = !creating && !w.new_role.read(cx).text().trim().is_empty();
+                add = add.child(
+                    div()
+                        .flex()
+                        .flex_1()
+                        .min_w(px(260.))
+                        .gap(px(8.))
+                        .child(div().flex_1().min_w_0().h(px(43.)).px(px(14.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().child(w.new_role.clone()))
+                        .child(secondary_sm("rp-create".into()).when(!name_ok, |d| d.opacity(0.5)).child(ui::icon("plus", 14., ink)).child("Create").when(name_ok, |d| d.on_click(cx.listener(|this, _, _, cx| {
+                            let name = this.server_settings.as_ref().and_then(|s| s.welcome.as_ref()).map(|w| w.new_role.read(cx).text()).unwrap_or_default();
+                            this.create_pick_role(name, String::new(), String::new(), cx);
+                        })))),
+                );
+                if count == 0 && !server_roles.iter().any(|r| { let n = r.name.to_lowercase(); n == "notification" || n == "notifications" }) {
+                    add = add.child(secondary_sm("rp-notif".into()).when(creating, |d| d.opacity(0.5)).child("🔔 Add a Notifications role").when(!creating, |d| d.on_click(cx.listener(|this, _, _, cx| this.create_pick_role("Notifications".into(), "🔔".into(), "Get pinged when something is happening.".into(), cx)))));
+                }
+                col = col.child(add);
+            }
+            if count > 0 {
+                col = col.child(hint("Remember to press Save Changes below."));
+            }
+            col
+        };
+        let answers = (!w.responses.is_empty()).then(|| {
+            let mut list = div().flex().flex_col().gap(px(8.));
+            for r in &w.responses {
+                let name = r["displayName"].as_str().filter(|n| !n.is_empty()).or(r["username"].as_str().filter(|n| !n.is_empty())).unwrap_or("Deleted user").to_string();
+                let when = r["acceptedAt"].as_str().and_then(crate::model::parse_time).map(|t| t.with_timezone(&chrono::Local).format(if crate::i18n::locale() == "tr" { "%d.%m.%Y %H:%M:%S" } else { "%-m/%-d/%Y, %-I:%M:%S %p" }).to_string()).unwrap_or_default();
+                let mut head = div().flex().flex_wrap().items_center().gap(px(8.)).child(div().font_weight(FontWeight::BOLD).child(name));
+                if let Some(u) = r["username"].as_str().filter(|u| !u.is_empty()) {
+                    head = head.child(div().text_size(px(12.)).text_color(muted).child(format!("@{u}")));
+                }
+                head = head.child(div().text_size(px(12.)).text_color(muted).child(when));
+                let mut card = div().p(px(12.)).rounded(px(8.)).bg(Theme::panel()).border_1().border_color(Theme::line()).flex().flex_col().gap(px(6.)).child(head);
+                for f in &w.fields {
+                    if let Some(a) = r["answers"][f.id.as_str()].as_str().filter(|a| !a.is_empty()) {
+                        card = card.child(div().flex().flex_col().child(div().text_size(px(12.)).text_color(muted).child(f.label.read(cx).text())).child(div().text_size(px(14.)).child(a.to_string())));
+                    }
+                }
+                list = list.child(card);
+            }
+            div().flex().flex_col().gap(px(8.)).child(label(&tv("welcome.answers", &[("count", &w.responses.len().to_string())]))).child(list)
+        });
         div()
             .flex()
             .flex_col()
             .gap(px(24.))
-            .child(div().flex().flex_col().child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverSettings.tab.welcome"))).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child("Show people who join the server your rules, and optionally a short form to introduce themselves. Only people who join after you switch it on are asked.")))
+            .child(div().flex().flex_col().child(div().font_family(DISPLAY_FONT).text_size(px(26.)).line_height(px(39.)).font_weight(FontWeight::MEDIUM).text_color(ink).child(t("serverSettings.tab.welcome"))).child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(t("welcome.subtitle"))))
             .child(
                 div()
                     .id("wf-enabled")
@@ -2975,6 +3464,7 @@ impl Shell {
                     .child(div().min_h(px(169.)).px(px(14.)).py(px(10.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).child(w.rules.clone())),
             )
             .child(form)
+            .child(picker)
             .child(
                 div().flex().child(
                     div()
@@ -2990,9 +3480,10 @@ impl Shell {
                         .text_color(rgb(0x15121f))
                         .when(saving, |d| d.opacity(0.5))
                         .when(!saving, |d| d.cursor_pointer().on_click(cx.listener(|this, _, _, cx| this.save_welcome(cx))))
-                        .child(if saving { "Saving…" } else { "Save Changes" }),
+                        .child(t(if saving { "serverRoles.saving" } else { "serverOverview.save" })),
                 ),
             )
+            .children(answers)
             .into_any_element()
     }
 
@@ -3145,7 +3636,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(px(12.))
-                        .child(secondary("am-refresh".into()).child(String::from("Refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("automod", cx))))
+                        .child(secondary("am-refresh".into()).child(t("automod.refresh")).on_click(cx.listener(|this, _, _, cx| this.ss_refresh("automod", cx))))
                         .when(manage && s.automod_draft.is_none(), |d| d.child(primary("am-create".into()).child(ui::icon("plus", 16., on_accent)).child(div().ml(px(6.)).child(t("automod.createRule"))).on_click(cx.listener(|this, _, _, cx| this.start_automod_draft(None, cx))))),
                 ),
         );
@@ -3277,7 +3768,7 @@ impl Shell {
                         }
                         cx.notify();
                     })))
-                    .child(primary("am-save".into()).when(saving, |d| d.opacity(0.5)).child(if saving { "Saving…" } else if new { "Create Rule" } else { "Save Rule" }).when(!saving, |d| d.on_click(cx.listener(|this, _, _, cx| this.save_automod(cx))))),
+                    .child(primary("am-save".into()).when(saving, |d| d.opacity(0.5)).child(t(if saving { "serverRoles.saving" } else if new { "automod.createRule" } else { "automod.saveRule" })).when(!saving, |d| d.on_click(cx.listener(|this, _, _, cx| this.save_automod(cx))))),
             );
             page = page.child(form);
         }
@@ -3333,7 +3824,7 @@ impl Shell {
                                     .text_size(px(13.))
                                     .text_color(rgb(0xb5bac1))
                                     .when(manage, |d| d.cursor_pointer().child(checkbox(enabled, false)).on_click(cx.listener(move |this, _, _, cx| this.toggle_automod(id1.clone(), !enabled, cx))))
-                                    .child(if enabled { "Enabled" } else { "Disabled" }),
+                                    .child(t(if enabled { "automod.enabled" } else { "automod.disabled" })),
                             )
                             .when(manage, |d| {
                                 d.child(secondary(SharedString::from(format!("am-edit-{id}"))).child(ui::icon("pencil", 14., ink)).child(t("automod.edit")).on_click(cx.listener(move |this, _, _, cx| this.start_automod_draft(Some(rule.clone()), cx))))
@@ -3560,7 +4051,7 @@ impl Shell {
                     let id = r["id"].as_str().unwrap_or_default().to_string();
                     let open = r["status"] == "open";
                     let status = r["status"].as_str().unwrap_or_default().to_uppercase();
-                    let when = r["createdAt"].as_str().and_then(crate::model::parse_time).map(|t| t.with_timezone(&chrono::Local).format("%-m/%-d/%Y, %-I:%M:%S %p").to_string()).unwrap_or_default();
+                    let when = r["createdAt"].as_str().and_then(crate::model::parse_time).map(|t| t.with_timezone(&chrono::Local).format(if crate::i18n::locale() == "tr" { "%d.%m.%Y %H:%M:%S" } else { "%-m/%-d/%Y, %-I:%M:%S %p" }).to_string()).unwrap_or_default();
                     let (id1, id2) = (id.clone(), id.clone());
                     let resolve = move |this: &mut Self, id: String, status: &'static str, delete: bool, cx: &mut Context<Self>| {
                         this.ss_call(move |c| c.settings_patch("/api/reports", json!({ "reportId": id, "status": status, "deleteMessage": delete })), move |this, cx| {
@@ -3618,6 +4109,88 @@ impl Shell {
     }
 
     /// runImport(): POST /api/servers/<id>/import, then the servers reload.
+    /// import-assets: the guild's custom emoji and stickers, with the bot token.
+    fn run_import_assets(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.server_settings.as_mut() else { return };
+        s.importing_assets = true;
+        let path = format!("/api/servers/{}/import-assets", url::form_urlencoded::byte_serialize(s.server_id.as_bytes()).collect::<String>());
+        let body = json!({ "guildId": s.tpl_guild.read(cx).text().trim(), "botToken": s.tpl_token.read(cx).text().trim(), "includeEmojis": s.assets_emojis, "includeStickers": s.assets_stickers });
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { client.settings_post(&path, body) }).await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.server_settings.as_mut() {
+                    s.importing_assets = false;
+                }
+                match result {
+                    Ok(v) => {
+                        let n = |k: &str| v[k].as_i64().unwrap_or(0).to_string();
+                        this.load_servers(cx);
+                        this.server_notice(tv("discordImport.assetsDone", &[("emojis", &n("importedEmojis")), ("stickers", &n("importedStickers")), ("dupes", &n("skippedDuplicates")), ("lottie", &n("skippedLottie"))]), cx);
+                    }
+                    Err(e) => this.server_notice(if e.to_string().is_empty() { "Asset import failed.".into() } else { e.to_string() }, cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// The DiscordChatExporter file: read and parsed here, sent with Import.
+    fn pick_archive(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let parsed = cx.background_executor().spawn(async move { std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) }).await;
+            this.update(cx, |this, cx| {
+                let invalid = parsed.is_none();
+                if let Some(s) = this.server_settings.as_mut() {
+                    s.archive_name = name;
+                    s.archive_data = parsed;
+                }
+                if invalid {
+                    this.server_notice("Invalid JSON file.".into(), cx);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn run_import_archive(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.server_settings.as_mut() else { return };
+        let Some(archive) = s.archive_data.clone() else { return };
+        s.importing_archive = true;
+        let path = format!("/api/servers/{}/import-archive", url::form_urlencoded::byte_serialize(s.server_id.as_bytes()).collect::<String>());
+        let mut body = json!({ "archive": archive });
+        if !s.archive_channel.is_empty() {
+            body["targetChannelId"] = json!(s.archive_channel);
+        }
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx.background_executor().spawn(async move { client.settings_post(&path, body) }).await;
+            this.update(cx, |this, cx| {
+                if let Some(s) = this.server_settings.as_mut() {
+                    s.importing_archive = false;
+                }
+                match result {
+                    Ok(v) => {
+                        this.load_servers(cx);
+                        this.server_notice(tv("discordImport.archiveDone", &[("count", &v["imported"].as_i64().unwrap_or(0).to_string()), ("channel", v["channelName"].as_str().unwrap_or_default()), ("dupes", &v["skippedDuplicates"].as_i64().unwrap_or(0).to_string())]), cx);
+                    }
+                    Err(e) => this.server_notice(if e.to_string().is_empty() { "Archive import failed.".into() } else { e.to_string() }, cx),
+                }
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
     fn run_import(&mut self, body: Value, cx: &mut Context<Self>) {
         let Some(s) = self.server_settings.as_mut() else { return };
         s.importing = true;
@@ -3674,9 +4247,9 @@ impl Shell {
         let button = |id: &'static str, label: String, enabled: bool| div().id(id).h(px(36.)).px(px(18.)).rounded(px(8.)).bg(lavender).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(on_accent).when(!enabled, |d| ui::faded(d, lavender, on_accent, Theme::panel())).when(enabled, |d| d.cursor_pointer()).child(label);
         let busy = s.importing;
         let main_w = 820f32.max(0.);
-        let col_w = (main_w - 34. - 24.) / 3.;
+        let col_w = (main_w - 34. - 36.) / 4.;
         let mut grid = div().pt(px(4.)).flex().flex_wrap().gap(px(12.));
-        for (id, title, desc) in STARTER_TEMPLATES {
+        for (id, icon) in STARTER_TEMPLATES {
             grid = grid.child(
                 div()
                     .id(SharedString::from(format!("tpl-{id}")))
@@ -3690,17 +4263,43 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(lavender).child(title))
-                    .child(div().opacity(0.75).text_size(px(11.)).line_height(px(16.5)).text_color(ink).child(desc))
+                    .child(div().text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(lavender).child(format!("{icon} {}", t(&format!("template.{id}.title")))))
+                    .child(div().opacity(0.75).text_size(px(11.)).line_height(px(16.5)).text_color(ink).child(t(&format!("template.{id}.desc"))))
                     .when(!busy, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.run_import(json!({ "mode": "template", "templateId": id }), cx)))),
             );
         }
         let link_ok = !busy && !s.tpl_link.read(cx).text().trim().is_empty();
         let discord_ok = !busy && !s.tpl_guild.read(cx).text().trim().is_empty() && !s.tpl_token.read(cx).text().trim().is_empty();
+        let assets_ok = !s.importing_assets && (s.assets_emojis || s.assets_stickers) && !s.tpl_guild.read(cx).text().trim().is_empty() && !s.tpl_token.read(cx).text().trim().is_empty();
+        let archive_ok = !s.importing_archive && s.archive_data.is_some();
         let json_ok = !busy && !s.tpl_json.read(cx).value().trim().is_empty();
         let label = |text: &str| div().opacity(0.7).text_size(px(12.)).line_height(px(16.)).text_color(ink).child(text.to_string());
         let half = (main_w - 34. - 12.) / 2.;
         let server_c = server.clone();
+        let channel_name = |id: &str| server.channels.iter().find(|c| c.id == id).map(|c| format!("#{}", c.name)).unwrap_or_else(|| t("discordImport.createNewChannel"));
+        let mut archive_select = div().relative().child(
+            div().id("tpl-archive-chan").w_full().h(px(36.)).px(px(10.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().justify_between().text_size(px(12.)).text_color(ink).cursor_pointer().child(channel_name(&s.archive_channel)).child(ui::icon("chevron-down", 12., ink)).on_click(cx.listener(|this, _, _, cx| {
+                if let Some(s) = this.server_settings.as_mut() {
+                    s.archive_open = !s.archive_open;
+                }
+                cx.notify();
+            })),
+        );
+        if s.archive_open {
+            let mut menu = div().absolute().top(px(38.)).left_0().w_full().max_h(px(220.)).overflow_hidden().p(px(4.)).rounded(px(8.)).bg(Theme::panel()).border_1().border_color(Theme::line()).shadow(ui::card_shadow()).flex().flex_col();
+            let mut options: Vec<(String, String)> = vec![(String::new(), t("discordImport.createNewChannel"))];
+            options.extend(server.channels.iter().filter(|c| c.kind == "text" || c.kind == "announcement").map(|c| (c.id.clone(), format!("#{}", c.name))));
+            for (n, (id, label)) in options.into_iter().enumerate() {
+                menu = menu.child(div().id(SharedString::from(format!("tpl-chan-{n}"))).px(px(10.)).py(px(6.)).rounded(px(6.)).text_size(px(12.)).text_color(ink).cursor_pointer().hover(|s| s.bg(gpui::white().opacity(0.08))).child(label).on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(s) = this.server_settings.as_mut() {
+                        s.archive_channel = id.clone();
+                        s.archive_open = false;
+                    }
+                    cx.notify();
+                })));
+            }
+            archive_select = archive_select.child(gpui::deferred(menu).with_priority(3));
+        }
         div()
             .flex()
             .flex_col()
@@ -3727,6 +4326,48 @@ impl Shell {
                         let body = json!({ "mode": "discord", "guildId": s.tpl_guild.read(cx).text().trim(), "botToken": s.tpl_token.read(cx).text().trim() });
                         this.run_import(body, cx);
                     }))))),
+            )
+            .child(
+                card()
+                    .child(h3("smile", 0xfbbf24, t("discordImport.assetsTitle")))
+                    .child(small(t("discordImport.assetsDesc")))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(16.))
+                            .text_size(px(12.))
+                            .text_color(ink)
+                            .child(div().id("tpl-inc-emoji").flex().items_center().gap(px(8.)).cursor_pointer().child(checkbox(s.assets_emojis, false)).child(t("discordImport.includeEmojis")).on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(s) = this.server_settings.as_mut() {
+                                    s.assets_emojis = !s.assets_emojis;
+                                }
+                                cx.notify();
+                            })))
+                            .child(div().id("tpl-inc-sticker").flex().items_center().gap(px(8.)).cursor_pointer().child(checkbox(s.assets_stickers, false)).child(t("discordImport.includeStickers")).on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(s) = this.server_settings.as_mut() {
+                                    s.assets_stickers = !s.assets_stickers;
+                                }
+                                cx.notify();
+                            }))),
+                    )
+                    .child(div().flex().child(button("tpl-assets-go", if s.importing_assets { t("discordImport.assetsImporting") } else { t("discordImport.assetsButton") }, assets_ok).when(assets_ok, |d| d.on_click(cx.listener(|this, _, _, cx| this.run_import_assets(cx)))))),
+            )
+            .child(
+                card()
+                    .child(h3("message-square", 0xa78bfa, t("discordImport.archiveTitle")))
+                    .child(small(t("discordImport.archiveDesc")))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(12.))
+                            .child(div().w(px(half)).child(label(&t("discordImport.targetChannel"))).child(div().mt(px(4.)).child(archive_select)))
+                            .child(div().w(px(half)).child(label(&t("discordImport.pickJson"))).child(div().mt(px(4.)).child(
+                                div().id("tpl-archive-pick").w_full().h(px(36.)).px(px(10.)).rounded(px(6.)).bg(Theme::paper()).border_1().border_color(Theme::line()).flex().items_center().gap(px(8.)).text_size(px(12.)).text_color(ink).cursor_pointer().child(div().px(px(8.)).py(px(2.)).rounded(px(4.)).bg(gpui::white().opacity(0.1)).child((if crate::i18n::locale() == "tr" { "Dosya seç" } else { "Choose File" }))).child(div().text_color(muted).child(if s.archive_name.is_empty() { (if crate::i18n::locale() == "tr" { "Dosya seçilmedi" } else { "No file chosen" }).to_string() } else { s.archive_name.clone() })).on_click(cx.listener(|this, _, _, cx| this.pick_archive(cx))),
+                            ))),
+                    )
+                    .children((!s.archive_name.is_empty()).then(|| div().opacity(0.7).text_size(px(12.)).line_height(px(16.)).text_color(ink).child(s.archive_name.clone())))
+                    .child(div().flex().child(button("tpl-archive-go", if s.importing_archive { t("discordImport.archiveImporting") } else { t("discordImport.archiveButton") }, archive_ok).when(archive_ok, |d| d.on_click(cx.listener(|this, _, _, cx| this.run_import_archive(cx)))))),
             )
             .child(
                 card()
@@ -3766,7 +4407,7 @@ impl Shell {
             "audit_log" => t("serverSettings.tab.auditLog"),
             "bans" => t("serverSettings.tab.bans"),
             "automod" => t("serverSettings.tab.automod"),
-            "community" => "Enable Community".into(),
+            "community" => t("serverSettings.tab.enableCommunity"),
             _ => t("serverSettings.tab.templates"),
         };
         let base = self.client.base().to_string();
@@ -3781,4 +4422,16 @@ impl Shell {
             .child(div().flex().child(div().id("ss-web").h(px(38.25)).px(px(18.)).rounded(px(8.)).bg(Theme::lavender()).flex().items_center().text_size(px(13.5)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0x15121f)).cursor_pointer().child("Open on the web").on_click(move |_, _, cx| cx.open_url(&base))))
             .into_any_element()
     }
+}
+
+/// `serverProfile.est` with the creation month as `toLocaleDateString(locale, {month:"short", year:"numeric"})`.
+fn est_text(created_at: &str) -> String {
+    let (y, m) = (created_at.get(0..4).unwrap_or(""), created_at.get(5..7).and_then(|m| m.parse::<usize>().ok()).unwrap_or(0));
+    if y.is_empty() || m == 0 || m > 12 {
+        return String::new();
+    }
+    let tr = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+    let en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let name = if crate::i18n::locale() == "tr" { tr[m - 1] } else { en[m - 1] };
+    tv("serverProfile.est", &[("date", &format!("{name} {y}"))])
 }

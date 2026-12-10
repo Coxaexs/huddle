@@ -94,8 +94,8 @@ impl Shell {
         if PRESETS.len() % 3 != 0 {
             presets = presets.child(row);
         }
-        let small_button = |id: &'static str, label: &'static str, color: Hsla, bg: Hsla, border: Hsla| {
-            div().id(id).px(px(10.)).py(px(4.)).rounded(px(4.)).bg(bg).border_1().border_color(border).text_size(px(12.)).line_height(px(16.)).text_color(color).cursor_pointer().child(label)
+        let small_button = |id: &'static str, label: &str, color: Hsla, bg: Hsla, border: Hsla| {
+            div().id(id).px(px(10.)).py(px(4.)).rounded(px(4.)).bg(bg).border_1().border_color(border).text_size(px(12.)).line_height(px(16.)).text_color(color).cursor_pointer().child(label.to_string())
         };
         let rose = rgb(0xfb7185);
         let code = |text: &str| div().font_family(crate::theme::MONO_FONT).text_size(px(11.)).text_color(rgb(0xa5b4fc)).child(text.to_string());
@@ -150,12 +150,12 @@ impl Shell {
                                     div()
                                         .flex()
                                         .gap(px(8.))
-                                        .child(small_button("css-copy", "Copy CSS", grey3.into(), white.opacity(0.05), line).on_click(cx.listener(|this, _, _, cx| {
+                                        .child(small_button("css-copy", &t("settings.css.copy"), grey3.into(), white.opacity(0.05), line).on_click(cx.listener(|this, _, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(crate::theme::load_client_css().css));
-                                            this.settings_note("CSS copied to clipboard!", cx);
+                                            this.settings_note(&t("settings.css.copied"), cx);
                                         })))
                                         .child(
-                                            small_button("css-clear", "Clear CSS", rose.into(), Hsla::from(rgb(0xf43f5e)).opacity(0.1), Hsla::from(rgb(0xf43f5e)).opacity(0.2))
+                                            small_button("css-clear", &t("settings.css.clear"), rose.into(), Hsla::from(rgb(0xf43f5e)).opacity(0.1), Hsla::from(rgb(0xf43f5e)).opacity(0.2))
                                                 .on_click(cx.listener(|this, _, window, cx| this.save_client_css(String::new(), false, window, cx))),
                                         ),
                                 ),

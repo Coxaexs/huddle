@@ -228,8 +228,9 @@ impl Shell {
 
         let materials: Vec<AnyElement> = MATERIALS
             .iter()
-            .map(|(id, name)| {
+            .map(|(id, _)| {
                 let pick = id.to_string();
+                let name = t(&format!("settings.dice.mat.{id}"));
                 chip(SharedString::from(format!("dice-mat-{id}")), prefs.material == *id, 148.)
                     .py(px(9.))
                     .px(px(8.))
@@ -247,8 +248,9 @@ impl Shell {
         );
         let textures: Vec<AnyElement> = TEXTURES
             .iter()
-            .map(|(id, name)| {
+            .map(|(id, _)| {
                 let pick = id.to_string();
+                let name = t(&format!("settings.dice.tex.{id}"));
                 chip(SharedString::from(format!("dice-tex-{id}")), prefs.texture == *id, 122.)
                     .py(px(9.))
                     .px(px(8.))
@@ -266,7 +268,7 @@ impl Shell {
         );
 
         // The test rolls play the 3D dice, which this app does not have yet.
-        let test = |id: &'static str, text: &'static str, border: Hsla, color: Hsla, cx: &mut Context<Self>| {
+        let test = |id: &'static str, text: String, border: Hsla, color: Hsla, cx: &mut Context<Self>| {
             div()
                 .id(id)
                 .px(px(14.))
@@ -294,10 +296,10 @@ impl Shell {
                         .flex()
                         .flex_wrap()
                         .gap(px(10.))
-                        .child(test("dice-1d20", "🎲 Roll 1d20 (Solo Die)", line, white, cx))
-                        .child(test("dice-2d20", "🎲 Roll 2d20 (Pair Clatter)", line, white, cx))
-                        .child(test("dice-4d6", "🎲 Roll 4d6 (Cascade)", line, white, cx))
-                        .child(test("dice-10d6", "🎲 Roll 10d6 (10-Dice Chorus)", line, white, cx)),
+                        .child(test("dice-1d20", t("settings.dice.roll1d20"), line, white, cx))
+                        .child(test("dice-2d20", t("settings.dice.roll2d20"), line, white, cx))
+                        .child(test("dice-4d6", t("settings.dice.roll4d6"), line, white, cx))
+                        .child(test("dice-10d6", t("settings.dice.roll10d6"), line, white, cx)),
                 )
                 .into_any_element(),
         );
@@ -311,8 +313,8 @@ impl Shell {
                         .flex()
                         .flex_wrap()
                         .gap(px(10.))
-                        .child(test("dice-nat1", "💥 Test Nat 1 (Critical Fumble)", rgba(0xff444466).into(), rgb(0xff8888).into(), cx))
-                        .child(test("dice-nat20", "✨ Test Nat 20 (Critical Triumph)", rgba(0xffd70080).into(), rgb(0xffd700).into(), cx)),
+                        .child(test("dice-nat1", t("settings.dice.testNat1"), rgba(0xff444466).into(), rgb(0xff8888).into(), cx))
+                        .child(test("dice-nat20", t("settings.dice.testNat20"), rgba(0xffd70080).into(), rgb(0xffd700).into(), cx)),
                 )
                 .into_any_element(),
         );
@@ -340,7 +342,7 @@ impl Shell {
                 .child(code("/roll 2d20 metal skulls"))
                 .child(",")
                 .child(code("/roll 4d6 wood"))
-                .child(", or")
+                .child(format!(", {}", t("settings.dice.shortcutsOr")))
                 .child(code("/roll 1d20 ruby glass"))
                 .child(".")
                 .into_any_element(),

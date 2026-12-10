@@ -178,6 +178,7 @@ impl Shell {
         let button_w = if count > 0. { (34. - (natural - room).max(0.) / count).clamp(18., 34.) } else { 34. };
 
         let mut right = div().flex_1().min_w_0().flex().items_center().justify_end().gap(px(3.)).children(self.render_stage_controls(cx));
+        right = right.children(self.render_widget_area("header", window, cx));
         if dock {
             right = right.child(self.render_tabletop_dock_button(cx));
         }

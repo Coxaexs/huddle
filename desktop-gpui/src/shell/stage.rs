@@ -38,7 +38,7 @@ impl Shell {
         }
         let name = self.channel_by_id(&channel_id).map(|c| c.name.clone()).unwrap_or_default();
         let composer = cx.new(|cx| {
-            TextArea::new(tv("composer.messageAria", &[("channel", &(name).to_string())]), cx).text(14., 21.).max_lines(6).placeholder_color(rgb(0x5a5275))
+            TextArea::new(tv("voice.chat.placeholder", &[("channel", &name.to_string())]), cx).text(14., 21.).max_lines(6).placeholder_color(rgb(0x5a5275))
         });
         let id = channel_id.clone();
         let sub = cx.subscribe_in(&composer, window, move |this, composer, event, _window, cx| match event {
@@ -98,7 +98,7 @@ impl Shell {
                     .cursor_pointer()
                     .when(active, |d| d.bg(Theme::card()).text_color(Theme::lavender()))
                     .when(!active, |d| d.text_color(Theme::quiet()).hover(|s| s.text_color(Theme::ink())))
-                    .child(view)
+                    .child(t(&format!("header.view.{view}")))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         // stage-topbar.tsx: map brings the battlemap up when it is not showing.
                         if view == "map" && !this.battlemap.shown {
@@ -953,7 +953,6 @@ impl Shell {
             .child({
                 let focused = self.stage.as_ref().and_then(|s| s.focused.clone()).filter(|k| self.videos.contains_key(k));
                 button("sb-grid", "layout-grid")
-                    .when(focused.is_none(), |d| d.bg(Theme::lavender_muted()).border_color(Hsla::from(Theme::lavender()).opacity(0.35)))
                     .tooltip(ui::tooltip(t(if focused.is_some() { "voiceStage.showGrid" } else { "voiceStage.focusStream" })))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let first = this.videos.keys().next().cloned();
@@ -962,16 +961,16 @@ impl Shell {
                         }
                         cx.notify();
                     }))
-            });
-        let row2 = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
+            })
             .child(
                 button("sb-games", "gamepad-2")
                     .tooltip(ui::tooltip(t("voiceStage.activities")))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_activities(cx))),
-            )
+            );
+        let row2 = div()
+            .flex()
+            .items_center()
+            .gap(px(6.))
             .child(
                 div()
                     .relative()
@@ -1352,7 +1351,7 @@ impl Shell {
     pub(super) fn stage_subtitle(&self) -> Option<String> {
         let stage = self.stage.as_ref()?;
         let n = self.rooms.get(&stage.channel_id).map_or(0, Vec::len) as i64;
-        Some(tc("voiceStage.inCall", n, &[]))
+        Some(format!("· {}", tc("header.inCall", n, &[])))
     }
 }
 

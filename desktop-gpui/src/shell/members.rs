@@ -75,6 +75,7 @@ impl Shell {
             .border_color(Theme::line())
             .pt(px(20.))
             .px(px(14.))
+            .children(self.render_widget_area("members-top", window, cx))
             .child(
                 div()
                     .flex_none()
@@ -266,6 +267,7 @@ impl gpui::Render for Shell {
         self.players_tick(window);
         self.speech_tick(window, cx);
         self.qa_tick(cx);
+        self.widgets_tick(cx);
         // HOFFLE_DEV_ACTIVITIES=<png>: the activities panel open, and its own picture 10 s later.
         static DEV_ACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if let Ok(path) = std::env::var("HOFFLE_DEV_ACTIVITIES")
@@ -1022,6 +1024,8 @@ impl gpui::Render for Shell {
             .flex()
             .bg(Theme::rail_bg())
             .text_color(Theme::ink())
+            // Customize's tray takes the bottom 280px (`--customize-h`).
+            .when(self.widgets_customizing(), |d| d.pb(px(280.)))
             .child(
                 // The rail and the sidebar share the user card, which overlaps both.
                 div()
@@ -1071,6 +1075,7 @@ impl gpui::Render for Shell {
             .children(self.render_context_menu(window, cx))
             .children(self.render_toasts(cx))
             .children(self.render_settings(window, cx))
+            .children(self.render_customize_bar(window, cx))
             .children(self.render_events(window, cx))
             .children(self.render_poll_dialog(window, cx))
             .children(self.render_chperm(window, cx))

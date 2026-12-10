@@ -80,6 +80,7 @@ mod help;
 mod dock;
 mod second_screen;
 mod party_stash;
+mod widgets;
 mod accounts;
 mod directory;
 mod tutorial;
@@ -363,6 +364,7 @@ pub struct Shell {
     add_account: Option<accounts::AddAccount>,
     /// The party stash dialog, while open.
     party_stash: Option<party_stash::PartyStash>,
+    widgets: widgets::Widgets,
     /// The Help dialog.
     help: Option<help::Help>,
     /// The tabletop dock's panel is open, under the dice button there.
@@ -775,6 +777,7 @@ impl Shell {
             second_screen: None,
             second_screen_open: false,
             party_stash: None,
+            widgets: Default::default(),
             accounts: Default::default(),
             add_account: None,
             directory: None,
@@ -1811,6 +1814,7 @@ impl Shell {
             "activity" => self.on_activity(&value, cx),
             "battlemap" => self.on_battlemap(&value),
             "dnd-stash" => self.on_dnd_stash(&value, cx),
+            "bot-widget" => self.on_bot_widget(&value, cx),
             // The Living Room's poses, venue and shared things, and the club's lights (use-hub.ts).
             "lounge" | "lounge-state" | "lounge-venue" | "lounge-shared" | "club" | "club-desk" | "club-fx" => self.on_lounge(&value),
             "dice-roll" => {

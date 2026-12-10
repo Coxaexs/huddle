@@ -324,7 +324,7 @@ impl Shell {
             .justify_between()
             .gap(px(8.))
             .pb(px(8.))
-            .mb(px(4.))
+            .mb(px(12.))
             .border_b_1()
             .border_color(Theme::line())
             .child(

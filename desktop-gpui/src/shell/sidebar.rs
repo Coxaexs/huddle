@@ -507,7 +507,7 @@ impl Shell {
                 .child(
                     div()
                         .flex_none()
-                        .max_w(px(42.5))
+                        .whitespace_nowrap()
                         .px(px(6.))
                         .py(px(1.))
                         .rounded(px(6.))
@@ -519,6 +519,8 @@ impl Shell {
                         .text_color(gpui::rgb(0x34d399))
                         .child(tv("chat.renderer.activeCount", &[("count", &(people.len().max(1)).to_string())])),
                 )
+                // `.channel-delete` (the hover-only ×) keeps its 17px even unseen.
+                .when(self.can_arrange_channels(), |d| d.child(div().flex_none().w(px(17.))))
                 .on_click({
                     let id = channel.id.clone();
                     cx.listener(move |this, _, window, cx| this.open_stage(id.clone(), window, cx))

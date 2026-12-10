@@ -85,6 +85,10 @@ pub struct Server {
     pub raid_mode: bool,
     /// 0 none, 1 low, 2 medium, 3 high.
     pub verification_level: i64,
+    /// When the server was made (profile card: "Est. …").
+    pub created_at: String,
+    /// Public directory category (DISCOVER_CATEGORIES); empty means community.
+    pub discover_category: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -97,6 +101,16 @@ pub struct Role {
     pub position: i64,
     /// An emoji, or an image URL (lib/role-icon.ts).
     pub icon: Option<String>,
+    /// Offered on the welcome screen / Pick your roles (lib/role-picker.ts).
+    pub pick: Option<RolePickInfo>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct RolePickInfo {
+    pub emoji: String,
+    pub note: String,
+    pub order: i64,
 }
 
 /// lib/permissions.ts flags this client checks.
