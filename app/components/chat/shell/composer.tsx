@@ -15,7 +15,7 @@ import { showToast } from "../../toast";
 import { type GameKind } from "@/lib/games";
 import { saveMessageFont, type MessageFont } from "@/lib/text-style";
 import { type Member, type PublicUser } from "@/lib/users";
-import { Image as ImageIcon, Radio, Smile, Vote, Gamepad2, Type, ChevronUp, AtSign, Send, ShieldAlert, Timer, EyeOff } from "lucide-react";
+import { Image as ImageIcon, Radio, Smile, Vote, Gamepad2, Type, ChevronUp, AtSign, Send, ShieldAlert, Timer, EyeOff, Music } from "lucide-react";
 import { Avatar } from "../../avatar";
 import { GifPicker } from "../../gif-picker";
 import { StyledText } from "../../message-body";
@@ -27,6 +27,7 @@ import { channelKindLabel, channelKindIcon } from "../channel-kind";
 import { EmojiPicker } from "../../emoji-picker";
 import { SlashMenu } from "../../slash-menu";
 import { type SlashCommand } from "../../../lib/commands";
+import { type SongSuggest } from "../../../hooks/chat-shell/use-song-suggest";
 import { VoiceRecordButton, VoiceRecordingBar } from "../../voice-message";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import type { ClientEvent, VoiceParticipant, RecordingState } from "@/lib/protocol";
@@ -46,6 +47,7 @@ export function Composer({
   setSlashIndex,
   pickCommand,
   slashMatches,
+  songSuggest,
   voice,
   mentionActive,
   tagQuery,
@@ -125,6 +127,7 @@ export function Composer({
   setSlashIndex: Dispatch<SetStateAction<number>>;
   pickCommand: (index: number, fromKeyboard?: boolean) => void;
   slashMatches: SlashCommand[];
+  songSuggest?: SongSuggest;
   voice: VoiceApi;
   mentionActive: boolean;
   tagQuery: { trigger: "@" | "#"; query: string; start: number; } | null;
@@ -228,6 +231,31 @@ export function Composer({
                     }
                     inVoice={Boolean(voice.channelId)}
                   />
+                )}
+
+                {songSuggest?.active && (
+                  <div className="mention-menu song-suggest-menu" role="listbox" aria-label={t("composer.songSuggest.title")}>
+                    <div className="mention-section">{t("composer.songSuggest.title")}</div>
+                    {songSuggest.songs.map((name, index) => {
+                      const active = index === songSuggest.highlighted;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          className={`mention-item ${active ? "active" : ""}`}
+                          onMouseEnter={() => songSuggest.setHighlighted(index)}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => songSuggest.pick(name)}
+                        >
+                          <Music size={16} className="mention-channel-icon" />
+                          <span className="mention-primary">{name}</span>
+                          {active && <span className="mention-note">{t("composer.songSuggest.hint")}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
 
                 {mentionActive && (

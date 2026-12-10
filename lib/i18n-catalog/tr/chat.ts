@@ -124,6 +124,8 @@ export const chat: Record<keyof typeof en, string> = {
   "composer.createPoll": "Anket Oluştur",
   "composer.playGames": "Oyun Oyna",
   "composer.slashCommands": "Eğik Çizgi Komutları",
+  "composer.songSuggest.title": "Çalmaya hazır şarkılar",
+  "composer.songSuggest.hint": "Seçmek için Tab",
   "composer.moreOptions": "Diğer seçenekler",
   "composer.moreTools": "Daha fazla araç",
   "composer.openEmojiPicker": "Emoji Seçiciyi Aç",

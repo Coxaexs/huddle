@@ -72,7 +72,7 @@ export function renderChatMain(v: ShellRenderState) {
     setSavedOpen, setSearchOpen, setSearchQuery, setSearchResults, setSettingsOpen, setSlashIndex,
     setStageChannelId, setStreamVolume, setTtsSpeakingId, setUnreadBarVisible, setVoiceChatOpen,
     setVoiceViewMode, shiftPressed, showCustomConfirm, showJumpLatest, slashActive, slashIndex,
-    slashMatches, stageChannel, startDmCall, startGame, streamPreferenceFor, subscribeVoiceChat,
+    slashMatches, songSuggest, stageChannel, startDmCall, startGame, streamPreferenceFor, subscribeVoiceChat,
     tagQuery, toggleBattlemap, togglePin, togglePinDm, toggleReaction, toggleSaved,
     toggleStreamMute, touchInput, ttsSpeakingId, typingNames, unreadBarVisible, unreadMarker,
     unreadMentionTotal, unseenCount, user, voice, voiceChannels, voiceChatOpen, voiceParticipants,
@@ -658,6 +658,7 @@ export function renderChatMain(v: ShellRenderState) {
       setSlashIndex={setSlashIndex}
       pickCommand={pickCommand}
       slashMatches={slashMatches}
+      songSuggest={songSuggest}
       voice={voice}
       mentionActive={mentionActive}
       tagQuery={tagQuery}

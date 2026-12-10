@@ -123,6 +123,8 @@ export const chat = {
   "composer.createPoll": "Create Poll",
   "composer.playGames": "Play Games",
   "composer.slashCommands": "Slash Commands",
+  "composer.songSuggest.title": "Songs ready to play",
+  "composer.songSuggest.hint": "Tab to pick",
   "composer.moreOptions": "More options",
   "composer.moreTools": "More tools",
   "composer.openEmojiPicker": "Open Emoji Picker",

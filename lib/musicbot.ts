@@ -392,6 +392,17 @@ export async function searchSongs(query: string): Promise<SongResult[]> {
     }));
 }
 
+/** Up to 10 song names the bot already has (downloaded, or with saved lyrics) that match the text. */
+export async function songSuggestions(query: string): Promise<string[]> {
+  const data = (await botFetch(
+    `/api/autocomplete?${new URLSearchParams({ q: query })}`,
+    await botSession(),
+  )) as unknown;
+  return (Array.isArray(data) ? data : [])
+    .filter((name): name is string => typeof name === "string" && name.trim().length > 0)
+    .slice(0, 10);
+}
+
 export interface RoomPlaylist {
   name: string;
   count: number;

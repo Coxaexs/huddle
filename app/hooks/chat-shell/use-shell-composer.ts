@@ -13,6 +13,7 @@ import { bigUploadStatus } from "../../lib/big-upload";
 import { NORMAL_UPLOAD_MAX_BYTES } from "@/lib/big-upload-key";
 import { disableWebPush } from "../../lib/web-push";
 import { matchCommands } from "../../lib/commands";
+import { useSongSuggest } from "./use-song-suggest";
 import { useVoiceRecorder } from "../../components/voice-message";
 import { useChannelServerActions } from "../use-channel-server-actions";
 import type { PublicBotMenu } from "@/lib/bot-menus";
@@ -55,6 +56,13 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
     [slashOpen, draft, features.recordSessions, botCommands, activeDisabledModules],
   );
   const slashActive = slashOpen && !draft.includes(" ") && slashMatches.length > 0;
+  // `/play some na…` lists songs the bot already has, like Discord.
+  const songSuggest = useSongSuggest(
+    draft,
+    !inDmHome && !activeDisabledModules.includes("music") && !activeDisabledModules.includes("music-bot"),
+    setDraft,
+    () => composerRef.current?.focus(),
+  );
 
   // @-mention / #-channel autocomplete for the token right before the caret.
   const [composerCaret, setComposerCaret] = useState(0);
@@ -241,6 +249,28 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
       if (event.key === "Escape") {
         event.preventDefault();
         setEmojiIndex(0);
+        return;
+      }
+    }
+    if (songSuggest.active) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        songSuggest.next();
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        songSuggest.previous();
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        songSuggest.pickHighlighted();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        songSuggest.dismiss();
         return;
       }
     }
@@ -512,7 +542,7 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
 
   return {
     ...s,
-    activeDisabledModules, slashOpen, slashMatches, slashActive, composerCaret, setComposerCaret,
+    activeDisabledModules, slashOpen, slashMatches, slashActive, songSuggest, composerCaret, setComposerCaret,
     dismissedTagAt, setDismissedTagAt, tagQuery, dmMembers, mentionMatches, mentionActive,
     pickMention, emojiShortcodeMatch, emojiMatches, emojiActive, emojiIndex, setEmojiIndex,
     pickEmojiShortcode, onComposerKeyDown, pickCommand, acceptAttachment, chooseAttachment,
