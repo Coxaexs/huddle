@@ -4508,7 +4508,10 @@ impl Shell {
                         .text_color(gpui::white())
                         .cursor_pointer()
                         .child(t("layout.customize"))
-                        .on_click(cx.listener(|this, _, _, cx| this.settings_note("The layout and widget editor is not in this app yet.", cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.close_settings(window, cx);
+                            this.open_customize(cx);
+                        })),
                 ))
                 .into_any_element(),
         );

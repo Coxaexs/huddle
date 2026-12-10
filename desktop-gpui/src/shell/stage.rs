@@ -200,7 +200,7 @@ impl Shell {
             let bar = if self.simple() {
                 div().flex_none().w(px(stage_width)).flex().justify_center().child(self.render_simple_call_buttons(true, window, cx)).into_any_element()
             } else {
-                self.render_stage_bar(stage_width, cx).into_any_element()
+                div().flex_none().w(px(stage_width)).flex().flex_col().children(self.render_widget_area("call", window, cx)).child(self.render_stage_bar(stage_width, cx)).into_any_element()
             };
             let height = f32::from(window.viewport_size().height) - 10. - 1. - 73. - if self.simple() { 77. } else { 126. } - 40.;
             let focus = self.render_focus(&key, &videos, &people, inner, height, cx);
@@ -290,7 +290,7 @@ impl Shell {
         let bar = if self.simple() {
             div().flex_none().w(px(stage_width)).flex().justify_center().child(self.render_simple_call_buttons(true, window, cx)).into_any_element()
         } else {
-            self.render_stage_bar(stage_width, cx).into_any_element()
+            div().flex_none().w(px(stage_width)).flex().flex_col().children(self.render_widget_area("call", window, cx)).child(self.render_stage_bar(stage_width, cx)).into_any_element()
         };
         // The Living Room covers the stage above the call bar (`.living-room`, inset 0, under the bar).
         let living = self.render_living_room();
