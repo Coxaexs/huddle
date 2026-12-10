@@ -538,7 +538,7 @@ impl Shell {
                 .items_center()
                 .gap(px(8.))
                 .child(div().mb(px(2.)).child(ui::icon("film", 26., white(0.4))))
-                .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(white(0.8)).child("Video playback unavailable here"))
+                .child(div().text_size(px(12.)).font_weight(FontWeight::MEDIUM).text_color(white(0.8)).child(crate::i18n::t("chat.file.videoUnavailable")))
                 .child(
                     div()
                         .id(SharedString::from(format!("{key}-fallback")))

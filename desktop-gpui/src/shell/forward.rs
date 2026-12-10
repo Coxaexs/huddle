@@ -479,7 +479,7 @@ impl Shell {
         let comment = message.text.trim();
         let (server, channel) = (field("serverName"), field("channelName"));
         let origin = (!server.is_empty() || !channel.is_empty()).then(|| {
-            format!("from {}#{}", if server.is_empty() { String::new() } else { format!("{server} · ") }, if channel.is_empty() { "chat".into() } else { channel })
+            tv("chat.forward.from", &[("origin", &format!("{}#{}", if server.is_empty() { String::new() } else { format!("{server} · ") }, if channel.is_empty() { "chat".to_string() } else { channel.to_string() }))])
         });
         let body = |id: &str, text: &str, size: f32, line: f32, color: Hsla, width: gpui::Pixels, window: &mut Window, cx: &mut Context<Self>| {
             let (font, fsize) = crate::rich::ui_font(size);

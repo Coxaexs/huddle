@@ -293,7 +293,8 @@ impl Shell {
                 this.kind_menu = None;
                 cx.notify();
             }));
-        for (kind, label, glyph, ..) in super::channel_tools::CHANNEL_KINDS {
+        for (kind, _, glyph, ..) in super::channel_tools::CHANNEL_KINDS {
+            let label = super::channel_tools::kind_label(kind);
             let category = category.clone();
             menu = menu.child(
                 div()
@@ -593,7 +594,7 @@ impl Shell {
             .child({
                 // StyledName for everyone but you ("You" is plain), then " (speaking)".
                 let style = if me { None } else { self.name_style(&person.id) };
-                let shown = if me { "You".to_string() } else { person.name().to_string() };
+                let shown = if me { crate::i18n::t("chat.overlay.you") } else { person.name().to_string() };
                 div()
                     .min_w_0()
                     .flex()

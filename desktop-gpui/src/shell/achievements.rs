@@ -837,7 +837,7 @@ impl Shell {
                     .pr(px(if earned { 52. } else { 24. }))
                     .child({
                         // Cut with "…" to fit beside the chip, as text-overflow does.
-                        let title = if hidden { "Secret achievement".to_string() } else { def.label.clone() };
+                        let title = if hidden { crate::i18n::t("achievements.secret") } else { def.label.clone() };
                         let chip_text = cat.tier_labels.get(&def.tier).cloned().unwrap_or_default().upper();
                         let chip_w = f32::from(ui::text_width(window, &chip_text, FontWeight::EXTRA_BOLD, 9.5)) + 12.;
                         let room = col_w - 2. - 24. - 46. - 12. - if earned { 52. } else { 24. } - 6. - chip_w;
@@ -864,7 +864,7 @@ impl Shell {
                     .line_height(px(16.8))
                     .text_color(muted)
                     .when(hidden, |d| d.italic())
-                    .child(if hidden { def.hint.clone().unwrap_or_else(|| "Keep exploring…".into()) } else { def.description.clone() }),
+                    .child(if hidden { def.hint.clone().unwrap_or_else(|| if crate::i18n::locale() == "tr" { "Keşfetmeye devam et…".into() } else { "Keep exploring…".into() }) } else { def.description.clone() }),
             );
         let other = b.target.is_some();
         if let Some(r) = row.filter(|_| !earned && !hidden && !other) {

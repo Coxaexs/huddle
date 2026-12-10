@@ -185,7 +185,7 @@ impl Shell {
                         this.voice_msgs.show_transcript.insert(id);
                     }
                     Err(e) => {
-                        this.voice_msgs.errors.insert(id, if e.to_string().is_empty() { "Could not transcribe that.".into() } else { e.to_string() });
+                        this.voice_msgs.errors.insert(id, if e.to_string().is_empty() { crate::i18n::t("chat.voiceMsg.transcribeError") } else { e.to_string() });
                     }
                 }
                 cx.notify();
@@ -500,7 +500,7 @@ impl Shell {
         }
         let line = match error {
             Some(e) => div().italic().text_color(muted).child(e),
-            None => div().text_color(ink).child(transcript.filter(|t| !t.is_empty()).unwrap_or_else(|| "No speech in this clip.".into())),
+            None => div().text_color(ink).child(transcript.filter(|t| !t.is_empty()).unwrap_or_else(|| crate::i18n::t("chat.voiceMsg.noSpeech"))),
         };
         Some(div().w(px(card_w)).child(player).child(div().mt(px(6.)).px(px(12.)).py(px(6.)).border_l_2().border_color(lavender).text_size(px(13.)).line_height(px(18.85)).child(line)).into_any_element())
     }

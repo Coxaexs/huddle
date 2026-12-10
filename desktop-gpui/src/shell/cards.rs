@@ -54,7 +54,7 @@ impl Shell {
 
         // The header row shrinks like Chrome's flexbox: the note circle gives way to a long title.
         let inner = f32::from(width) - 30. - 2.;
-        let text_natural = f32::from(ui::text_width(window, &subtitle, FontWeight::NORMAL, 12.8)).max(f32::from(ui::text_width(window, "Lyrics now", FontWeight::BOLD, 13.)));
+        let text_natural = f32::from(ui::text_width(window, &subtitle, FontWeight::NORMAL, 12.8)).max(f32::from(ui::text_width(window, &t("music.lyrics.title"), FontWeight::BOLD, 13.)));
         let shrunk = ui::css_shrink(&[px(30.), px(text_natural)], &[px(16.), px(0.)], px(inner - 30. - 20.));
         let icon_w = shrunk[0];
 
@@ -123,7 +123,7 @@ impl Shell {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(t("chat.renderer.musicLyrics")))
+                            .child(div().text_size(px(13.)).line_height(px(19.5)).font_weight(FontWeight::BOLD).text_color(Theme::ink()).child(t("music.lyrics.title")))
                             .when(!subtitle.is_empty(), |d| {
                                 d.child(
                                     div()
@@ -151,7 +151,7 @@ impl Shell {
             );
         if loose {
             let sample: String = lines.iter().take(2).filter_map(|l| l.get("line").and_then(Value::as_str)).map(|l| format!(" “{l}”")).collect::<Vec<_>>().join(" /");
-            card = card.child(div().mb(px(8.)).text_size(px(12.)).text_color(muted).child(format!("Matched by song name only. Is this the right song?{sample}")));
+            card = card.child(div().mb(px(8.)).text_size(px(12.)).text_color(muted).child(format!("{}{sample}", t("music.lyrics.looseHint"))));
         }
         card = card.child(rows);
         if !lines.is_empty() {
@@ -163,7 +163,7 @@ impl Shell {
                     .text_size(px(11.))
                     .line_height(px(15.4))
                     .text_color(muted)
-                    .child("Lyrics from\u{00A0}")
+                    .child(format!("{}\u{00A0}", t("music.lyrics.fromPrefix")))
                     .child(div().underline().cursor_pointer().child(if musixmatch { "Musixmatch" } else { "LRCLIB" }))
                     .on_click(move |_, _, cx| cx.open_url(&link)),
             );
@@ -274,7 +274,7 @@ impl Shell {
             Some(Value::Number(n)) => n.to_string(),
             _ => String::new(),
         };
-        let label = p.get("label").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Dice roll").to_string();
+        let label = p.get("label").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| t("dndExtra.diceRoll"));
         let roller = p.get("roller").and_then(Value::as_str).map(|r| format!(" · {r}")).unwrap_or_default();
         let expression = p.get("expression").and_then(Value::as_str).unwrap_or_default().to_string();
         let mode = p.get("mode").and_then(Value::as_str).filter(|m| !m.is_empty()).map(|m| format!(" · {m}")).unwrap_or_default();
@@ -344,7 +344,7 @@ impl Shell {
                         .line_height(px(18.6))
                         .font_weight(FontWeight::EXTRA_BOLD)
                         .text_color(gpui::white())
-                        .child(if nat20 { "NATURAL 20" } else { "NATURAL 1" }),
+                        .child(if nat20 { t("dndCard.nat20").upper() } else { t("dndCard.nat1").upper() }),
                 ),
             );
         }

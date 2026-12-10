@@ -1411,13 +1411,13 @@ impl Shell {
                     .is_some_and(|id| Some(id) == track);
                 // now-playing.tsx: a card for a track that is over says whether the room moved on.
                 let room_has_track = room.and_then(|r| self.players.get(r)).and_then(|p| p.get("track")).is_some_and(|t| !t.is_null());
-                let finished = if room_has_track { "Finished — the room has moved on." } else { "Finished." };
+                let finished = if room_has_track { t("music.np.finishedMovedOn") } else { t("music.np.finished") };
                 let (title, sub) = if playing {
                     (label, "Playing now in the voice room.".to_string())
                 } else if label.is_empty() {
-                    ("That track finished.".to_string(), finished.to_string())
+                    (t("music.np.trackFinished"), finished.to_string())
                 } else {
-                    (label, finished.to_string())
+                    (label, finished.clone())
                 };
                 Some(
                     div()
@@ -1474,7 +1474,7 @@ impl Shell {
             .map(|l| match l.as_slice() {
                 [one] => tv("chat.typing", &[("name", &(one.1).to_string())]),
                 [a, b] => tv("composer.typingTwo", &[("name1", &(a.1).to_string()), ("name2", &(b.1).to_string())]),
-                _ => "Several people are typing…".to_string(),
+                _ => tv("composer.typingMany", &[("count", &l.len().to_string())]),
             });
         let note = typing.or(self.status.as_ref().map(|s| s.to_string())).unwrap_or_default();
         // Simple has no voice-message button: the paper plane shows even when empty.
@@ -1642,7 +1642,7 @@ impl Shell {
                             .justify_center()
                             .cursor_pointer()
                             .hover(|s| s.opacity(0.9))
-                            .tooltip(ui::tooltip(if empty { "Record a voice message".to_string() } else { t("composer.sendMessage") }))
+                            .tooltip(ui::tooltip(if empty { t("chat.voiceMsg.record") } else { t("composer.sendMessage") }))
                             // `.send-button`: the paper plane in dark ink; the mic in white.
                             .child(if empty { icon("mic", 16., gpui::white()) } else { icon("send", 15., gpui::rgb(0x15121f)) })
                             .on_click(cx.listener(move |this, _, _, cx| {

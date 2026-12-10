@@ -448,7 +448,7 @@ impl Shell {
                     div()
                         .relative()
                         .group(group.clone())
-                        .child(pad(format!("sb-pad-{}", p.id), p.emoji.clone(), p.name.clone(), format!("{} - {}\n(Click to play to room)", p.name, p.description), played.as_deref() == Some(sound_id.as_str()), false).on_click(cx.listener(move |this, _, _, cx| this.soundboard_play(sid.clone(), cx))))
+                        .child(pad(format!("sb-pad-{}", p.id), p.emoji.clone(), p.name.clone(), format!("{} - {}\n{}", p.name, p.description, t("voice.soundboard.clickToPlay")), played.as_deref() == Some(sound_id.as_str()), false).on_click(cx.listener(move |this, _, _, cx| this.soundboard_play(sid.clone(), cx))))
                         .child(preview(format!("sb-prev-{}", p.id), group).on_click(move |_, _, cx| {
                             cx.stop_propagation();
                             crate::sounds::play_soundboard(Some(&pid), None);
@@ -456,7 +456,7 @@ impl Shell {
                 );
             }
             if presets.is_empty() {
-                grid = grid.child(empty(format!("No preset sounds match \u{201c}{query}\u{201d}")));
+                grid = grid.child(empty(tv("voice.soundboard.noPresetsMatch", &[("query", &query)])));
             }
         } else {
             for s in &sounds {
@@ -471,7 +471,7 @@ impl Shell {
                         .relative()
                         .group(group.clone())
                         .child(
-                            pad(format!("sb-pad-{id}"), s["emoji"].as_str().unwrap_or("🔊").to_string(), name.clone(), format!("{name}{}\n(Click to play to room)", if personal { " (your pack)" } else { "" }), played.as_deref() == Some(id.as_str()), personal)
+                            pad(format!("sb-pad-{id}"), s["emoji"].as_str().unwrap_or("🔊").to_string(), name.clone(), format!("{name}{}\n{}", if personal { t("voice.soundboard.yourPack") } else { String::new() }, t("voice.soundboard.clickToPlay")), played.as_deref() == Some(id.as_str()), personal)
                                 .on_click(cx.listener(move |this, _, _, cx| this.soundboard_play(sid.clone(), cx))),
                         )
                         .child(preview(format!("sb-prev-{id}"), group).on_click(cx.listener(move |this, _, _, cx| {
@@ -534,7 +534,7 @@ impl Shell {
                 grid = grid.child(empty(e.clone()));
             }
             if sounds.is_empty() && !b.sounds.is_empty() {
-                grid = grid.child(empty(format!("No server sounds match \u{201c}{query}\u{201d}")));
+                grid = grid.child(empty(tv("voice.soundboard.noServerMatch", &[("query", &query)])));
             }
             let personal = b.personal;
             grid = grid.child(

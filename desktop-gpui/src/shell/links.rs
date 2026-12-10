@@ -181,7 +181,7 @@ impl Shell {
     fn render_youtube(&self, message: &Message, n: usize, url: &str, id: &str, preview: Option<Preview>, column: f32, cx: &mut Context<Self>) -> AnyElement {
         let width = column.min(480.);
         let inner = width - 4. - 12. - 14.;
-        let title = preview.as_ref().map(|p| p.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| "YouTube video".into());
+        let title = preview.as_ref().map(|p| p.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| crate::i18n::t("chat.link.youtubeFallback"));
         let thumb = preview.as_ref().and_then(|p| p.image.clone()).unwrap_or_else(|| proxied(&format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg")));
         let open_title = url.to_string();
         Self::card_frame(rgb(0xff0033).into())
