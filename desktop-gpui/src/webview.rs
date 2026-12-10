@@ -45,6 +45,10 @@ mod mac {
             for name in ["rx", "ry", "rw", "rh"] {
                 decl.add_ivar::<f64>(name);
             }
+            // Whether the last hit test landed inside the region: only then may a click give the
+            // page the keyboard. Otherwise a page that focuses itself (the Living Room's keys) would
+            // keep every key away from the app's text boxes while it is on screen.
+            decl.add_ivar::<BOOL>("inside");
             extern "C" fn hit_test(this: &Object, _: Sel, point: NSPoint) -> id {
                 unsafe {
                     let (rx, ry, rw, rh): (f64, f64, f64, f64) = (*this.get_ivar("rx"), *this.get_ivar("ry"), *this.get_ivar("rw"), *this.get_ivar("rh"));
@@ -52,14 +56,34 @@ mod mac {
                     let flipped: BOOL = if parent == nil { YES } else { msg_send![parent, isFlipped] };
                     let bounds: NSRect = if parent == nil { NSRect::new(NSPoint::new(0., 0.), NSSize::new(0., 0.)) } else { msg_send![parent, bounds] };
                     let y = if flipped == YES { point.y } else { bounds.size.height - point.y };
-                    if point.x < rx || point.x > rx + rw || y < ry || y > ry + rh {
+                    let inside = !(point.x < rx || point.x > rx + rw || y < ry || y > ry + rh);
+                    #[allow(invalid_reference_casting)]
+                    let me = &mut *(this as *const Object as *mut Object);
+                    me.set_ivar::<BOOL>("inside", if inside { YES } else { NO });
+                    if !inside {
                         return nil;
                     }
                     msg_send![super(this, class!(WKWebView)), hitTest: point]
                 }
             }
+            extern "C" fn accepts_first_responder(this: &Object, _: Sel) -> BOOL {
+                unsafe {
+                    // Only a mouse press inside the region (NSEventType 1 left, 3 right, 25 other).
+                    let app: id = msg_send![class!(NSApplication), sharedApplication];
+                    let event: id = msg_send![app, currentEvent];
+                    if event == nil {
+                        return NO;
+                    }
+                    let kind: u64 = msg_send![event, type];
+                    if !matches!(kind, 1 | 3 | 25) {
+                        return NO;
+                    }
+                    *this.get_ivar::<BOOL>("inside")
+                }
+            }
             unsafe {
                 decl.add_method(sel!(hitTest:), hit_test as extern "C" fn(&Object, Sel, NSPoint) -> id);
+                decl.add_method(sel!(acceptsFirstResponder), accepts_first_responder as extern "C" fn(&Object, Sel) -> BOOL);
             }
             decl.register();
         });
