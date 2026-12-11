@@ -342,6 +342,7 @@ impl Shell {
                                 .rounded(px(4.))
                                 .py(px(2.))
                                 .px(px(7.))
+                                .font_family(crate::theme::MONO_FONT)
                                 .text_size(px(12.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(rgb(0xf2f3f5))
@@ -392,7 +393,7 @@ impl Shell {
                                         .items_center()
                                         .gap(px(8.))
                                         // text-indigo-400
-                                        .child(ui::icon("command", 20., rgb(0x7c86ff)))
+                                        .child(ui::icon("command", 20., rgb(0x818cf8)))
                                         .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf2f3f5)).child(t("shortcuts.title"))),
                                 )
                                 .child(div().id("shortcuts-close").cursor_pointer().child(ui::icon("x", 18., rgb(0x949ba4))).on_click(cx.listener(|this, _, _, cx| this.toggle_shortcuts(cx)))),
