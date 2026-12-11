@@ -1052,8 +1052,9 @@ impl Shell {
 
         // The app cards: repeat(auto-fill, minmax(250px, 1fr)), gap 12.
         let has_dnd = i.bots.as_ref().is_some_and(|b| b.iter().any(|x| x["kind"] == "dnd"));
-        let apps: [(&str, &str, String, String, String, bool); 5] = [
-            ("feeds", "📰", t("intg.app.feeds"), t("intg.app.feeds.blurb"), t("intg.app.feeds.action"), false),
+        let apps: [(&str, &str, String, String, String, bool); 6] = [
+            ("community", "✨", "Community Bot (MEE6-Style)".to_string(), "Levels & XP, leaderboard, welcome cards, auto-roles, reaction roles, and warning escalation.".to_string(), "Open Dashboard".to_string(), false),
+            ("feeds", "📰",t("intg.app.feeds"), t("intg.app.feeds.blurb"), t("intg.app.feeds.action"), false),
             ("webhooks", "🪝", t("intg.app.hooks"), t("intg.app.hooks.blurb"), t("intg.app.hooks.action"), false),
             ("dnd", "⚔️", t("intg.app.dnd"), t("intg.app.dnd.blurb"), t("intg.app.add"), has_dnd),
             ("bridge", "🌉", t("intg.app.bridge"), t("intg.app.bridge.blurb"), t("intg.app.bridge.action"), false),
@@ -1069,11 +1070,16 @@ impl Shell {
                 let added = *added;
                 let enabled = !added && !i.creating_bot;
                 let which = *which;
+                let sid = server.id.clone();
                 let button = btn(SharedString::from(format!("app-{n}-{name}")), if added { "secondary" } else { "primary" }, 14., 7., enabled)
                     .when(added, |d| d.child(ui::icon("check", 14., ink)).child(t("intg.added")))
                     .when(!added, |d| d.child(action.clone()))
                     .when(enabled, |d| {
                         d.on_click(cx.listener(move |this, _, window, cx| match which {
+                            "community" => {
+                                let url = this.client.absolute(&format!("/hangout/dashboard/{}", enc(&sid)));
+                                cx.open_url(&url);
+                            }
                             "feeds" => this.integ_go_to("feeds", window, cx),
                             "webhooks" => this.integ_go_to("webhooks", window, cx),
                             "bridge" => this.integ_go_to("bridge", window, cx),
