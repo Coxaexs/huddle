@@ -11,10 +11,16 @@ use gpui::{AnyElement, AppContext as _, Context, Entity, FontWeight, Hsla, Share
 use serde_json::{Map, Value, json};
 
 use super::Shell;
-use crate::i18n::{Upper, t, tv};
+use crate::i18n::{Upper, t, tc, tv};
 use crate::input::{InputEvent, Look, TextInput};
 use crate::theme::{Theme, mix};
 use crate::ui;
+
+mod dnd;
+mod music;
+mod parts;
+mod tabs;
+
 
 const AREAS: [&str; 5] = ["header", "sidebar-top", "sidebar-bottom", "members-top", "call"];
 const SIZES: [&str; 3] = ["small", "medium", "large"];
@@ -175,6 +181,21 @@ impl Layout {
         self.widgets.insert(at, Placement { uid, id: id.to_string(), area: area.to_string(), size });
     }
 
+    /// moveWidget(): one placement to an area (before another), keeping its size where the area allows.
+    fn move_to(&mut self, uid: &str, area: &str, before: Option<&str>, offered: &[String]) {
+        let Some(at) = self.widgets.iter().position(|w| w.uid == uid) else { return };
+        let mut widget = self.widgets[at].clone();
+        let Some(size) = fit_size(area, &widget.size, offered) else { return };
+        if !self.room_for(area, Some(uid)) {
+            return;
+        }
+        self.widgets.remove(at);
+        widget.area = area.to_string();
+        widget.size = size;
+        let to = before.and_then(|b| self.widgets.iter().position(|w| w.uid == b)).unwrap_or(self.widgets.len());
+        self.widgets.insert(to, widget);
+    }
+
     fn remove(&mut self, uid: &str) {
         self.widgets.retain(|w| w.uid != uid);
     }
@@ -233,13 +254,62 @@ impl Bot {
 enum Needs {
     Music,
     Player,
+    Dnd,
 }
 
 /// BUILTIN_WIDGETS that this app draws: id, icon, title and description keys, and what it needs.
-const BUILTIN: [(&str, &str, &str, &str, Needs); 1] = [("music", "♫", "widget.music", "widget.music.desc", Needs::Player)];
+const BUILTIN: [(&str, &str, &str, &str, Needs); 22] = [
+    ("music", "♫", "widget.music", "widget.music.desc", Needs::Player),
+    ("music-controls", "⏯", "widget.musicControls", "widget.musicControls.desc", Needs::Player),
+    ("music-queue", "📜", "widget.musicQueue", "widget.musicQueue.desc", Needs::Player),
+    ("music-history", "🕘", "widget.musicHistory", "widget.musicHistory.desc", Needs::Player),
+    ("music-cover", "💿", "widget.musicCover", "widget.musicCover.desc", Needs::Player),
+    ("music-lyrics", "🎤", "widget.musicLyrics", "widget.musicLyrics.desc", Needs::Music),
+    ("music-search", "🔎", "widget.musicSearch", "widget.musicSearch.desc", Needs::Music),
+    ("music-playlists", "📂", "widget.musicPlaylists", "widget.musicPlaylists.desc", Needs::Music),
+    ("music-rooms", "🔊", "widget.musicRooms", "widget.musicRooms.desc", Needs::Player),
+    ("dnd-dice", "🎲", "widget.dndDice", "widget.dndDice.desc", Needs::Dnd),
+    ("dnd-rolls", "📊", "widget.dndRolls", "widget.dndRolls.desc", Needs::Dnd),
+    ("dnd-initiative", "⚔", "widget.dndInitiative", "widget.dndInitiative.desc", Needs::Dnd),
+    ("dnd-party", "🛡", "widget.dndParty", "widget.dndParty.desc", Needs::Dnd),
+    ("dnd-me", "🧙", "widget.dndMe", "widget.dndMe.desc", Needs::Dnd),
+    ("dnd-slots", "✨", "widget.dndSlots", "widget.dndSlots.desc", Needs::Dnd),
+    ("dnd-spell", "📖", "widget.dndSpell", "widget.dndSpell.desc", Needs::Dnd),
+    ("dnd-monster", "🐉", "widget.dndMonster", "widget.dndMonster.desc", Needs::Dnd),
+    ("dnd-item", "🗡", "widget.dndItem", "widget.dndItem.desc", Needs::Dnd),
+    ("dnd-condition", "💫", "widget.dndCondition", "widget.dndCondition.desc", Needs::Dnd),
+    ("dnd-feat", "🏅", "widget.dndFeat", "widget.dndFeat.desc", Needs::Dnd),
+    ("dnd-class", "📜", "widget.dndClass", "widget.dndClass.desc", Needs::Dnd),
+    ("dnd-stash", "🪙", "widget.dndStash", "widget.dndStash.desc", Needs::Dnd),
+];
 
 fn builtin(id: &str) -> Option<&'static (&'static str, &'static str, &'static str, &'static str, Needs)> {
     BUILTIN.iter().find(|b| b.0 == id)
+}
+
+/// A placement's own little state: search results, the dice tray, a lookup's answer.
+#[derive(Default)]
+struct Local {
+    results: Vec<Value>,
+    added: Vec<String>,
+    searching: bool,
+    count: u32,
+    mode: String,
+    secret: bool,
+    answer: Option<Value>,
+    asked: String,
+    error: Option<String>,
+    looking: bool,
+}
+
+impl Widgets {
+    fn local(&self, uid: &str) -> &Local {
+        static NONE: std::sync::OnceLock<Local> = std::sync::OnceLock::new();
+        self.locals.get(uid).unwrap_or_else(|| NONE.get_or_init(Local::default))
+    }
+    fn local_mut(&mut self, uid: &str) -> &mut Local {
+        self.locals.entry(uid.to_string()).or_default()
+    }
 }
 
 /// The part of the shell this file keeps: the placements, the bots' widgets and Customize's state.
@@ -251,6 +321,7 @@ pub(super) struct Widgets {
     by_server: HashMap<String, Vec<Bot>>,
     loading: HashSet<String>,
     customizing: bool,
+    tab: CTab,
     armed: Option<String>,
     notes: HashMap<String, String>,
     busy: HashSet<String>,
@@ -261,6 +332,31 @@ pub(super) struct Widgets {
     save_gen: u64,
     ticking: bool,
     dev_done: bool,
+    locals: HashMap<String, Local>,
+    /// Saved lyrics by room: (the song's id, the answer).
+    lyrics: HashMap<String, (String, Value)>,
+    asking_lyrics: HashSet<String>,
+    lists: HashMap<String, Vec<Value>>,
+    asking_lists: HashSet<String>,
+    table: dnd::Table,
+    /// The dice seen since the app opened, newest first.
+    rolls: Vec<Value>,
+    stash: HashMap<String, Value>,
+    asking_stash: HashSet<String>,
+    dev_table: bool,
+}
+
+/// Customize's tabs.
+#[derive(Clone, Copy, PartialEq, Default)]
+enum CTab {
+    #[default]
+    Layout,
+    Widgets,
+    Buttons,
+}
+
+impl CTab {
+    const ALL: [(CTab, &'static str); 3] = [(CTab::Layout, "layout"), (CTab::Widgets, "widgets"), (CTab::Buttons, "buttons")];
 }
 
 /// What the Customize palette lists.
@@ -319,6 +415,36 @@ impl Shell {
         cx.notify();
     }
 
+    /// Esc: drops a picked-up widget, else closes the tray (CustomizeBar's key listener).
+    pub(super) fn widgets_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.widgets.customizing {
+            return false;
+        }
+        if self.widgets.armed.is_some() {
+            self.widgets.armed = None;
+        } else {
+            self.widgets.customizing = false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// drop(): a dragged widget lands in an area (before another placement, or at the end).
+    fn drop_widget(&mut self, area: &str, before: Option<&str>, d: &tabs::DragWidget, cx: &mut Context<Self>) {
+        let placed: Vec<&Placement> = self.widgets.layout.widgets.iter().filter(|w| w.area == area).collect();
+        let full = placed.len() >= max_in_area(area);
+        let takes = fit_size(area, "medium", &d.offered).is_some() && (!full || d.uid.as_ref().is_some_and(|u| placed.iter().any(|w| &w.uid == u)));
+        if !takes || (d.uid.is_some() && d.uid.as_deref() == before) {
+            return;
+        }
+        let (area, before, d2) = (area.to_string(), before.map(str::to_string), d.clone());
+        self.set_widget_layout(move |l| match &d2.uid {
+            Some(uid) => l.move_to(uid, &area, before.as_deref(), &d2.offered),
+            None => l.place(&d2.id, &area, before.as_deref(), &d2.offered),
+        }, cx);
+        self.widgets.armed = None;
+    }
+
     /// Once a frame: loads the account's layout and the server's bot widgets when first needed, and
     /// redraws each second while a placed Music widget moves.
     pub(super) fn widgets_tick(&mut self, cx: &mut Context<Self>) {
@@ -347,33 +473,65 @@ impl Shell {
             if let Ok(spec) = std::env::var("HOFFLE_DEV_WIDGETS") {
                 self.widgets.dev_done = true;
                 self.widgets.customizing = spec.starts_with("customize");
-                self.widgets.armed = spec.strip_prefix("customize:").map(str::to_string);
+                let rest = spec.strip_prefix("customize").unwrap_or("");
+                let (tab, id) = match rest.split_once(':') {
+                    Some((tab, id)) => (tab, Some(id.to_string())),
+                    None => (rest, None),
+                };
+                self.widgets.tab = match tab {
+                    "@widgets" => CTab::Widgets,
+                    "@buttons" => CTab::Buttons,
+                    _ if id.is_some() => CTab::Widgets,
+                    _ => CTab::Layout,
+                };
+                self.widgets.armed = id;
             }
         }
-        // The Music widget's inputs, one per placement.
-        let ids: Vec<String> = self.widgets.layout.widgets.iter().filter(|w| w.id == "music").map(|w| w.uid.clone()).collect();
-        for uid in ids {
+        // The text boxes some widgets have, one per placement.
+        let wanted: Vec<(String, String)> = self
+            .widgets
+            .layout
+            .widgets
+            .iter()
+            .filter_map(|w| {
+                let hint = match w.id.as_str() {
+                    "music" | "music-search" => t("widget.music.queueAdd"),
+                    "dnd-dice" => "2d6+3".into(),
+                    "dnd-spell" => "Fireball".into(),
+                    "dnd-monster" => "Goblin".into(),
+                    "dnd-item" => "Longsword".into(),
+                    "dnd-condition" => "Grappled".into(),
+                    "dnd-feat" => "Alert".into(),
+                    "dnd-class" => "Paladin".into(),
+                    _ => return None,
+                };
+                Some((w.uid.clone(), hint))
+            })
+            .collect();
+        for (uid, hint) in wanted {
             if !self.widgets.queue.contains_key(&uid) {
-                let input = cx.new(|cx| {
-                    TextInput::new(t("widget.music.queueAdd"), cx).look(Look { size: 12.5, line_height: 16., height: 16., color: Theme::ink().into(), placeholder: Theme::muted().into() })
-                });
+                let input = cx.new(|cx| TextInput::new(hint, cx).look(Look { size: 12.5, line_height: 16., height: 16., color: Theme::ink().into(), placeholder: Theme::muted().into() }));
                 let key = uid.clone();
                 let sub = cx.subscribe(&input, move |this, _, event, cx| {
                     if let InputEvent::Submit = event {
-                        this.widget_queue_submit(&key, cx);
+                        this.widget_input_submit(&key, cx);
                     }
                 });
                 self.widgets.subs.push(sub);
                 self.widgets.queue.insert(uid, input);
             }
         }
-        // One redraw a second while a placed Music widget (not at small size) is playing.
-        let moving = self.widgets.layout.widgets.iter().any(|w| w.id == "music" && w.size != "small")
-            && self.widgets_music_room().is_some_and(|r| self.players.get(&r).is_some_and(|p| !p["track"].is_null() && !p["paused"].as_bool().unwrap_or(false)));
-        if moving && !self.widgets.ticking {
+        self.music_widgets_fetch(cx);
+        self.dnd_widgets_sync(cx);
+        // One redraw a second while a placed music widget is playing (half a second for lyrics).
+        let any_music = self.widgets.layout.widgets.iter().any(|w| (w.id == "music" && w.size != "small") || (w.id.starts_with("music-") && w.id != "music-search" && w.id != "music-playlists"));
+        let live_lyrics = self.widgets.layout.widgets.iter().any(|w| w.id == "music-lyrics");
+        let playing = self.widgets_music_room().is_some_and(|r| self.players.get(&r).is_some_and(|p| !p["track"].is_null() && !p["paused"].as_bool().unwrap_or(false)));
+        if any_music && playing && !self.widgets.ticking {
             self.widgets.ticking = true;
+            let every = if live_lyrics { 500 } else { 1000 };
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(std::time::Duration::from_secs(1)).await;
+                cx.background_executor().timer(std::time::Duration::from_millis(every)).await;
                 this.update(cx, |this, cx| {
                     this.widgets.ticking = false;
                     cx.notify();
@@ -474,16 +632,19 @@ impl Shell {
 
     /// useWidgetCatalog: the widgets placeable in this server.
     fn widget_catalog(&self) -> Vec<Entry> {
-        let music = self.server().is_none_or(|s| s.music_bot != Some(false));
         let mut entries: Vec<Entry> = BUILTIN
             .iter()
-            .filter(|b| music || b.4 == Needs::Music && !music && false)
+            .filter(|b| self.builtin_available(b.4))
             .map(|b| Entry {
                 id: b.0.into(),
                 title: t(b.2),
                 description: t(b.3),
                 icon: b.1.into(),
-                bot_name: if b.4 == Needs::Music { Some("Music + Watch".into()) } else { None },
+                bot_name: match b.4 {
+                    Needs::Music => Some("Music + Watch".into()),
+                    Needs::Dnd => Some("D&D Bot".into()),
+                    Needs::Player => None,
+                },
                 sizes: all_sizes(),
             })
             .collect();
@@ -512,6 +673,15 @@ impl Shell {
             });
         }
         entries
+    }
+
+    /// widgetAvailable(): a built-in widget works where its bot is (D&D needs a server).
+    fn builtin_available(&self, needs: Needs) -> bool {
+        let music = self.server().is_none_or(|s| s.music_bot != Some(false));
+        match needs {
+            Needs::Music | Needs::Player => music,
+            Needs::Dnd => !self.home && self.server_id.is_some(),
+        }
     }
 
     fn offered_sizes(&self, id: &str) -> Vec<String> {
@@ -593,6 +763,21 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// Enter in a placement's text box.
+    fn widget_input_submit(&mut self, uid: &str, cx: &mut Context<Self>) {
+        let id = self.widgets.layout.widgets.iter().find(|w| w.uid == uid).map(|w| w.id.clone()).unwrap_or_default();
+        match id.as_str() {
+            "music" => self.widget_queue_submit(uid, cx),
+            "music-search" => self.widget_search_submit(uid, cx),
+            "dnd-dice" => self.dice_custom_submit(uid, cx),
+            other => {
+                if let Some(kind) = other.strip_prefix("dnd-") {
+                    self.lookup_submit(uid, kind.to_string(), cx);
+                }
+            }
+        }
     }
 
     fn widget_queue_submit(&mut self, uid: &str, cx: &mut Context<Self>) {
@@ -690,6 +875,11 @@ impl Shell {
             .bg(bg)
             .when(armed_on && !can_take, |d| d.opacity(0.45))
             .when(armed_on && can_take, |d| d.cursor_pointer())
+            .drag_over::<tabs::DragWidget>(move |s, _, _, _| s.border_color(lav).bg(mix(lav, 0.16, gpui::transparent_black())))
+            .on_drop(cx.listener({
+                let area = area.to_string();
+                move |this, d: &tabs::DragWidget, _, cx| this.drop_widget(&area, None, d, cx)
+            }))
             .on_click(cx.listener(move |this, _, _, cx| {
                 let Some(id) = this.widgets.armed.clone() else { return };
                 let offered = this.offered_sizes(&id);
@@ -718,14 +908,24 @@ impl Shell {
     fn render_placement(&self, p: &Placement, area: &str, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let customizing = self.widgets.customizing;
         let live = !customizing;
-        let music_here = self.server().is_none_or(|s| s.music_bot != Some(false));
         let mut name = p.id.clone();
         let body: Option<AnyElement> = if let Some(b) = builtin(&p.id) {
             name = t(b.2);
-            if music_here {
+            if self.builtin_available(b.4) {
                 Some(match p.id.as_str() {
                     "music" => self.render_music_widget(p, area, live, window, cx),
-                    _ => return None,
+                    "music-controls" => self.render_wmusic_controls(p, live, cx),
+                    "music-queue" => self.render_wmusic_queue(p, live, cx),
+                    "music-history" => self.render_wmusic_history(p, live, cx),
+                    "music-cover" => self.render_wmusic_cover(p, area, live, cx),
+                    "music-lyrics" => self.render_wmusic_lyrics(p, live, cx),
+                    "music-search" => self.render_wmusic_search(p, live, cx),
+                    "music-playlists" => self.render_wmusic_playlists(p, live, cx),
+                    "music-rooms" => self.render_wmusic_rooms(p, live, cx),
+                    other => match self.render_dnd_widget(other, p, live, cx) {
+                        Some(el) => el,
+                        None => return None,
+                    },
                 })
             } else if customizing {
                 Some(self.widget_missing(&name))
@@ -835,7 +1035,15 @@ impl Shell {
                 })),
         );
         let editing = if in_header { frame.flex().items_center().child(div().flex_1().min_w_0().child(body)).child(bar) } else { frame.child(bar).child(body) };
-        Some(editing.into_any_element())
+        let drag = tabs::DragWidget { id: p.id.clone(), uid: Some(p.uid.clone()), offered: self.offered_sizes(&p.id), title: name.clone() };
+        let (area_s, before) = (area.to_string(), p.uid.clone());
+        Some(
+            editing
+                .id(SharedString::from(format!("wedit-{}", p.uid)))
+                .on_drag(drag, |d, _, _, cx| cx.new(|_| tabs::Ghost(d.title.clone())))
+                .on_drop(cx.listener(move |this, d: &tabs::DragWidget, _, cx| this.drop_widget(&area_s, Some(&before), d, cx)))
+                .into_any_element(),
+        )
     }
 
     fn widget_missing(&self, name: &str) -> AnyElement {
@@ -1384,9 +1592,14 @@ impl Shell {
         let placed_count = |id: &str| w.layout.widgets.iter().filter(|p| p.id == id).count();
         let armed_title = w.armed.as_ref().and_then(|id| catalog.iter().find(|e| &e.id == id)).map(|e| e.title.clone());
         let lav = lavender();
-        let hint = match &armed_title {
-            Some(name) => tv("customize.hintPlacing", &[("name", name)]),
-            None => t("customize.hint"),
+        let tab = w.tab;
+        let hint = match tab {
+            CTab::Widgets => match &armed_title {
+                Some(name) => tv("customize.hintPlacing", &[("name", name)]),
+                None => t("customize.hint"),
+            },
+            CTab::Buttons => t("customize.hintButtons"),
+            CTab::Layout => t("customize.hintLayout"),
         };
 
         let button = |id: &'static str, label: String, primary: bool| {
@@ -1416,14 +1629,26 @@ impl Shell {
             .pb(px(6.))
             .min_w_0()
             .child(div().flex_none().text_size(px(15.)).font_weight(FontWeight::BOLD).child(t("customize.title")))
-            .child(
-                // Only Bileşenler is drawn: the layout picker and the button editor are not in this app yet.
-                div().flex_none().flex().gap(px(2.)).p(px(3.)).rounded(px(11.)).bg(mix(Theme::ink(), 0.06, gpui::transparent_black())).child(
-                    div().px(px(12.)).py(px(5.)).rounded(px(8.)).bg(Theme::panel()).text_color(Theme::ink()).text_size(px(12.5)).font_weight(FontWeight(650.)).child(t("customize.tab.widgets")),
-                ),
-            )
+            .child(div().flex_none().flex().gap(px(2.)).p(px(3.)).rounded(px(11.)).bg(mix(Theme::ink(), 0.06, gpui::transparent_black())).children(CTab::ALL.iter().map(|(id, key)| {
+                let (id, active) = (*id, *id == tab);
+                div()
+                    .id(SharedString::from(format!("ctab-{key}")))
+                    .px(px(12.))
+                    .py(px(5.))
+                    .rounded(px(8.))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight(650.))
+                    .cursor_pointer()
+                    .when(active, |d| d.bg(Theme::panel()).text_color(Theme::ink()).shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.12), offset: gpui::point(px(0.), px(1.)), blur_radius: px(3.), spread_radius: px(0.) }]))
+                    .when(!active, |d| d.text_color(Theme::muted()))
+                    .child(t(&format!("customize.tab.{key}")))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.widgets.tab = id;
+                        cx.notify();
+                    }))
+            })))
             .child(div().min_w_0().truncate().text_size(px(12.5)).text_color(Theme::muted()).child(hint));
-        if !self.members_open {
+        if !self.members_open && tab == CTab::Widgets {
             head = head.child(div().min_w_0().truncate().text_size(px(12.5)).text_color(Theme::muted()).child(t("customize.membersClosed")));
         }
         head = head.child(div().flex_1());
@@ -1493,6 +1718,7 @@ impl Shell {
                             .child(div().truncate().text_size(px(13.)).font_weight(FontWeight::BOLD).child(entry.title.clone()))
                             .child(div().truncate().text_size(px(11.)).text_color(Theme::muted()).child(small_line)),
                     )
+                    .on_drag(tabs::DragWidget { id: entry.id.clone(), uid: None, offered: entry.sizes.clone(), title: entry.title.clone() }, |d, _, _, cx| cx.new(|_| tabs::Ghost(d.title.clone())))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.widgets.armed = if this.widgets.armed.as_deref() == Some(id.as_str()) { None } else { Some(id.clone()) };
                         cx.notify();
@@ -1502,20 +1728,24 @@ impl Shell {
         if catalog.is_empty() {
             palette = palette.child(div().text_size(px(12.)).text_color(Theme::muted()).child(t("customize.noBots")));
         }
-        let call_zone = self.render_widget_area("call", window, cx).map(|z| div().flex().mt(px(4.)).child(div().flex_1().max_w(px(720.)).child(z)));
-        let body = div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .px(px(16.))
-            .pt(px(4.))
-            .pb(px(12.))
-            .overflow_hidden()
-            .child(div().flex_none().text_size(px(12.)).text_color(Theme::muted()).child(t("customize.widgets")))
-            .child(palette)
-            .children(call_zone);
+        let content: AnyElement = match tab {
+            CTab::Layout => self.render_customize_layout_tab(cx),
+            CTab::Buttons => self.render_customize_buttons_tab(cx),
+            CTab::Widgets => {
+                let call_zone = self.render_widget_area("call", window, cx).map(|z| div().flex().mt(px(4.)).child(div().flex_1().max_w(px(720.)).child(z)));
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(div().flex_none().text_size(px(11.)).font_weight(FontWeight(750.)).text_color(Theme::muted()).child(t("customize.widgets").upper()))
+                    .child(palette)
+                    .children(call_zone)
+                    .into_any_element()
+            }
+        };
+        let body = div().flex_1().min_h_0().flex().px(px(16.)).pt(px(4.)).pb(px(12.)).overflow_hidden().child(content);
 
         Some(
             div()

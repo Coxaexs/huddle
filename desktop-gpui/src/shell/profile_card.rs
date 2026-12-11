@@ -1009,7 +1009,7 @@ impl Shell {
             }
             row
         });
-        let body = div().flex_none().pt(px(8.)).px(px(14.)).pb(px(14.)).flex().flex_col().gap(px(8.)).child(header).children(shelf).children(achievements).children(socials).child(panel).child(actions);
+        let body = div().flex_none().pt(px(8.)).px(px(14.)).pb(px(14.)).flex().flex_col().gap(px(8.)).child(header).children(shelf).children(achievements).children(socials).children(self.render_profile_activity(m, cx)).child(panel).child(actions);
         let measured = open.height.clone();
         // The card's layers: the edge (a frame's gradient, the style's gradient line, or a plain
         // line), then the background inside it (the style's finish, or the accent fading down).

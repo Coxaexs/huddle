@@ -24,6 +24,7 @@ mod textarea;
 mod theme;
 mod ui;
 mod voice;
+mod capture;
 mod webview;
 
 use gpui::{

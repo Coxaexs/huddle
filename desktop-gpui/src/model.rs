@@ -19,6 +19,10 @@ pub struct User {
     pub custom_status: Option<serde_json::Value>,
     /// Only on your own account.
     pub email: Option<String>,
+    /// "Skip for now" on the add-an-email prompt (components/email-prompt.tsx).
+    pub email_prompt_skipped: bool,
+    /// Joined with just a name (components/guest-banner.tsx).
+    pub is_guest: bool,
     /// What they are doing (playing…), set by hand or detected.
     pub activity: Option<serde_json::Value>,
     pub lastfm_username: Option<String>,
@@ -244,6 +248,8 @@ pub struct VoiceParticipant {
     pub muted: bool,
     pub deafened: bool,
     pub bot: bool,
+    /// The recorder service's seat (it is left out of who gets recorded).
+    pub recorder: bool,
     /// Hub-clock ms the seat was taken.
     pub joined_at: f64,
     pub screen_stream_id: Option<String>,
@@ -340,6 +346,9 @@ pub struct Member {
     /// An effect playing over the profile card (ProfileEffect).
     pub profile_effect: Option<String>,
     pub pride_badges: Vec<String>,
+    /// What they share: a game or app, and a song (profile card).
+    pub activity: Option<serde_json::Value>,
+    pub spotify_activity: Option<serde_json::Value>,
     /// The invite they came in with, when known (server settings → Members).
     pub joined_via: Option<JoinedVia>,
     /// When their timeout here ends (ISO), if they have one.

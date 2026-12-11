@@ -4022,7 +4022,12 @@ impl Shell {
             );
         }
         out.push(more.into_any_element());
-        // Video: this app has no camera yet, so only the system's.
+        // Video: the Mac's cameras (the choice is kept with the audio devices and used when the camera starts).
+        let cameras = {
+            let mut list = vec![(String::new(), t("settings.voice.systemDefault"))];
+            list.extend(crate::capture::list_cameras());
+            list
+        };
         out.push(
             div()
                 .flex_none()
@@ -4031,7 +4036,7 @@ impl Shell {
                 .flex_col()
                 .child(field_label(&t("settings.voice.video"), false))
                 .child(div().mt(px(10.)).child(small_label(&t("settings.voice.camera"))))
-                .child(div().mt(px(7.)).child(self.select_box("camera", String::new(), vec![(String::new(), t("settings.voice.systemDefault"))], 772., std::rc::Rc::new(|_, _, _| {}), cx)))
+                .child(div().mt(px(7.)).child(self.select_box("camera", s.audio.camera.clone().unwrap_or_default(), cameras, 772., std::rc::Rc::new(|this, v, cx| this.change_audio(|a| a.camera = (!v.is_empty()).then_some(v), cx)), cx)))
                 .child(
                     Self::switch_box("vid-audio")
                         .mt(px(13.))

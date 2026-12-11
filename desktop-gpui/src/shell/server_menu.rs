@@ -217,6 +217,9 @@ impl Shell {
                 this.server_menu = false;
                 this.mark_server_read(cx);
             })))
+            .when(self.roles_offered(), |m| {
+                m.child(item("sm-pick-roles", "tags", 16., t("sidebar.menu.pickRoles").into_any_element(), false).on_click(cx.listener(|this, _, _, cx| this.open_role_picker(cx))))
+            })
             .child(divider())
             .child(
                 div()

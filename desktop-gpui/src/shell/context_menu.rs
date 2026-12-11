@@ -63,6 +63,8 @@ pub(super) enum ConfirmAction {
     CancelEvent(String),
     /// The user menu's Kick / Ban / Unban: (server, member, action).
     MenuModerate(String, String, &'static str),
+    /// The recording banner's "Delete media".
+    RecordingDelete,
 }
 
 #[derive(Clone, Copy)]
@@ -743,6 +745,7 @@ impl Shell {
             ConfirmAction::DeleteServer(id) => self.delete_server(id, cx),
             ConfirmAction::DeleteAccount => self.delete_account_confirmed(cx),
             ConfirmAction::Alert => cx.notify(),
+            ConfirmAction::RecordingDelete => self.rec_act("delete", serde_json::json!({}), cx),
             ConfirmAction::Prompt(kind, input) => {
                 let value = input.read(cx).text();
                 self.run_prompt(kind, value, cx);

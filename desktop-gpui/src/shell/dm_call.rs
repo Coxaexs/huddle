@@ -3,7 +3,7 @@
 //! decline, or 35 s pass (then a "Missed call" line in the DM); a call to you rings, with a card to
 //! accept or decline, for 45 s at most; in the call, the DM shows everyone in it large, the timer,
 //! and the call's buttons. Coming back to a call (another device, a restart) rebuilds it from the
-//! room. Video calls start as voice calls here: this app does not send a camera yet.
+//! room. Video calls start as voice calls here, and the camera and screen buttons send as in the web.
 
 use crate::i18n::tv;
 use crate::i18n::t;
@@ -273,7 +273,30 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(16.))
-                .child(div().flex_none().child(ui::avatar(self.picture(&incoming.from.avatar_url), &incoming.from.avatar, "#a78bfa", &incoming.from.name, 52.)))
+                .child(
+                    // .incoming-call-avatar-wrapper .avatar: 52px with a 2px lavender border, a glow and ringPulse 1.6s.
+                    div().flex_none().size(px(52.)).child(
+                        div()
+                            .size(px(52.))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(rgb(0xa78bfa))
+                            .border_2()
+                            .border_color(lavender)
+                            .child(match self.picture(&incoming.from.avatar_url).filter(|p| !p.is_empty()) {
+                                Some(url) => ui::avatar(Some(url), &incoming.from.avatar, "#a78bfa", &incoming.from.name, 48.),
+                                // The web's Avatar at 52px: the glyph at round(52 * 0.42).
+                                None => div().size(px(48.)).flex().items_center().justify_center().text_size(px(22.)).line_height(px(22.)).font_weight(FontWeight::EXTRA_BOLD).text_color(letter_on("#a78bfa")).child(if incoming.from.avatar.trim().is_empty() { incoming.from.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { incoming.from.avatar.clone() }).into_any_element(),
+                            })
+                            .with_animation("incoming-ring", gpui::Animation::new(Duration::from_millis(1600)).repeat(), move |d, t| {
+                                let (a, spread) = if t < 0.7 { (0.7 * (1. - t / 0.7), 10. * t / 0.7) } else { (0., 10.) };
+                                d.shadow(vec![
+                                    gpui::BoxShadow { color: lavender.opacity(0.5), offset: gpui::point(px(0.), px(0.)), blur_radius: px(16.), spread_radius: px(0.) },
+                                    gpui::BoxShadow { color: lavender.opacity(a), offset: gpui::point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(spread) },
+                                ])
+                            }),
+                    ),
+                )
                 .child(
                     div()
                         .flex_1()
@@ -292,7 +315,7 @@ impl Shell {
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(lavender)
                                 .child(ui::icon(if incoming.video { "video" } else { "phone-call" }, 13., lavender))
-                                .child(format!("Incoming {} Call...", if incoming.video { "Video" } else { "Voice" })),
+                                .child(if incoming.video { t("chat.overlay.incomingVideoCall") } else { t("chat.overlay.incomingVoiceCall") }),
                         ),
                 )
                 .child(
@@ -345,6 +368,7 @@ impl Shell {
             row = row.child(
                 div()
                     .relative()
+                    .group("dmp")
                     .child(
                         div()
                             .rounded_full()
@@ -356,6 +380,7 @@ impl Shell {
                             })
                             .child(ui::avatar_with(self.picture(&p.avatar_url), &p.avatar, if p.color.is_empty() { "#a78bfa" } else { &p.color }, p.name(), 96., 34., FontWeight::EXTRA_BOLD, letter_on(&p.color))),
                     )
+                    .child(name_pill(if me { self.me.name() } else { p.name() }))
                     .when(muted, |d| {
                         d.child(
                             div()
@@ -399,17 +424,23 @@ impl Shell {
                 .gap(px(10.))
                 .child(
                     group()
-                        .child(ctrl("dmc-mute", if self.muted { "mic-off" } else { "mic" }, if self.muted { Theme::coral() } else { Theme::ink() }).tooltip(ui::tooltip(if self.muted { crate::i18n::t("retro.winamp.unmuteAria") } else { crate::i18n::t("retro.winamp.muteAria") })).on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
+                        .child(ctrl("dmc-mute", if self.muted { "mic-off" } else { "mic" }, if self.muted { Theme::coral() } else { Theme::ink() }).tooltip(ui::tooltip(if self.muted { crate::i18n::t("voice.dmCall.unmute") } else { crate::i18n::t("voice.dmCall.mute") })).on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))))
                         .child(
                             ctrl("dmc-deafen", if self.deafened { "headphone-off" } else { "headphones" }, if self.deafened { Theme::coral() } else { Theme::ink() })
-                                .tooltip(ui::tooltip(if self.deafened { crate::i18n::t("footer.undeafen") } else { crate::i18n::t("footer.deafen") }))
+                                .tooltip(ui::tooltip(if self.deafened { crate::i18n::t("voice.dmCall.undeafen") } else { crate::i18n::t("voice.dmCall.deafen") }))
                                 .on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx))),
                         ),
                 )
                 .child(
                     group()
-                        .child(ctrl("dmc-camera", "video-off", Theme::ink()).tooltip(ui::tooltip(t("voice.dmCall.cameraOn"))).on_click(cx.listener(|this, _, _, cx| this.set_notice("The camera is not in this app yet.", cx))))
-                        .child(ctrl("dmc-screen", "monitor", Theme::ink()).tooltip(ui::tooltip(t("members.shareScreen"))).on_click(cx.listener(|this, _, _, cx| this.set_notice("Sharing your screen is not in this app yet.", cx))))
+                        .child(ctrl("dmc-camera", if self.share.camera { "video" } else { "video-off" }, if self.share.camera { Theme::lavender() } else { Theme::ink() })
+                            .when(self.share.camera, |d| d.bg(Hsla::from(Theme::lavender()).opacity(0.22)))
+                            .tooltip(ui::tooltip(t(if self.share.camera { "voice.dmCall.cameraOff" } else { "voice.dmCall.cameraOn" })))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx))))
+                        .child(ctrl("dmc-screen", "monitor", if self.share.screen { Theme::lavender() } else { Theme::ink() })
+                            .when(self.share.screen, |d| d.bg(Hsla::from(Theme::lavender()).opacity(0.22)))
+                            .tooltip(ui::tooltip(t(if self.share.screen { "voice.dmCall.stopSharing" } else { "voice.dmCall.shareScreen" })))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_screen(false, cx))))
                         .child(ctrl("dmc-full", "maximize-2", Theme::ink()).tooltip(ui::tooltip(t("voice.dmCall.openFullView"))).on_click(cx.listener(move |this, _, window, cx| this.open_stage(room.clone(), window, cx)))),
                 )
                 .child(
@@ -510,6 +541,23 @@ impl Shell {
 
     #[allow(dead_code)]
     fn _unused(_: SharedString) {}
+}
+
+/// `.dm-call-person-name`: a pill under the face, there only while the pointer is over it.
+fn name_pill(name: &str) -> impl IntoElement {
+    div().absolute().left_0().right_0().bottom(px(-8.)).flex().justify_center().child(
+        div()
+            .px(px(8.))
+            .py(px(2.))
+            .rounded_full()
+            .text_size(px(11.5))
+            .line_height(px(17.25))
+            .font_weight(FontWeight::SEMIBOLD)
+            .whitespace_nowrap()
+            .text_color(gpui::transparent_black())
+            .group_hover("dmp", |s| s.bg(Hsla::from(Theme::paper()).opacity(0.88)).text_color(Hsla::from(Theme::ink())))
+            .child(name.to_string()),
+    )
 }
 
 /// The letter on a letter avatar: readable on its colour, as everywhere else.

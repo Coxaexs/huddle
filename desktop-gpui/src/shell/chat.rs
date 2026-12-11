@@ -74,7 +74,7 @@ impl Shell {
                     this.accept_paths(paths.paths().to_vec(), cx);
                 }))
             })
-            .bg(Theme::chat_bg())
+            .bg(crate::theme::glass("chat").unwrap_or(Theme::chat_bg()))
             .border_t_1()
             .border_l_1()
             .border_r_1()
@@ -152,6 +152,10 @@ impl Shell {
         let dock = !simple && !self.home && module_on("dnd");
         let mut tools: Vec<(&'static str, &'static str)> = Vec::new();
         if !simple {
+            // Following is for announcement channels (chat-header.tsx); its button sits first.
+            if !self.home && staged.is_none() && channel.is_some_and(|c| c.kind == "announcement") {
+                tools.push(("megaphone", "header.followChannel"));
+            }
             tools.push(("monitor", "tb.header.secondScreen"));
             tools.push(("at-sign", "header.mentions"));
             tools.push(("pin", "header.pinnedMessages"));
@@ -194,6 +198,11 @@ impl Shell {
                 "monitor" => this.open_second_screen(cx),
                 "award" => this.open_achievements(cx),
                 "at-sign" => this.toggle_panel(super::side_panels::Panel::Mentions, cx),
+                "megaphone" => {
+                    if let Some((id, name)) = this.channel().map(|c| (c.id.clone(), c.name.clone())) {
+                        this.open_follow(id, name, cx);
+                    }
+                }
                 "pin" => this.toggle_panel(super::side_panels::Panel::Pins, cx),
                 "bookmark" => this.toggle_panel(super::side_panels::Panel::Saved, cx),
                 "users" => {
@@ -780,7 +789,7 @@ impl Shell {
                     )
                     // `.edited-tag`, beside the time.
                     .when(message.edited_at.is_some(), |d| {
-                        d.child(div().text_size(px(11.)).line_height(px(16.5)).text_color(Theme::muted()).child(t("message.edited")))
+                        d.child(self.edited_tag(&message.id, cx))
                     }),
             );
         }
@@ -836,7 +845,7 @@ impl Shell {
                 });
             body = body.child(if in_ai { self.render_ai_card(message, text.into_any_element()) } else { text.into_any_element() });
             if message.edited_at.is_some() && continuation {
-                body = body.child(div().text_size(px(11.)).text_color(Theme::muted()).child(t("message.edited")));
+                body = body.child(self.edited_tag(&message.id, cx));
             }
         }
         if let Some(translation) = self.render_translation(&message.id, cx) {
@@ -847,6 +856,9 @@ impl Shell {
             body = body.child(card);
         }
         if let Some(card) = self.render_game(message, f32::from(self.text_column_width(window)), window, cx) {
+            body = body.child(card);
+        }
+        if let Some(card) = self.render_listen_card(message, f32::from(self.text_column_width(window)), cx).or_else(|| self.render_play_card(message, f32::from(self.text_column_width(window)), cx)) {
             body = body.child(card);
         }
         if let Some(card) = self.render_voice(message, f32::from(self.text_column_width(window)), window, cx) {
@@ -912,8 +924,11 @@ impl Shell {
         }
         let column = f32::from(self.text_column_width(window));
         // message-row.tsx: the body (with its link previews), then invite cards, then attachments.
-        body = body.children(self.render_link_extras(message, column, window, cx));
+        if !matches!(message.kind.as_deref(), Some("play" | "listen" | "jam")) {
+            body = body.children(self.render_link_extras(message, column, window, cx));
+        }
         body = body.children(self.render_invite_cards(message, column, cx));
+        body = body.children(self.render_theme_share(message, column, cx));
         body = body.children(self.render_attachments(message, column, window, cx));
         if !message.reactions.is_empty() {
             body = body.child(self.render_reactions(message, cx));
@@ -1550,10 +1565,10 @@ impl Shell {
                     .pl(px(7.))
                     .pr(px(6.))
                     .py(px(5.))
-                    .rounded(px(16.))
-                    .bg(Theme::card())
+                    .rounded(px(crate::theme::composer_look().1))
+                    .bg(crate::theme::glass("composer").unwrap_or(Theme::card()))
                     .border_1()
-                    .border_color(gpui::rgba(0xa78bfa24))
+                    .border_color(crate::theme::composer_look().0)
                     .shadow(vec![gpui::BoxShadow {
                         color: gpui::hsla(0., 0., 0., 0.28),
                         offset: gpui::point(px(0.), px(4.)),
@@ -1583,6 +1598,7 @@ impl Shell {
                             .child(if simple { icon("image", 19., Theme::quiet()).into_any_element() } else { "+".into_any_element() })
                             .on_click(cx.listener(|this, _, _, cx| this.pick_files(cx))),
                     )
+                    .children(self.render_invite_buttons(cx))
                     // The textarea: 9px 10px padding, growing to 40% of the window.
                     .child(div().flex_1().min_w_0().px(px(10.)).py(px(9.)).child(self.composer.clone()))
                     // More tools; Simple shows it too (`.composer-more-mobile-btn`, 30 by 26 there).

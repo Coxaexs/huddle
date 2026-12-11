@@ -28,6 +28,10 @@ pub enum VoiceCmd {
     Audio(AudioPrefs),
     /// Tune in to (or out of) someone's screen share, by LiveKit identity.
     Watch(String, bool),
+    /// Your camera on or off (the saved device, else the system's).
+    Camera { on: bool, device: Option<String> },
+    /// Your screen on or off, at the chosen height and frame rate (ScreenShareSetup's quality).
+    Screen { on: bool, height: u32, fps: u32, film: bool },
 }
 
 /// The microphone and speakers to use (None: the system's) and the processing switches, kept on
@@ -37,6 +41,8 @@ pub enum VoiceCmd {
 pub struct AudioPrefs {
     pub input: Option<String>,
     pub output: Option<String>,
+    /// The camera to send (its AVFoundation unique id); None: the system's.
+    pub camera: Option<String>,
     pub noise_suppression: bool,
     pub echo_cancellation: bool,
     pub auto_gain: bool,
@@ -44,7 +50,7 @@ pub struct AudioPrefs {
 
 impl Default for AudioPrefs {
     fn default() -> Self {
-        Self { input: None, output: None, noise_suppression: true, echo_cancellation: true, auto_gain: true }
+        Self { input: None, output: None, camera: None, noise_suppression: true, echo_cancellation: true, auto_gain: true }
     }
 }
 
@@ -108,6 +114,10 @@ pub enum VoiceEvent {
     Video { identity: String, screen: bool, frame: Option<std::sync::Arc<gpui::RenderImage>> },
     /// Someone shares their screen: nothing is received until you tune in (`VoiceCmd::Watch`).
     ScreenOffered(String),
+    /// Your own camera or screen share went on (published) or off (stopped, or ended by itself).
+    Sharing { screen: bool, on: bool },
+    /// Something the user should read that does not end the call ("Your camera could not start").
+    Notice(String),
     Error(String),
 }
 
@@ -150,6 +160,9 @@ struct Session {
     muted_for: std::collections::HashSet<String>,
     /// Screen shares in the call, by identity: kept off until tuned in.
     screens: std::collections::HashMap<String, RemoteTrackPublication>,
+    /// Your own camera and screen share, while they are on.
+    camera: Option<Share>,
+    screen: Option<Share>,
     // Kept alive for as long as the call: dropping the last handle turns the devices off.
     audio: PlatformAudio,
     events: mpsc::UnboundedReceiver<RoomEvent>,
@@ -170,7 +183,8 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                 let Some(command) = command else { break };
                 match command {
                     VoiceCmd::Join { url, token, bitrate, muted, deafened } => {
-                        if let Some(old) = session.take() {
+                        if let Some(mut old) = session.take() {
+                            stop_shares(&mut old).await;
                             let _ = old.room.close().await;
                         }
                         match join(&url, &token, bitrate, muted, deafened, &prefs).await {
@@ -184,7 +198,8 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                         }
                     }
                     VoiceCmd::Leave(done) => {
-                        if let Some(old) = session.take() {
+                        if let Some(mut old) = session.take() {
+                            stop_shares(&mut old).await;
                             let _ = old.room.close().await;
                         }
                         if let Some(done) = done {
@@ -206,6 +221,28 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                     VoiceCmd::Watch(identity, on) => {
                         if let Some(publication) = session.as_ref().and_then(|s| s.screens.get(&identity)) {
                             publication.set_enabled(on);
+                        }
+                    }
+                    VoiceCmd::Camera { on, device } => {
+                        if let Some(s) = session.as_mut() {
+                            if let Some(old) = s.camera.take() {
+                                old.stop().await;
+                            }
+                            if on {
+                                let cfg = ShareCfg { height: 720, fps: 30, film: false, device };
+                                s.camera = Some(start_share(false, cfg, s.room.local_participant(), events.clone()));
+                            }
+                        }
+                    }
+                    VoiceCmd::Screen { on, height, fps, film } => {
+                        if let Some(s) = session.as_mut() {
+                            if let Some(old) = s.screen.take() {
+                                old.stop().await;
+                            }
+                            if on {
+                                let cfg = ShareCfg { height, fps, film, device: None };
+                                s.screen = Some(start_share(true, cfg, s.room.local_participant(), events.clone()));
+                            }
                         }
                     }
                     VoiceCmd::MuteFor(users) => {
@@ -294,7 +331,7 @@ async fn join(url: &str, token: &str, bitrate: u64, muted: bool, deafened: bool,
     if let Err(err) = room.local_participant().publish_track(LocalTrack::Audio(mic.clone()), options).await {
         log_err(format!("microphone not published: {err}"));
     }
-    let session = Session { room, mic, deafened, muted_for: Default::default(), screens: Default::default(), audio, events: room_events };
+    let session = Session { room, mic, deafened, muted_for: Default::default(), screens: Default::default(), camera: None, screen: None, audio, events: room_events };
     if deafened {
         set_hearing(&session);
     }
@@ -311,6 +348,176 @@ fn set_hearing(s: &Session) {
             }
         }
     }
+}
+
+/// Your own camera or screen share, from the capture to the published track.
+struct Share {
+    stop: std::sync::Arc<tokio::sync::Notify>,
+    task: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Drop for Share {
+    fn drop(&mut self) {
+        self.stop.notify_one();
+    }
+}
+
+impl Share {
+    /// Stops it and waits (briefly) until the track is unpublished and the device is off.
+    async fn stop(mut self) {
+        self.stop.notify_one();
+        if let Some(task) = self.task.take() {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(5), task).await;
+        }
+    }
+}
+
+struct ShareCfg {
+    height: u32,
+    fps: u32,
+    film: bool,
+    device: Option<String>,
+}
+
+async fn stop_shares(s: &mut Session) {
+    if let Some(share) = s.camera.take() {
+        share.stop().await;
+    }
+    if let Some(share) = s.screen.take() {
+        share.stop().await;
+    }
+}
+
+/// The upload ceiling of a screen share at 30 fps for each height, and the factor each frame rate
+/// asks of it (app/lib/sfu-voice.ts screenEncoding).
+fn screen_encoding(height: u32, fps: u32, film: bool) -> (livekit::options::VideoEncoding, livekit::options::VideoPreset) {
+    use livekit::options::{VideoEncoding, VideoPreset};
+    let at30: f64 = match height {
+        480 => 1_000_000.,
+        720 => 2_000_000.,
+        900 => 3_000_000.,
+        _ => 4_000_000.,
+    };
+    let factor = match fps {
+        15 => 0.6,
+        24 => 0.85,
+        60 => 1.5,
+        _ => 1.0,
+    };
+    let max = (at30 * factor).round() as u64;
+    let (lw, lh, lb) = if height >= 1080 {
+        (1280, 720, 1_000_000)
+    } else if height >= 900 {
+        (960, 540, 700_000)
+    } else if height >= 720 {
+        (640, 360, 400_000)
+    } else {
+        (640, 360, 300_000)
+    };
+    // A film keeps its frame rate on the small layer too; a desktop may drop frames there.
+    let low_fps = if film { fps } else { fps.min(if fps >= 60 { 30 } else { 15 }) };
+    (
+        VideoEncoding { max_bitrate: max, max_framerate: fps as f64 },
+        VideoPreset { encoding: VideoEncoding { max_bitrate: lb.min(max), max_framerate: low_fps as f64 }, width: lw, height: lh },
+    )
+}
+
+fn start_share(screen: bool, cfg: ShareCfg, participant: LocalParticipant, events: Sender<VoiceEvent>) -> Share {
+    let stop = std::sync::Arc::new(tokio::sync::Notify::new());
+    let task = tokio::spawn(share_task(screen, cfg, participant, events, stop.clone()));
+    Share { stop, task: Some(task) }
+}
+
+/// Captures, publishes and, when told (or when the capture ends by itself), unpublishes.
+async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, events: Sender<VoiceEvent>, stop: std::sync::Arc<tokio::sync::Notify>) {
+    use crate::capture::{self, Note};
+    use livekit::options::VideoEncoding;
+    use livekit::webrtc::video_source::RtcVideoSource;
+    let identity = participant.identity().to_string();
+    let (notes_tx, mut notes) = mpsc::unbounded_channel();
+    let fit = if screen { (cfg.height * 16 / 9, cfg.height) } else { (1280, 720) };
+    let preview_events = events.clone();
+    let preview_identity = identity.clone();
+    let sink = capture::Sink::new(
+        screen,
+        fit,
+        cfg.fps,
+        notes_tx,
+        Box::new(move |frame| {
+            let _ = preview_events.try_send(VoiceEvent::Video { identity: preview_identity.clone(), screen, frame });
+        }),
+    );
+    let source = sink.source();
+    let (fps, device) = (cfg.fps, cfg.device.clone());
+    let started = tokio::task::spawn_blocking(move || if screen { capture::start_screen(fps, sink) } else { capture::start_camera(device.as_deref(), sink) }).await;
+    let capture = match started {
+        Ok(Ok(capture)) => capture,
+        Ok(Err(message)) => {
+            let _ = events.send(VoiceEvent::Notice(message)).await;
+            let _ = events.send(VoiceEvent::Sharing { screen, on: false }).await;
+            return;
+        }
+        Err(_) => return,
+    };
+    // A screen waits for the picker to be answered (the first picture), a camera for the device.
+    let first = tokio::select! {
+        note = notes.recv() => matches!(note, Some(Note::Started)),
+        _ = stop.notified() => false,
+        _ = tokio::time::sleep(std::time::Duration::from_secs(if screen { 300 } else { 30 })) => false,
+    };
+    let mut published: Option<TrackSid> = None;
+    if first {
+        let track = LocalVideoTrack::create_video_track(if screen { "screen" } else { "camera" }, RtcVideoSource::Native(source));
+        let options = if screen {
+            let (top, low) = screen_encoding(cfg.height, cfg.fps, cfg.film);
+            TrackPublishOptions {
+                source: TrackSource::Screenshare,
+                video_encoding: Some(top),
+                simulcast: true,
+                simulcast_layers: Some(vec![low]),
+                // A film gives up resolution first; a desktop gives up frames first.
+                degradation_preference: Some(if cfg.film {
+                    livekit::options::DegradationPreference::MaintainFramerate
+                } else {
+                    livekit::options::DegradationPreference::MaintainResolution
+                }),
+                ..Default::default()
+            }
+        } else {
+            TrackPublishOptions {
+                source: TrackSource::Camera,
+                video_encoding: Some(VideoEncoding { max_bitrate: 1_700_000, max_framerate: 30. }),
+                simulcast: true,
+                ..Default::default()
+            }
+        };
+        match participant.publish_track(LocalTrack::Video(track), options).await {
+            Ok(publication) => {
+                published = Some(publication.sid());
+                let _ = events.send(VoiceEvent::Sharing { screen, on: true }).await;
+            }
+            Err(err) => {
+                log_err(format!("{} not published: {err}", if screen { "screen" } else { "camera" }));
+                let _ = events
+                    .send(VoiceEvent::Notice(if screen { "Screen sharing could not start. Try a lower quality setting.".into() } else { "Your camera could not start. Another app may be using it.".into() }))
+                    .await;
+            }
+        }
+    }
+    if published.is_some() {
+        loop {
+            tokio::select! {
+                note = notes.recv() => if !matches!(note, Some(Note::Started)) { break },
+                _ = stop.notified() => break,
+            }
+        }
+    }
+    if let Some(sid) = published {
+        let _ = participant.unpublish_track(&sid).await;
+    }
+    let _ = tokio::task::spawn_blocking(move || drop(capture)).await;
+    let _ = events.send(VoiceEvent::Video { identity, screen, frame: None }).await;
+    let _ = events.send(VoiceEvent::Sharing { screen, on: false }).await;
 }
 
 /// A LiveKit identity is `userId|connectionId`.

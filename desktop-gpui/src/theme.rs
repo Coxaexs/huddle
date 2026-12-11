@@ -124,6 +124,30 @@ pub fn active_theme() -> String {
     if id.is_empty() { "cozy".into() } else { id }
 }
 
+/// The see-through panels of the backdrop themes (app/theme-css/matrix.css, star-wars.css), where
+/// the rain or the starfield shows through. `area`: "chat", "side", "members" or "composer".
+pub fn glass(area: &str) -> Option<Rgba> {
+    let (r, g, b, a) = match (active_theme().as_str(), area) {
+        ("matrix", "chat" | "side" | "members") => (0., 10., 4., 0.78),
+        ("matrix", "composer") => (0., 12., 5., 0.92),
+        ("star-wars", "chat") => (6., 9., 20., 0.6),
+        ("star-wars", "side" | "members") => (5., 8., 18., 0.66),
+        ("star-wars", "composer") => (8., 12., 26., 0.92),
+        _ => return None,
+    };
+    Some(Rgba { r: r / 255., g: g / 255., b: b / 255., a })
+}
+
+/// The composer box's border colour and corner radius: the web's own for the backdrop themes,
+/// Hoffle's lavender hairline and 16px corners otherwise.
+pub fn composer_look() -> (Rgba, f32) {
+    match active_theme().as_str() {
+        "matrix" => (rgba(0x00ff664d), 4.),
+        "star-wars" => (rgba(0x7fd8ff38), 16.),
+        _ => (rgba(0xa78bfa24), 16.),
+    }
+}
+
 /// The active theme's base (`data-theme`: cozy, light or legacy).
 pub fn active_base() -> String {
     let id = active_theme();

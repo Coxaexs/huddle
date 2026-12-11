@@ -585,7 +585,10 @@ impl Shell {
             if voice_room.is_none() {
                 return notice(self, "Join the voice room you want to record first.".into(), cx);
             }
-            return notice(self, "Recording is not in this app yet. Open Hoffle in your browser to record.".into(), cx);
+            // The "huddle-recording-setup" event: the room's recording form opens (it has the window).
+            self.rec.want_setup = true;
+            cx.notify();
+            return;
         }
         let server_has_music = self.server().is_none_or(|s| s.music_bot != Some(false));
         if DATA.music.contains(&name) && (server_has_music || DATA.player.contains(&name)) {

@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 profile=release
 [ "${1:-}" = "--debug" ] && profile=debug
-if [ "$profile" = release ]; then cargo build --release; else cargo build; fi
+if [ -z "${NO_BUILD:-}" ]; then if [ "$profile" = release ]; then cargo build --release; else cargo build; fi; fi
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 app="target/$profile/Hoffle GPUI.app"
@@ -29,6 +29,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCameraUsageDescription</key><string>Hoffle uses the camera when you turn it on in a voice room or a call.</string>
+  <key>NSScreenCaptureUsageDescription</key><string>Hoffle shares your screen or a window when you start sharing in a voice room or a call.</string>
   <key>NSMicrophoneUsageDescription</key><string>Hoffle uses the microphone when you join a voice room or record a voice message.</string>
 </dict>
 </plist>

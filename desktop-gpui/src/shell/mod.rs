@@ -6,7 +6,13 @@ mod chat;
 mod context_menu;
 mod emoji_picker;
 mod files;
+mod banners;
+mod device_prompt;
+mod edit_history;
+mod email_prompt;
+mod follow_channel;
 mod forward;
+mod prompts;
 mod invite;
 mod server_settings;
 mod integrations;
@@ -14,10 +20,13 @@ mod events;
 mod forum;
 mod composer_tools;
 mod games;
+mod listen_along;
+mod play_together;
 mod rota;
 mod voice_card;
 mod chperm;
 mod invite_card;
+mod theme_share;
 mod status_menu;
 mod member_actions;
 mod achievement_toast;
@@ -30,6 +39,7 @@ mod dnd_card;
 mod dnd_rolls;
 mod tts;
 mod qa;
+mod recording;
 mod captions;
 mod activities;
 mod battlemap;
@@ -73,10 +83,13 @@ mod settings_requests;
 mod profile_editor;
 mod sidebar;
 mod user_search;
+mod share;
 mod simple;
 mod simple_settings;
 mod switcher;
 mod help;
+mod role_picker;
+mod welcome_gate;
 mod dock;
 mod second_screen;
 mod party_stash;
@@ -238,6 +251,7 @@ pub struct Shell {
     mute_from_deafen: bool,
     dev_joined: bool,
     dev_edit_done: bool,
+    dev_role_picker_done: bool,
     dev_ctx_done: bool,
     dev_forward_done: bool,
     dev_thread_done: bool,
@@ -273,6 +287,8 @@ pub struct Shell {
     tuned_screens: HashSet<String>,
     /// The newest picture of each camera and screen share in the call, by (LiveKit identity, screen).
     videos: HashMap<(String, bool), std::sync::Arc<gpui::RenderImage>>,
+    /// Your own camera and screen share: on or not, and the quality popover (share.rs).
+    share: share::ShareState,
     /// Push to talk: its key is held right now.
     ptt_held: bool,
     /// The number last put on the dock icon.
@@ -343,6 +359,8 @@ pub struct Shell {
     speech: tts::Speech,
     /// The call's live Q&A.
     qa: qa::Qa,
+    /// The D&D session recording UI (recording-director.tsx).
+    rec: recording::RecUi,
     /// Live captions shared in the call.
     captions: captions::Captions,
     /// The room's activity and the web view that shows the panel.
@@ -367,6 +385,8 @@ pub struct Shell {
     widgets: widgets::Widgets,
     /// The Help dialog.
     help: Option<help::Help>,
+    role_picker: Option<role_picker::RolePicker>,
+    welcome: welcome_gate::WelcomeState,
     /// The tabletop dock's panel is open, under the dice button there.
     dock_at: Option<gpui::Bounds<gpui::Pixels>>,
     /// The channel header's search box (`.header-search-box`).
@@ -457,6 +477,8 @@ pub struct Shell {
     /// Who reacted with one emoji to a message, and where its rows were drawn.
     reaction_viewer: Option<reaction_viewer::ReactionViewer>,
     forward: Option<forward::Forward>,
+    /// Edit history, Follow channel, the email prompt, the audio-device offer and the banners (prompts.rs).
+    prompts: prompts::Prompts,
     invite: Option<invite::InviteDialog>,
     /// Each server's upcoming events, and which are being fetched.
     events: HashMap<String, Vec<serde_json::Value>>,
@@ -471,6 +493,8 @@ pub struct Shell {
     poll_dialog: Option<composer_tools::PollDialog>,
     /// Game cards waiting on a move, and the last error each showed.
     game_busy: HashSet<String>,
+    listen: listen_along::Listen,
+    play: play_together::Play,
     game_errors: HashMap<String, String>,
     /// Each Rota card's typed guess.
     rota_inputs: std::cell::RefCell<HashMap<String, Entity<crate::input::TextInput>>>,
@@ -699,6 +723,7 @@ impl Shell {
             mute_from_deafen: false,
             dev_joined: false,
             dev_edit_done: false,
+            dev_role_picker_done: false,
             dev_ctx_done: false,
             dev_forward_done: false,
             dev_thread_done: false,
@@ -725,6 +750,7 @@ impl Shell {
             last_badge: None,
             ptt_held: false,
             videos: HashMap::new(),
+            share: Default::default(),
             offered_screens: HashSet::new(),
             tuned_screens: HashSet::new(),
             tips_seen: simple::load_tips_seen(),
@@ -764,6 +790,7 @@ impl Shell {
             willpower: Default::default(),
             speech: Default::default(),
             qa: Default::default(),
+            rec: Default::default(),
             captions: Default::default(),
             activities: Default::default(),
             living_room: living_room::LivingRoom::new(),
@@ -773,6 +800,8 @@ impl Shell {
             header_search,
             _header_search_sub,
             help: None,
+            role_picker: None,
+            welcome: Default::default(),
             dock_at: None,
             second_screen: None,
             second_screen_open: false,
@@ -821,6 +850,7 @@ impl Shell {
             shift_held: std::env::var_os("HOFFLE_DEV_SHIFT").is_some(),
             reaction_viewer: None,
             forward: None,
+            prompts: Default::default(),
             invite: None,
             events: HashMap::new(),
             events_loading: Default::default(),
@@ -831,6 +861,8 @@ impl Shell {
             games_open: false,
             poll_dialog: None,
             game_busy: HashSet::new(),
+            listen: Default::default(),
+            play: Default::default(),
             game_errors: HashMap::new(),
             rota_inputs: Default::default(),
             rota_subs: Default::default(),
@@ -1609,7 +1641,10 @@ impl Shell {
                 }
                 self.connected = false;
             }
-            HubEvent::Event(value) => self.on_hub_event(value, cx),
+            HubEvent::Event(value) => {
+                self.on_hub_event(value, cx);
+                self.rec_sync(cx);
+            }
         }
         cx.notify();
     }
@@ -1620,6 +1655,7 @@ impl Shell {
         }
         let t = value.get("t").and_then(Value::as_str).unwrap_or("");
         let channel = value.get("channelId").and_then(Value::as_str).map(str::to_string);
+        self.widgets_on_event(t, &value, cx);
         match t {
             "ready" => {
                 let id = value.get("connectionId").and_then(Value::as_str).map(str::to_string);
@@ -1630,7 +1666,9 @@ impl Shell {
                     self.join_voice(room, cx);
                 }
                 self.online = strings(value.get("online"));
+                self.set_all_session_notes(value.get("sessionNotes"));
                 self.forced_mutes = strings(value.get("forcedMutes"));
+                self.rec_ready(&value);
                 if let Some(players) = value.get("players").and_then(Value::as_object) {
                     self.players = players.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
                 }
@@ -1649,6 +1687,8 @@ impl Shell {
                 }
             }
             "presence" => self.online = strings(value.get("online")),
+            "session-notes" => self.set_session_notes(channel.as_deref().unwrap_or_default(), value.get("state").cloned()),
+            "recording-state" | "recording-consent" | "recording-scene" => self.on_recording_event(t, &value, cx),
             "player" => {
                 if let Some(state) = value.get("state") {
                     let room = state.get("channelId").and_then(Value::as_str).or(channel.as_deref()).map(str::to_string);
@@ -1939,6 +1979,7 @@ impl Shell {
         }
         self.offered_screens.clear();
         self.tuned_screens.clear();
+        self.share.reset();
         if self.call.take().is_some() {
             crate::sounds::play("disconnect");
             self.voice.send(VoiceCmd::Leave(None));
@@ -2024,6 +2065,14 @@ impl Shell {
             cx.notify();
             return;
         }
+        if let VoiceEvent::Sharing { screen, on } = event {
+            self.on_sharing(screen, on, cx);
+            return;
+        }
+        if let VoiceEvent::Notice(text) = event {
+            self.set_notice(text, cx);
+            return;
+        }
         crate::trace(format!("voice: {event:?}"));
         match event {
             VoiceEvent::Connected => {
@@ -2036,6 +2085,30 @@ impl Shell {
                 }
                 // People muted for this app stay unheard in the new call.
                 self.apply_voice_prefs();
+                // Development: send the (fake, with HOFFLE_DEV_FAKE_CAM=1) camera and screen once connected.
+                if std::env::var_os("HOFFLE_DEV_CAMERA").is_some() && !self.share.camera {
+                    self.toggle_camera(cx);
+                }
+                if std::env::var_os("HOFFLE_DEV_SCREEN").is_some() && !self.share.screen {
+                    self.start_screen(cx);
+                }
+                // Development: HOFFLE_DEV_SHARE_STOP=<seconds> turns both off again after that long.
+                if let Some(secs) = std::env::var("HOFFLE_DEV_SHARE_STOP").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(Duration::from_secs(secs)).await;
+                        this.update(cx, |this, cx| {
+                            if this.share.camera {
+                                this.toggle_camera(cx);
+                            }
+                            this.stop_screen(cx);
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
+                if std::env::var_os("HOFFLE_DEV_SHARE_SETUP").is_some() {
+                    self.share.setup = true;
+                }
                 // Development: HOFFLE_DEV_QUIT_AFTER=<seconds> quits the way Cmd-Q does, once in a call.
                 if let Some(secs) = std::env::var("HOFFLE_DEV_QUIT_AFTER").ok().and_then(|v| v.parse::<u64>().ok()) {
                     cx.spawn(async move |_, cx| {
@@ -2056,7 +2129,7 @@ impl Shell {
                 }
             }
             // Handled above.
-            VoiceEvent::Video { .. } | VoiceEvent::ScreenOffered(_) => {}
+            VoiceEvent::Video { .. } | VoiceEvent::ScreenOffered(_) | VoiceEvent::Sharing { .. } | VoiceEvent::Notice(_) => {}
             VoiceEvent::Error(err) => {
                 self.status = Some(err.into());
                 if self.call.take().is_some() {

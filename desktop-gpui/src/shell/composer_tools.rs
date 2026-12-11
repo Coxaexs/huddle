@@ -641,12 +641,13 @@ impl Shell {
             (div().font_weight(FontWeight::BOLD).child("B").into_any_element(), ("**".to_string(), "**".to_string())),
             (div().italic().child("I").into_any_element(), ("*".into(), "*".into())),
             (div().underline().child("U").into_any_element(), ("__".into(), "__".into())),
-            (div().line_through().child(t("customize.size.small")).into_any_element(), ("~~".into(), "~~".into())),
+            (div().line_through().child("S").into_any_element(), ("~~".into(), "~~".into())),
             (text("▒"), ("||".into(), "||".into())),
             (div().font_family(crate::theme::MONO_FONT).child("</>").into_any_element(), ("`".into(), "`".into())),
-            (div().text_size(px(10.8)).child("-#").into_any_element(), ("-# ".into(), String::new())),
-            (div().flex().items_start().child("x").child(div().text_size(px(10.8)).mt(px(-4.)).child("2")).into_any_element(), tag("sup", None)),
-            (div().flex().items_end().child("x").child(div().text_size(px(10.8)).mb(px(-4.)).child("2")).into_any_element(), tag("sub", None)),
+            (div().text_size(px(10.4)).child("-#").into_any_element(), ("-# ".into(), String::new())),
+            // The web's inline-grid stacks "x" over the script "2" (the button is a grid).
+            (div().flex().flex_col().items_center().child("x").child(div().text_size(px(10.4)).child("2")).into_any_element(), tag("sup", None)),
+            (div().flex().flex_col().items_center().child("x").child(div().text_size(px(10.4)).child("2")).into_any_element(), tag("sub", None)),
         ] {
             style = style.child(button(content, open, close));
         }
@@ -670,7 +671,8 @@ impl Shell {
         }
         // The custom colour: the conic swatch and the colour it holds (Chrome's picker is not here).
         colours = colours.child(
-            div().size(px(24.)).rounded_full().border_2().border_color(ink.opacity(0.18)).overflow_hidden().flex().child(div().flex_1().bg(rgb(0xff4d4d))).child(div().flex_1().bg(rgb(0xffe14d))).child(div().flex_1().bg(rgb(0x3ddc84))).child(div().flex_1().bg(rgb(0x3ea6ff))).child(div().flex_1().bg(rgb(0xff4dd8))),
+            // conic-gradient(red, yellow, lime, cyan, blue, magenta, red), drawn as stripes.
+            div().size(px(24.)).rounded_full().border_2().border_color(ink.opacity(0.18)).overflow_hidden().flex().children([0xe5484d, 0xe2b203, 0x7bc043, 0x05a2c2, 0x3e7bfa, 0xe93d82].map(|c| div().flex_1().bg(rgb(c)))),
         );
         let (open, close) = tag("c", Some("#3e7bfa"));
         colours = colours.child(button(div().font_weight(FontWeight::BOLD).text_color(rgb(0x3e7bfa)).child("#3e7bfa").into_any_element(), open, close));
@@ -688,6 +690,7 @@ impl Shell {
         }
 
         let mut highlights = row();
+        // chat.textStyle.highlight ("Vurgu") is the heading; rec.highlight is the recorder's.
         for name in HIGHLIGHTS {
             let (open, close) = tag("a", Some(name));
             highlights = highlights.child(swatch(format!("hl-{name}"), color_of(name, true), open, close));
@@ -767,7 +770,7 @@ impl Shell {
                 .child(colours)
                 .child(heading(&t("chat.textStyle.gradient"), false))
                 .child(gradients)
-                .child(heading(&t("rec.highlight"), false))
+                .child(heading(&t("chat.textStyle.highlight"), false))
                 .child(highlights)
                 .child(heading(&t("chat.textStyle.font"), false))
                 .child(fonts)

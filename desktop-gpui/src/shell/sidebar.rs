@@ -1017,7 +1017,7 @@ pub(super) fn sidebar_frame() -> gpui::Div {
         .flex()
         .flex_col()
         .overflow_hidden()
-        .bg(Theme::panel())
+        .bg(crate::theme::glass("side").unwrap_or(Theme::panel()))
         .rounded_tl(px(10.))
         .border_t_1()
         .border_l_1()

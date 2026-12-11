@@ -343,8 +343,8 @@ impl Shell {
                 button("simple-mute", if muted { "mic-off" } else { "mic" }, t(if muted { "simple.unmute" } else { "simple.mute" }), if muted { Theme::coral().into() } else { ink })
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
             )
-            .child(button("simple-camera", "video", t("simple.camera"), ink).on_click(cx.listener(|this, _, _, cx| this.set_notice("Camera is not in this app yet.", cx))))
-            .child(button("simple-share", "monitor", t("simple.share"), ink).on_click(cx.listener(|this, _, _, cx| this.set_notice("Screen sharing is not in this app yet.", cx))));
+            .child(button("simple-camera", "video", t("simple.camera"), ink).on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx))))
+            .child(button("simple-share", "monitor", t("simple.share"), ink).on_click(cx.listener(|this, _, _, cx| this.toggle_screen(false, cx))));
         if on_stage {
             row = row.child(button("simple-activities", "gamepad-2", t("simple.activities"), ink).on_click(cx.listener(|this, _, _, cx| this.set_notice("Activities are not in this app yet.", cx))));
         }

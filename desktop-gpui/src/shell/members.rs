@@ -9,6 +9,10 @@ use crate::i18n::{t, tv};
 use crate::theme::Theme;
 use crate::ui;
 
+// The Matrix rain and starfield backdrops (src/shell/backdrop_fx.rs); declared here so shell/mod.rs stays untouched.
+#[path = "backdrop_fx.rs"]
+mod backdrop_fx;
+
 impl Shell {
     fn render_members(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         // In a DM the panel lists the conversation's two people.
@@ -67,7 +71,7 @@ impl Shell {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(Theme::panel())
+            .bg(crate::theme::glass("members").unwrap_or(Theme::panel()))
             // `.member-panel` (redesign.css): a hairline on its top and left, 12px 14px padding; the
             // search box keeps its own 8px top and 12px side margins.
             .border_t_1()
@@ -267,7 +271,9 @@ impl gpui::Render for Shell {
         self.players_tick(window);
         self.speech_tick(window, cx);
         self.qa_tick(cx);
+        self.welcome_tick(cx);
         self.widgets_tick(cx);
+        self.prompts_tick(window, cx);
         // HOFFLE_DEV_ACTIVITIES=<png>: the activities panel open, and its own picture 10 s later.
         static DEV_ACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if let Ok(path) = std::env::var("HOFFLE_DEV_ACTIVITIES")
@@ -309,6 +315,15 @@ impl gpui::Render for Shell {
         {
             self.run_command(command, cx);
         }
+        // HOFFLE_DEV_LISTEN=<user id>:<name>: start listening along with them.
+        static DEV_LISTEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if let Ok(spec) = std::env::var("HOFFLE_DEV_LISTEN")
+            && self.channel_id.is_some()
+            && !DEV_LISTEN.swap(true, std::sync::atomic::Ordering::Relaxed)
+            && let Some((id, name)) = spec.split_once(':')
+        {
+            self.start_listen_along(id.to_string(), name.to_string(), cx);
+        }
         self.place_dice();
         self.dice_tick(window, cx);
         self.battlemap_tick(window, cx);
@@ -319,6 +334,7 @@ impl gpui::Render for Shell {
         static DEV_CAPTION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if let Ok(spec) = std::env::var("HOFFLE_DEV_CAPTION")
             && let Some(room) = self.stage.as_ref().map(|s| s.channel_id.clone())
+            && (self.call.is_some() || std::env::var_os("HOFFLE_DEV_STAGE_ONLY").is_some())
             && !DEV_CAPTION.swap(true, std::sync::atomic::Ordering::Relaxed)
             && let Some((name, text)) = spec.split_once(':')
         {
@@ -331,6 +347,8 @@ impl gpui::Render for Shell {
         if std::env::var_os("HOFFLE_DEV_QA").is_some() && self.qa_available() && !DEV_QA.swap(true, std::sync::atomic::Ordering::Relaxed) {
             self.toggle_qa(window, cx);
         }
+        // HOFFLE_DEV_REC=setup|director|char|summary|fake|consent (comma list): the recording UI.
+        self.rec_dev(window, cx);
         // HOFFLE_DEV_EMOJI=1: the composer's emoji picker open.
         static DEV_EMOJI: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if std::env::var_os("HOFFLE_DEV_EMOJI").is_some() && self.channel_id.is_some() && !DEV_EMOJI.swap(true, std::sync::atomic::Ordering::Relaxed) {
@@ -406,6 +424,10 @@ impl gpui::Render for Shell {
                 stage.focused = Some(key);
             }
         }
+        // HOFFLE_DEV_ROLE_PICKER=<n>: also taps the n-th offered role (0-based) once the picker has loaded.
+        if let Some(n) = std::env::var("HOFFLE_DEV_ROLE_PICKER").ok().and_then(|v| v.parse::<usize>().ok()) {
+            self.dev_role_picker_tap(n, cx);
+        }
         // Development: HOFFLE_DEV_SWITCHER=<query> (or 1) opens the quick switcher once the channels
         // have loaded; HOFFLE_DEV_SHORTCUTS=1 opens the shortcuts list.
         static DEV_SWITCHER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -462,6 +484,11 @@ impl gpui::Render for Shell {
             // HOFFLE_DEV_S2=1: the 2nd Screen dialog.
             if std::env::var_os("HOFFLE_DEV_S2").is_some() {
                 self.open_second_screen(cx);
+            }
+            // HOFFLE_DEV_ROLE_PICKER=1: Pick your roles. HOFFLE_DEV_WELCOME=1: the welcome gate even for the owner.
+            if std::env::var_os("HOFFLE_DEV_ROLE_PICKER").is_some() && self.role_picker.is_none() && !self.dev_role_picker_done {
+                self.dev_role_picker_done = true;
+                self.open_role_picker(cx);
             }
             if std::env::var_os("HOFFLE_DEV_SERVER_MENU").is_some() {
                 self.server_menu = true;
@@ -1026,6 +1053,7 @@ impl gpui::Render for Shell {
             .text_color(Theme::ink())
             // Customize's tray takes the bottom 280px (`--customize-h`).
             .when(self.widgets_customizing(), |d| d.pb(px(280.)))
+            .children(self.render_backdrop_fx(window, cx))
             .child(
                 // The rail and the sidebar share the user card, which overlaps both.
                 div()
@@ -1073,11 +1101,13 @@ impl gpui::Render for Shell {
             .children(self.render_profile(window, cx))
             .children(self.render_picker(window, cx))
             .children(self.render_context_menu(window, cx))
+            .children(self.render_listen_bar(window, cx))
             .children(self.render_toasts(cx))
             .children(self.render_settings(window, cx))
             .children(self.render_customize_bar(window, cx))
             .children(self.render_events(window, cx))
             .children(self.render_poll_dialog(window, cx))
+            .children(self.render_recording_modals(window, cx))
             .children(self.render_chperm(window, cx))
             .children(self.render_lightbox(window, cx))
             .children(self.render_video_full(window, cx))
@@ -1085,12 +1115,15 @@ impl gpui::Render for Shell {
             .children(self.render_achievement_toast(window, cx))
             .children(self.render_incoming_call(cx))
             .children(self.render_forward(window, cx))
+            .children(self.render_prompts(window, cx))
             .children(self.render_group_dialog(window, cx))
             .children(self.render_invite(window, cx))
             .children(self.render_server_settings(window, cx))
             .children(self.render_music_player(window, cx))
             .children(self.render_tabletop_dock(cx))
             .children(self.render_help(window, cx))
+            .children(self.render_role_picker(window, cx))
+            .children(self.render_welcome_gate(window, cx))
             .children(self.render_second_screen(window, cx))
             .children(self.render_party_stash(window, cx))
             .children(self.render_add_account(window, cx))
@@ -1122,6 +1155,10 @@ impl gpui::Render for Shell {
             .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 this.note_input(cx);
                 let k = &event.keystroke;
+                if k.key == "escape" && this.prompts_escape(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 // Esc throws a voice message being recorded away (voice-message.tsx).
                 if k.key == "escape" && this.voice_msgs.recording.is_some() {
                     this.cancel_recording(cx);
@@ -1214,6 +1251,11 @@ impl gpui::Render for Shell {
                     cx.stop_propagation();
                     return;
                 }
+                // Customize's tray: Esc drops a picked-up widget, else closes it.
+                if k.key == "escape" && this.widgets_escape(cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if k.key == "escape" && this.party_stash.is_some() {
                     this.party_stash = None;
                     cx.notify();
@@ -1223,6 +1265,11 @@ impl gpui::Render for Shell {
                 if k.key == "escape" && this.second_screen_open {
                     this.second_screen_open = false;
                     cx.notify();
+                    cx.stop_propagation();
+                    return;
+                }
+                if k.key == "escape" && this.role_picker.is_some() {
+                    this.close_role_picker(cx);
                     cx.stop_propagation();
                     return;
                 }

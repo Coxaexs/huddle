@@ -204,7 +204,7 @@ impl Shell {
             };
             let height = f32::from(window.viewport_size().height) - 10. - 1. - 73. - if self.simple() { 77. } else { 126. } - 40.;
             let focus = self.render_focus(&key, &videos, &people, inner, height, cx);
-            let left = div().w(px(stage_width)).h_full().flex().flex_col().children(self.render_important_banner(&stage.channel_id, cx)).child(div().flex_1().min_h_0().p(px(20.)).child(focus)).children(self.render_soundboard(stage_width, window, cx)).child(bar);
+            let left = div().w(px(stage_width)).h_full().flex().flex_col().children(self.render_recording(window, cx)).children(self.render_important_banner(&stage.channel_id, cx)).child(div().flex_1().min_h_0().p(px(20.)).child(focus)).children(self.render_soundboard(stage_width, window, cx)).child(bar);
             let mut split = div().flex_1().min_h_0().flex().child(left);
             if stage.chat_open {
                 split = split.child(self.render_voice_chat(stage, chat_width, cx));
@@ -301,6 +301,7 @@ impl Shell {
             .h_full()
             .flex()
             .flex_col()
+            .children(self.render_recording(window, cx))
             .when(!in_room, |d| d.children(self.render_important_banner(&stage.channel_id, cx)).children(self.render_battlemap(stage_total)).children(picker).child(tiles))
             .children(living)
             .children(self.render_soundboard(stage_width, window, cx))
@@ -323,7 +324,8 @@ impl Shell {
         let picture = self.videos.get(&(identity.to_string(), screen)).cloned();
         let key = (identity.to_string(), screen);
         // `.stream-tunein`: a screen share not yet tuned in to asks first.
-        let tune_in = screen && !self.tuned_screens.contains(identity) && !identity.is_empty();
+        let mine = self.connection_id.as_deref().is_some_and(|c| identity.ends_with(&format!("|{c}")));
+        let tune_in = screen && !mine && !self.tuned_screens.contains(identity) && !identity.is_empty();
         if tune_in {
             let name = label.trim_end_matches(" · screen").to_string();
             let who = identity.to_string();
@@ -931,7 +933,10 @@ impl Shell {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx))),
             )
             .child(
-                button("sb-camera", "video").child(
+                button("sb-camera", if self.share.camera { "video-off" } else { "video" })
+                    .tooltip(ui::tooltip(t(if self.share.camera { "voiceStage.turnCameraOff" } else { "voiceStage.turnCameraOn" })))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx)))
+                    .child(
                     div()
                         .absolute()
                         .top(px(-5.))
@@ -947,7 +952,17 @@ impl Shell {
                         .child(ui::icon("sparkles", 11., Theme::muted())),
                 ),
             )
-            .child(button("sb-screen", "monitor"))
+            // The screen: stops a share, else the quality popover opens above it.
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        button("sb-screen", "monitor")
+                            .tooltip(ui::tooltip(t(if self.share.screen { "voiceStage.stopSharingScreen" } else { "voiceStage.startScreenShare" })))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_screen(true, cx))),
+                    )
+                    .children(self.render_share_setup(cx)),
+            )
             .child(divider())
             // Focus the first stream, or back to the grid.
             .child({
@@ -1325,8 +1340,8 @@ impl Shell {
                         .items_center()
                         .justify_between()
                         .child(small("mv-sound", "volume-2"))
-                        .child(small("mv-screen", "monitor"))
-                        .child(small("mv-camera", "video"))
+                        .child(small("mv-screen", "monitor").on_click(cx.listener(|this, _, _, cx| this.toggle_screen(false, cx))))
+                        .child(small("mv-camera", if self.share.camera { "video-off" } else { "video" }).on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx))))
                         .child(
                             div()
                                 .id("mv-leave")

@@ -38,6 +38,10 @@ fn show_path() -> Option<std::path::PathBuf> {
 }
 
 fn load_showing() -> bool {
+    // HOFFLE_DEV_CAPTIONS_SHOW=1 (tests): showing, without touching the saved setting.
+    if std::env::var_os("HOFFLE_DEV_CAPTIONS_SHOW").is_some() {
+        return true;
+    }
     show_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|v| v.trim() == "1")
 }
 
