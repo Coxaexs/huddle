@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+      <defs>
+        <radialGradient id="spot" cx="50%" cy="40%" r="55%">
+          <stop offset="0%" stop-color="#382759"/>
+          <stop offset="45%" stop-color="#1e1533"/>
+          <stop offset="100%" stop-color="#0d0a17"/>
+        </radialGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#spot)"/>
+    </svg>

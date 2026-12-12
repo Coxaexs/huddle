@@ -65,6 +65,8 @@ pub(super) enum ConfirmAction {
     MenuModerate(String, String, &'static str),
     /// The recording banner's "Delete media".
     RecordingDelete,
+    /// The rail's right-click on a server of another Hoffle: (instance, server id).
+    ForgetRemote(String, String),
 }
 
 #[derive(Clone, Copy)]
@@ -745,6 +747,7 @@ impl Shell {
             ConfirmAction::DeleteServer(id) => self.delete_server(id, cx),
             ConfirmAction::DeleteAccount => self.delete_account_confirmed(cx),
             ConfirmAction::Alert => cx.notify(),
+            ConfirmAction::ForgetRemote(instance, server) => self.forget_remote_server(instance, server, cx),
             ConfirmAction::RecordingDelete => self.rec_act("delete", serde_json::json!({}), cx),
             ConfirmAction::Prompt(kind, input) => {
                 let value = input.read(cx).text();

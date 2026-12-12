@@ -154,17 +154,24 @@ impl Shell {
         let chat_width = if stage.chat_open { (card_width * 0.3).clamp(300., 440.) } else { 0. };
         let stage_width = card_width - chat_width;
         // Less the control bar: 126px in Full, 77px for Simple's big buttons.
-        let bar_height = if self.simple() { 77. } else { 126. };
+        let call_pos = if self.simple() { "bottom".to_string() } else { self.layout_text("callBar", "bottom") };
+        let call_pos = call_pos.as_str();
+        let call_side = call_pos == "left" || call_pos == "right";
+        let bar_height = if self.simple() { 77. } else if call_side { 0. } else { 126. };
         let body_height = f32::from(window.viewport_size().height) - 10. - 1. - 73. - bar_height;
 
         // `.voice-grid`: one tile up to 720 wide, two side by side, else as many 220px+ columns as fit.
-        let inner = stage_width - 40.;
+        let inner = stage_width - 40. - if call_side { 78. } else { 0. };
         let gap = 16.;
         // voice-stage.tsx videoTiles: each remote camera and screen share is a tile of its own, before
         // the people (in the order they sit).
         let mut videos: Vec<(String, bool, String)> = Vec::new();
         for person in &people {
             let identity = format!("{}|{}", person.id, person.connection_id);
+            // videoAllowedFrom: a stage audience seat has no floor, so its video is dropped here.
+            if person.speak_allowed == Some(false) {
+                continue;
+            }
             for screen in [false, true] {
                 // A screen share is a tile from the moment it is offered (to tune in to).
                 if self.videos.contains_key(&(identity.clone(), screen)) || (screen && self.offered_screens.contains(&identity)) {
@@ -200,11 +207,13 @@ impl Shell {
             let bar = if self.simple() {
                 div().flex_none().w(px(stage_width)).flex().justify_center().child(self.render_simple_call_buttons(true, window, cx)).into_any_element()
             } else {
-                div().flex_none().w(px(stage_width)).flex().flex_col().children(self.render_widget_area("call", window, cx)).child(self.render_stage_bar(stage_width, cx)).into_any_element()
+                div().flex_none().w(px(stage_width)).flex().flex_col().children(self.render_widget_area("call", window, cx)).when(call_pos == "bottom" || call_pos == "top", |d| if call_pos == "top" { d.flex_col_reverse().child(self.render_stage_bar(stage_width, cx)) } else { d.child(self.render_stage_bar(stage_width, cx)) }).into_any_element()
             };
             let height = f32::from(window.viewport_size().height) - 10. - 1. - 73. - if self.simple() { 77. } else { 126. } - 40.;
             let focus = self.render_focus(&key, &videos, &people, inner, height, cx);
-            let left = div().w(px(stage_width)).h_full().flex().flex_col().children(self.render_recording(window, cx)).children(self.render_important_banner(&stage.channel_id, cx)).child(div().flex_1().min_h_0().p(px(20.)).child(focus)).children(self.render_soundboard(stage_width, window, cx)).child(bar);
+            let overlay = (call_side && !self.simple()).then(|| self.render_stage_bar(stage_width, cx));
+            let (bar_top, bar_bottom) = if call_pos == "top" { (Some(bar), None) } else { (None, Some(bar)) };
+            let left = div().relative().w(px(stage_width)).h_full().flex().flex_col().children(self.render_recording(window, cx)).children(bar_top).children(self.render_important_banner(&stage.channel_id, cx)).child(div().flex_1().min_h_0().p(px(20.)).pl(px(if call_pos == "left" { 78. } else { 20. })).pr(px(if call_pos == "right" { 78. } else { 20. })).child(focus)).children(self.render_soundboard(stage_width, window, cx)).children(bar_bottom).children(overlay);
             let mut split = div().flex_1().min_h_0().flex().child(left);
             if stage.chat_open {
                 split = split.child(self.render_voice_chat(stage, chat_width, cx));
@@ -282,7 +291,7 @@ impl Shell {
                 .min_h_0()
                 .overflow_y_scroll()
                 .p(px(20.))
-                .child(div().pt(px(((body_height - 40. - grid_h) / 2.).max(0.))).child(grid))
+                .child(div().pt(px(((body_height - 40. - grid_h) / 2.).max(0.))).pl(px(if call_pos == "left" { 78. } else { 0. })).pr(px(if call_pos == "right" { 78. } else { 0. })).child(grid))
                 .into_any_element()
         };
 
@@ -290,9 +299,11 @@ impl Shell {
         let bar = if self.simple() {
             div().flex_none().w(px(stage_width)).flex().justify_center().child(self.render_simple_call_buttons(true, window, cx)).into_any_element()
         } else {
-            div().flex_none().w(px(stage_width)).flex().flex_col().children(self.render_widget_area("call", window, cx)).child(self.render_stage_bar(stage_width, cx)).into_any_element()
+            div().flex_none().w(px(stage_width)).flex().flex_col().children(self.render_widget_area("call", window, cx)).when(call_pos == "bottom" || call_pos == "top", |d| if call_pos == "top" { d.flex_col_reverse().child(self.render_stage_bar(stage_width, cx)) } else { d.child(self.render_stage_bar(stage_width, cx)) }).into_any_element()
         };
         // The Living Room covers the stage above the call bar (`.living-room`, inset 0, under the bar).
+        let overlay = (call_side && !self.simple()).then(|| self.render_stage_bar(stage_width, cx));
+        let (bar_top, bar_bottom) = if call_pos == "top" { (Some(bar), None) } else { (None, Some(bar)) };
         let living = self.render_living_room();
         let in_room = living.is_some();
         let left = div()
@@ -302,10 +313,13 @@ impl Shell {
             .flex()
             .flex_col()
             .children(self.render_recording(window, cx))
+            .children(bar_top)
             .when(!in_room, |d| d.children(self.render_important_banner(&stage.channel_id, cx)).children(self.render_battlemap(stage_total)).children(picker).child(tiles))
             .children(living)
+            .children(self.render_watch(bar_height, cx))
             .children(self.render_soundboard(stage_width, window, cx))
-            .child(bar)
+            .children(bar_bottom)
+            .children(overlay)
             // DiceOverlay, LiveCaptionsOverlay, QaBanner and QaPanel, over the stage.
             .children(self.dice_area())
             .children(self.render_captions(stage_width))
@@ -395,6 +409,7 @@ impl Shell {
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.tuned_screens.insert(who.clone());
+                    this.send_watching();
                     this.voice.send(crate::voice::VoiceCmd::Watch(who.clone(), true));
                     cx.notify();
                 }))
@@ -854,14 +869,17 @@ impl Shell {
         )
     }
 
-    fn render_stage_bar(&self, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_stage_bar(&self, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        // Customize → Düzen: the bar along a side is a column of smaller buttons.
+        let side = matches!(self.layout_text("callBar", "bottom").as_str(), "left" | "right");
+        let (btn, btn_r) = if side { (38., 12.) } else { (44., 14.) };
         let button = |id: &'static str, name: &'static str| {
             div()
                 .id(id)
                 .relative()
-                .size(px(44.))
+                .size(px(btn))
                 .flex_none()
-                .rounded(px(14.))
+                .rounded(px(btn_r))
                 .bg(Theme::card())
                 .border_1()
                 .border_color(Hsla::from(Theme::lavender()).opacity(0.12))
@@ -873,70 +891,73 @@ impl Shell {
                 .child(ui::icon(name, if matches!(name, "external-link" | "maximize-2") { 17. } else { 18. }, Theme::ink()))
         };
         let off = |d: gpui::Stateful<gpui::Div>| d.bg(rgba(0xf8717126)).border_color(rgba(0xf871714d));
-        let divider = || div().w(px(1.)).h(px(24.)).mx(px(4.)).bg(Hsla::from(Theme::lavender()).opacity(0.15));
+        let divider = || if side { div().flex_none().w(px(22.)).h(px(1.)).my(px(3.)) } else { div().flex_none().w(px(1.)).h(px(24.)).mx(px(4.)) }.bg(Hsla::from(Theme::lavender()).opacity(0.15));
         let muted = self.muted;
         let deafened = self.deafened;
         // Your own seat, as the hub echoes it back.
         let own = self.call.as_ref().and_then(|c| self.rooms.get(&c.channel_id)).and_then(|people| people.iter().find(|p| Some(&p.connection_id) == self.connection_id.as_ref())).cloned();
-        let row1 = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(button("sb-settings", "sliders-horizontal"))
-            // The Living Room: a shared 3D room (shown while the module is on, or while you are in it).
-            .when(self.living_room_button(), |d| {
-                let on = self.living_room.open;
-                d.child(
-                    button("sb-seat", "armchair")
-                        .when(on, |d| d.bg(Theme::lavender_muted()).border_color(Hsla::from(Theme::lavender()).opacity(0.35)))
-                        .tooltip(ui::tooltip("Living Room: hang out in a shared 3D room, voices come from where people sit"))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_living_room(cx))),
-                )
-            })
-            // Speak Important: listeners hear you louder and see the banner (not while muted).
-            .child({
-                let can = !muted && !deafened && !self.forced_mutes.contains(&self.me.id);
-                let on = own.as_ref().is_some_and(|p| p.important);
-                button("sb-important", "megaphone")
+        // Customize → Düğmeler: every button with its id; the order, the hidden ones and the dividers
+        // with nothing beside them follow the account's layout.
+        let mut items: Vec<(&'static str, AnyElement)> = Vec::new();
+        items.push(("table", button("sb-settings", "sliders-horizontal").into_any_element()));
+        // The Living Room: a shared 3D room (shown while the module is on, or while you are in it).
+        if self.living_room_button() {
+            let on = self.living_room.open;
+            items.push((
+                "living",
+                button("sb-seat", "armchair")
                     .when(on, |d| d.bg(Theme::lavender_muted()).border_color(Hsla::from(Theme::lavender()).opacity(0.35)))
-                    .when(!can, |d| d.opacity(0.5))
-                    .tooltip(ui::tooltip(t("voiceStage.speakImportant")))
-                    .when(can, |d| {
-                        d.on_click(cx.listener(move |this, _, _, cx| {
-                            this.hub.send(serde_json::json!({ "t": "voice-state", "important": !on }));
-                            cx.notify();
-                        }))
-                    })
-            })
-            // Priority Speaker, for those allowed it: everyone else is quieter while you talk.
-            .when(own.as_ref().is_some_and(|p| p.priority_allowed), |d| {
-                let on = own.as_ref().is_some_and(|p| p.priority_speaker);
-                d.child(
-                    button("sb-priority", "crown")
-                        .when(on, |d| d.bg(Theme::lavender_muted()).border_color(Hsla::from(Theme::lavender()).opacity(0.35)))
-                        .tooltip(ui::tooltip(t(if on { "priority.on" } else { "priority.toggle" })))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.hub.send(serde_json::json!({ "t": "voice-state", "prioritySpeaker": !on }));
-                            cx.notify();
-                        })),
-                )
-            })
-            .child(divider())
-            .child(
-                button("sb-mic", if muted { "mic-off" } else { "mic" })
-                    .when(muted, off)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))),
-            )
-            .child(
-                button("sb-deafen", if deafened { "headphone-off" } else { "headphones" })
-                    .when(deafened, off)
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx))),
-            )
-            .child(
-                button("sb-camera", if self.share.camera { "video-off" } else { "video" })
-                    .tooltip(ui::tooltip(t(if self.share.camera { "voiceStage.turnCameraOff" } else { "voiceStage.turnCameraOn" })))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx)))
-                    .child(
+                    .tooltip(ui::tooltip("Living Room: hang out in a shared 3D room, voices come from where people sit"))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_living_room(cx)))
+                    .into_any_element(),
+            ));
+        }
+        // Speak Important: listeners hear you louder and see the banner (not while muted).
+        items.push(("important", {
+            let can = !muted && !deafened && !self.forced_mutes.contains(&self.me.id);
+            let on = own.as_ref().is_some_and(|p| p.important);
+            button("sb-important", "megaphone")
+                .when(on, |d| d.bg(Theme::lavender_muted()).border_color(Hsla::from(Theme::lavender()).opacity(0.35)))
+                .when(!can, |d| d.opacity(0.5))
+                .tooltip(ui::tooltip(t("voiceStage.speakImportant")))
+                .when(can, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        this.hub.send(serde_json::json!({ "t": "voice-state", "important": !on }));
+                        cx.notify();
+                    }))
+                })
+                .into_any_element()
+        }));
+        // Priority Speaker, for those allowed it: everyone else is quieter while you talk.
+        if own.as_ref().is_some_and(|p| p.priority_allowed) {
+            let on = own.as_ref().is_some_and(|p| p.priority_speaker);
+            items.push((
+                "priority",
+                button("sb-priority", "crown")
+                    .when(on, |d| d.bg(Theme::lavender_muted()).border_color(Hsla::from(Theme::lavender()).opacity(0.35)))
+                    .tooltip(ui::tooltip(t(if on { "priority.on" } else { "priority.toggle" })))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.hub.send(serde_json::json!({ "t": "voice-state", "prioritySpeaker": !on }));
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            ));
+        }
+        items.push(("sep1", divider().into_any_element()));
+        items.push((
+            "mute",
+            button("sb-mic", if muted { "mic-off" } else { "mic" }).when(muted, off).on_click(cx.listener(|this, _, _, cx| this.toggle_mute(cx))).into_any_element(),
+        ));
+        items.push((
+            "deafen",
+            button("sb-deafen", if deafened { "headphone-off" } else { "headphones" }).when(deafened, off).on_click(cx.listener(|this, _, _, cx| this.toggle_deafen(cx))).into_any_element(),
+        ));
+        items.push((
+            "camera",
+            button("sb-camera", if self.share.camera { "video-off" } else { "video" })
+                .tooltip(ui::tooltip(t(if self.share.camera { "voiceStage.turnCameraOff" } else { "voiceStage.turnCameraOn" })))
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx)))
+                .child(
                     div()
                         .absolute()
                         .top(px(-5.))
@@ -950,72 +971,78 @@ impl Shell {
                         .items_center()
                         .justify_center()
                         .child(ui::icon("sparkles", 11., Theme::muted())),
-                ),
-            )
-            // The screen: stops a share, else the quality popover opens above it.
-            .child(
-                div()
-                    .relative()
-                    .child(
-                        button("sb-screen", "monitor")
-                            .tooltip(ui::tooltip(t(if self.share.screen { "voiceStage.stopSharingScreen" } else { "voiceStage.startScreenShare" })))
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_screen(true, cx))),
-                    )
-                    .children(self.render_share_setup(cx)),
-            )
-            .child(divider())
-            // Focus the first stream, or back to the grid.
-            .child({
-                let focused = self.stage.as_ref().and_then(|s| s.focused.clone()).filter(|k| self.videos.contains_key(k));
-                button("sb-grid", "layout-grid")
-                    .tooltip(ui::tooltip(t(if focused.is_some() { "voiceStage.showGrid" } else { "voiceStage.focusStream" })))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let first = this.videos.keys().next().cloned();
-                        if let Some(stage) = this.stage.as_mut() {
-                            stage.focused = if focused.is_some() { None } else { first };
-                        }
-                        cx.notify();
-                    }))
-            })
-            .child(
-                button("sb-games", "gamepad-2")
-                    .tooltip(ui::tooltip(t("voiceStage.activities")))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_activities(cx))),
-            );
-        let row2 = div()
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .child(
-                div()
-                    .relative()
-                    .child(button("sb-more", "more-horizontal").when(self.soundboard.more, |d| d.bg(Theme::lavender_soft())).on_click(cx.listener(|this, _, _, cx| this.toggle_stage_more(cx))))
-                    .children(self.render_stage_more(cx)),
-            )
-            .child(divider())
-            .child(
-                div()
-                    .id("sb-leave")
-                    .w(px(56.))
-                    .h(px(44.))
-                    .rounded(px(14.))
-                    .bg(rgb(0xd93a3a))
-                    .border_1()
-                    .border_color(rgb(0xd93a3a))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(0xef4444)))
-                    .tooltip(ui::tooltip(t("voiceStage.disconnect")))
-                    .child(ui::icon("phone-off", 18., gpui::white()))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.leave_voice(cx);
-                    })),
-            )
-            .child(divider())
-            .child(button("sb-popout", "external-link"))
-            .child({
+                )
+                .into_any_element(),
+        ));
+        // The screen: stops a share, else the quality popover opens above it.
+        items.push((
+            "screen",
+            div()
+                .relative()
+                .child(
+                    button("sb-screen", "monitor")
+                        .tooltip(ui::tooltip(t(if self.share.screen { "voiceStage.stopSharingScreen" } else { "voiceStage.startScreenShare" })))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_screen(true, cx))),
+                )
+                .children(self.render_share_setup(cx))
+                .into_any_element(),
+        ));
+        items.push(("sep2", divider().into_any_element()));
+        // Focus the first stream, or back to the grid.
+        items.push(("focus", {
+            let focused = self.stage.as_ref().and_then(|s| s.focused.clone()).filter(|k| self.videos.contains_key(k));
+            button("sb-grid", "layout-grid")
+                .tooltip(ui::tooltip(t(if focused.is_some() { "voiceStage.showGrid" } else { "voiceStage.focusStream" })))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let first = this.videos.keys().next().cloned();
+                    if let Some(stage) = this.stage.as_mut() {
+                        stage.focused = if focused.is_some() { None } else { first };
+                    }
+                    cx.notify();
+                }))
+                .into_any_element()
+        }));
+        items.push((
+            "activities",
+            button("sb-games", "gamepad-2").tooltip(ui::tooltip(t("voiceStage.activities"))).on_click(cx.listener(|this, _, _, cx| this.toggle_activities(cx))).into_any_element(),
+        ));
+        items.push((
+            "more",
+            div()
+                .relative()
+                .child(button("sb-more", "more-horizontal").when(self.soundboard.more, |d| d.bg(Theme::lavender_soft())).on_click(cx.listener(|this, _, _, cx| this.toggle_stage_more(cx))))
+                .children(self.render_stage_more(cx))
+                .into_any_element(),
+        ));
+        items.push(("sep3", divider().into_any_element()));
+        items.push((
+            "leave",
+            div()
+                .id("sb-leave")
+                .flex_none()
+                .w(px(if side { 38. } else { 56. }))
+                .h(px(btn))
+                .rounded(px(btn_r))
+                .bg(rgb(0xd93a3a))
+                .border_1()
+                .border_color(rgb(0xd93a3a))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(0xef4444)))
+                .tooltip(ui::tooltip(t("voiceStage.disconnect")))
+                .child(ui::icon("phone-off", 18., gpui::white()))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.leave_voice(cx);
+                }))
+                .into_any_element(),
+        ));
+        items.push(("sep4", divider().into_any_element()));
+        items.push(("popout", button("sb-popout", "external-link").into_any_element()));
+        items.push((
+            "fullscreen",
+            {
                 let full = self.full_screen;
                 button("sb-fullscreen", if full { "minimize-2" } else { "maximize-2" })
                     .tooltip(ui::tooltip(t(if full { "voiceStage.exitFullScreen" } else { "voiceStage.fullScreen" })))
@@ -1024,24 +1051,89 @@ impl Shell {
                         this.full_screen = !this.full_screen;
                         cx.notify();
                     }))
-            });
-        div().flex_none().w(px(width)).px(px(12.)).pb(px(14.)).child(
-            div()
-                .w_full()
-                .px(px(10.))
-                .py(px(8.))
-                .rounded(px(20.))
-                .bg(Hsla::from(rgb(0x1a1628)).opacity(0.92))
-                .border_1()
-                .border_color(rgba(0xffffff12))
-                .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.28), offset: gpui::point(px(0.), px(12.)), blur_radius: px(32.), spread_radius: px(0.) }])
+            }
+            .into_any_element(),
+        ));
+        let (order, hidden) = self.layout_toolbar("call");
+        let custom = self.layout_has_toolbar("call");
+        // A divider with nothing on one side of it (or another divider) is left out too.
+        let is_sep = |id: &str| id.starts_with("sep");
+        let mut idle: Vec<&str> = Vec::new();
+        let (mut seen_button, mut pending): (bool, Option<&str>) = (false, None);
+        for id in order.iter().filter(|i| !hidden.contains(*i)) {
+            if is_sep(id) {
+                if !seen_button || pending.is_some() { idle.push(id) } else { pending = Some(id) }
+            } else {
+                seen_button = true;
+                pending = None;
+            }
+        }
+        if let Some(id) = pending {
+            idle.push(id);
+        }
+        let rank = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
+        items.retain(|(id, _)| !hidden.contains(*id) && !idle.contains(id));
+        items.sort_by_key(|(id, _)| rank(id));
+        // Where the default bar breaks into its two rows (after Activities); a rearranged one fills a
+        // row up to about 450px.
+        let widths = |id: &str| if is_sep(id) { 9. } else if id == "leave" && !side { 56. } else { btn };
+        let mut rows: Vec<Vec<AnyElement>> = vec![Vec::new()];
+        let mut used = 0.;
+        let mut broke = false;
+        for (id, el) in items {
+            let w = widths(id);
+            let full = if custom { used + w > 450. } else { !broke && matches!(id, "more") };
+            if !side && full && !rows.last().is_some_and(|r| r.is_empty()) {
+                rows.push(Vec::new());
+                used = 0.;
+                broke = true;
+            }
+            used += w + 6.;
+            rows.last_mut().unwrap().push(el);
+        }
+        let make_row = |row: Vec<AnyElement>, wrap: bool| div().flex().when(side && wrap, |d| d.flex_col()).items_center().gap(px(if side { 4. } else { 6. })).children(row);
+        if side {
+            // `.voice-ctrls-centered` down a side: a column centred on that edge, over the stage.
+            let right = self.layout_text("callBar", "bottom") == "right";
+            let all: Vec<AnyElement> = rows.into_iter().flatten().collect();
+            return div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .when(right, |d| d.right(px(12.)))
+                .when(!right, |d| d.left(px(12.)))
                 .flex()
-                .flex_col()
                 .items_center()
-                .gap(px(6.))
-                .child(row1)
-                .child(row2),
-        )
+                .child(
+                    div()
+                        .py(px(8.))
+                        .px(px(6.))
+                        .rounded(px(20.))
+                        .bg(Hsla::from(rgb(0x1a1628)).opacity(0.92))
+                        .border_1()
+                        .border_color(rgba(0xffffff12))
+                        .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.28), offset: gpui::point(px(0.), px(12.)), blur_radius: px(32.), spread_radius: px(0.) }])
+                        .child(make_row(all, true)),
+                )
+                .into_any_element();
+        }
+        let mut panel = div()
+            .w_full()
+            .px(px(10.))
+            .py(px(8.))
+            .rounded(px(20.))
+            .bg(Hsla::from(rgb(0x1a1628)).opacity(0.92))
+            .border_1()
+            .border_color(rgba(0xffffff12))
+            .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.28), offset: gpui::point(px(0.), px(12.)), blur_radius: px(32.), spread_radius: px(0.) }])
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(6.));
+        for row in rows {
+            panel = panel.child(make_row(row, false));
+        }
+        div().flex_none().w(px(width)).px(px(12.)).pb(px(14.)).child(panel).into_any_element()
     }
 
     /// VoiceChatPanel: the room's messages (system lines centred), and a box to write in.

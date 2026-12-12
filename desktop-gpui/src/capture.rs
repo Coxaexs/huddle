@@ -62,6 +62,11 @@ pub struct Sink {
     started: AtomicBool,
     clock: Instant,
     last: Mutex<(Option<Instant>, Option<Instant>)>,
+    /// The camera's effects (blur, backdrops, looks), and the newest screen picture for the
+    /// stream-preview thumbnail.
+    fx: Mutex<crate::fx::Fx>,
+    latest_screen: Mutex<Option<(Vec<u8>, u32, u32)>>,
+    kept_ms: std::sync::atomic::AtomicU64,
 }
 
 impl Sink {
@@ -84,6 +89,9 @@ impl Sink {
             started: AtomicBool::new(false),
             clock: Instant::now(),
             last: Mutex::new((None, None)),
+            fx: Mutex::new(crate::fx::Fx::new()),
+            latest_screen: Mutex::new(None),
+            kept_ms: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -111,6 +119,19 @@ impl Sink {
         };
         if !self.started.swap(true, Ordering::Relaxed) {
             let _ = self.notes.send(Note::Started);
+        }
+        if !send && !show {
+            return;
+        }
+        // The camera's effect is on the picture before it is shown and sent, as the web's canvas is.
+        let cfg = crate::fx::config();
+        let processed = if self.screen || cfg.mode == crate::fx::Mode::None { None } else { self.fx.lock().unwrap().process(&cfg, data, stride, w, h) };
+        let (data, stride) = match &processed {
+            Some(buf) => (buf.as_slice(), w * 4),
+            None => (data, stride),
+        };
+        if self.screen && show {
+            self.keep_screen(data, stride, w, h);
         }
         if send {
             let (w, h) = (w & !1, h & !1);
@@ -153,6 +174,42 @@ impl Sink {
         }
         let Some(image) = image::RgbaImage::from_raw(dw, dh, bgra) else { return };
         (self.preview)(Some(Arc::new(gpui::RenderImage::new(smallvec::smallvec![image::Frame::new(image)]))));
+    }
+
+    /// A small copy of the newest screen picture, for the stream-preview thumbnail.
+    fn keep_screen(&self, data: &[u8], stride: u32, w: u32, h: u32) {
+        // Once a second is plenty: the thumbnail goes out every two minutes.
+        let now = self.clock.elapsed().as_millis() as u64 + 1;
+        if now.saturating_sub(self.kept_ms.load(Ordering::Relaxed)) < 1000 && self.kept_ms.load(Ordering::Relaxed) != 0 {
+            return;
+        }
+        self.kept_ms.store(now, Ordering::Relaxed);
+        let (dw, dh) = (320u32, 180u32);
+        let scale = (dw as f32 / w as f32).min(dh as f32 / h as f32);
+        let (rw, rh) = (((w as f32 * scale) as u32).clamp(1, dw), ((h as f32 * scale) as u32).clamp(1, dh));
+        let mut out = vec![0u8; (dw * dh * 3) as usize];
+        let (ox, oy) = ((dw - rw) / 2, (dh - rh) / 2);
+        for y in 0..rh {
+            let sy = (y as u64 * h as u64 / rh as u64) as usize;
+            for x in 0..rw {
+                let sx = (x as u64 * w as u64 / rw as u64) as usize;
+                let at = sy * stride as usize + sx * 4;
+                let to = (((y + oy) * dw + x + ox) * 3) as usize;
+                out[to] = data[at + 2];
+                out[to + 1] = data[at + 1];
+                out[to + 2] = data[at];
+            }
+        }
+        *self.latest_screen.lock().unwrap() = Some((out, dw, dh));
+    }
+
+    /// captureVideoSnapshot: the screen on black, 320x180, as a JPEG (quality 70) data URL.
+    pub fn snapshot(&self) -> Option<String> {
+        use base64::Engine as _;
+        let (rgb, w, h) = self.latest_screen.lock().unwrap().clone()?;
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 70).encode(&rgb, w, h, image::ExtendedColorType::Rgb8).ok()?;
+        Some(format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(jpeg)))
     }
 
     fn ended(&self) {
@@ -440,4 +497,244 @@ fn fake(sink: Arc<Sink>) -> Capture {
         })
         .ok();
     Capture { stop, session: nil, output: nil, queue: std::ptr::null_mut(), delegate: nil, sink: std::ptr::null() }
+}
+
+// ---- the sound of the screen share ---------------------------------------------------------------
+//
+// libwebrtc's ScreenCaptureKit capturer carries no audio, so the sound comes from a second
+// SCStream (capturesAudio) on the main display. It leaves this app's own audio out
+// (excludesCurrentProcessAudio), which is what keeps the room's voices from being shared back, the
+// same job the web does with restrictOwnAudio and its echo canceller.
+
+#[link(name = "ScreenCaptureKit", kind = "framework")]
+unsafe extern "C" {}
+
+#[repr(C)]
+struct AudioBuffer {
+    channels: u32,
+    size: u32,
+    data: *mut c_void,
+}
+
+#[link(name = "CoreMedia", kind = "framework")]
+unsafe extern "C" {
+    fn CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(
+        sbuf: *mut c_void,
+        needed: *mut usize,
+        list: *mut c_void,
+        list_size: usize,
+        block_alloc: *const c_void,
+        memory_alloc: *const c_void,
+        flags: u32,
+        block_out: *mut *mut c_void,
+    ) -> i32;
+    fn CFRelease(object: *const c_void);
+}
+
+/// 48 kHz stereo, interleaved 16-bit: what `NativeAudioSource` is made for.
+pub const SHARE_RATE: u32 = 48_000;
+
+/// A running audio capture of the screen share; dropping it stops it.
+pub struct AudioCapture {
+    stop: Arc<AtomicBool>,
+    stream: id,
+    delegate: id,
+    queue: *mut c_void,
+    ctx: *mut UnboundedSender<Vec<i16>>,
+}
+
+unsafe impl Send for AudioCapture {}
+
+impl Drop for AudioCapture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if self.stream == nil {
+            return;
+        }
+        // SAFETY: stopping the stream started in start_share_audio; the queue is drained before the
+        // sender behind the delegate is freed, so no buffer is still being delivered into it.
+        unsafe {
+            let (tx, rx) = std::sync::mpsc::channel::<()>();
+            let block = block::ConcreteBlock::new(move |_error: id| {
+                let _ = tx.send(());
+            })
+            .copy();
+            let _: () = msg_send![self.stream, stopCaptureWithCompletionHandler: &*block];
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+            extern "C" fn nothing(_: *mut c_void) {}
+            dispatch_sync_f(self.queue, std::ptr::null_mut(), nothing);
+            let _: () = msg_send![self.delegate, release];
+            let _: () = msg_send![self.stream, release];
+            dispatch_release(self.queue);
+            drop(Box::from_raw(self.ctx));
+        }
+    }
+}
+
+extern "C" fn did_output_audio(this: &Object, _: Sel, _stream: id, sample: *mut c_void, kind: i64) {
+    // kind 1 = SCStreamOutputTypeAudio
+    if kind != 1 {
+        return;
+    }
+    // SAFETY: the sample is only read inside this call; the context is the boxed sender kept alive
+    // until AudioCapture::drop has drained the queue.
+    unsafe {
+        let ctx: *mut c_void = *this.get_ivar("ctx");
+        if ctx.is_null() {
+            return;
+        }
+        let tx = &*(ctx as *const UnboundedSender<Vec<i16>>);
+        let mut needed = 0usize;
+        CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample, &mut needed, std::ptr::null_mut(), 0, std::ptr::null(), std::ptr::null(), 0, std::ptr::null_mut());
+        if needed == 0 {
+            return;
+        }
+        // 16-byte aligned storage for the list.
+        let mut storage = vec![0u128; needed.div_ceil(16)];
+        let list = storage.as_mut_ptr() as *mut c_void;
+        let mut block: *mut c_void = std::ptr::null_mut();
+        if CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(sample, std::ptr::null_mut(), list, needed, std::ptr::null(), std::ptr::null(), 1, &mut block) != 0 {
+            return;
+        }
+        let count = *(list as *const u32) as usize;
+        let buffers = std::slice::from_raw_parts((list as *const u8).add(8) as *const AudioBuffer, count);
+        let floats = |b: &AudioBuffer| std::slice::from_raw_parts(b.data as *const f32, b.size as usize / 4);
+        let to_i16 = |v: f32| (v.clamp(-1., 1.) * 32767.) as i16;
+        let mut out: Vec<i16> = Vec::new();
+        if count >= 2 && buffers[0].channels == 1 {
+            // Planar: one buffer per channel.
+            let (l, r) = (floats(&buffers[0]), floats(&buffers[1]));
+            out.reserve(l.len() * 2);
+            for i in 0..l.len().min(r.len()) {
+                out.push(to_i16(l[i]));
+                out.push(to_i16(r[i]));
+            }
+        } else if count == 1 {
+            let data = floats(&buffers[0]);
+            if buffers[0].channels == 2 {
+                out.extend(data.iter().map(|v| to_i16(*v)));
+            } else {
+                for v in data {
+                    out.push(to_i16(*v));
+                    out.push(to_i16(*v));
+                }
+            }
+        }
+        if !block.is_null() {
+            CFRelease(block);
+        }
+        if !out.is_empty() {
+            let _ = tx.send(out);
+        }
+    }
+}
+
+fn audio_delegate_class() -> &'static objc::runtime::Class {
+    static CLASS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let ptr = *CLASS.get_or_init(|| {
+        let mut decl = ClassDecl::new("HoffleShareAudioDelegate", class!(NSObject)).expect("audio delegate");
+        decl.add_ivar::<*mut c_void>("ctx");
+        if let Some(protocol) = objc::runtime::Protocol::get("SCStreamOutput") {
+            decl.add_protocol(protocol);
+        }
+        // SAFETY: the signature of stream:didOutputSampleBuffer:ofType:.
+        unsafe {
+            decl.add_method(sel!(stream:didOutputSampleBuffer:ofType:), did_output_audio as extern "C" fn(&Object, Sel, id, *mut c_void, i64));
+        }
+        decl.register() as *const _ as usize
+    });
+    // SAFETY: the class registered above lives for the whole run.
+    unsafe { &*(ptr as *const objc::runtime::Class) }
+}
+
+/// Captures what the Mac plays (not this app's own sound) and sends it as 48 kHz stereo i16.
+/// `HOFFLE_DEV_FAKE_CAM=1`: a quiet 440 Hz tone instead.
+pub fn start_share_audio(tx: UnboundedSender<Vec<i16>>) -> Result<AudioCapture, String> {
+    if std::env::var_os("HOFFLE_DEV_FAKE_CAM").is_some() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        std::thread::Builder::new()
+            .name("hoffle-fake-audio".into())
+            .spawn(move || {
+                let mut n = 0u64;
+                while !flag.load(Ordering::Relaxed) {
+                    let mut chunk = Vec::with_capacity(960);
+                    for _ in 0..480 {
+                        let v = ((n as f32 * 440. * std::f32::consts::TAU / SHARE_RATE as f32).sin() * 3000.) as i16;
+                        chunk.push(v);
+                        chunk.push(v);
+                        n += 1;
+                    }
+                    if tx.send(chunk).is_err() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            })
+            .ok();
+        return Ok(AudioCapture { stop, stream: nil, delegate: nil, queue: std::ptr::null_mut(), ctx: std::ptr::null_mut() });
+    }
+    objc::rc::autoreleasepool(|| {
+        // SAFETY: ScreenCaptureKit calls on objects made here and released in AudioCapture::drop;
+        // the completion blocks are copied and kept by the framework until they run.
+        unsafe {
+            // The main display, asked for (this is where macOS asks for Screen Recording).
+            let (tx_c, rx_c) = std::sync::mpsc::channel::<usize>();
+            let block = block::ConcreteBlock::new(move |content: id, _error: id| {
+                let mut display: id = nil;
+                if content != nil {
+                    let displays: id = msg_send![content, displays];
+                    if displays != nil {
+                        let n: usize = msg_send![displays, count];
+                        if n > 0 {
+                            display = msg_send![displays, objectAtIndex: 0usize];
+                            let _: id = msg_send![display, retain];
+                        }
+                    }
+                }
+                let _ = tx_c.send(display as usize);
+            })
+            .copy();
+            let _: () = msg_send![class!(SCShareableContent), getShareableContentWithCompletionHandler: &*block];
+            let display = rx_c.recv_timeout(Duration::from_secs(10)).unwrap_or(0) as id;
+            if display == nil {
+                return Err("The sound could not be shared. Allow Hoffle under System Settings → Privacy & Security → Screen Recording.".into());
+            }
+            let empty: id = msg_send![class!(NSArray), array];
+            let filter: id = msg_send![class!(SCContentFilter), alloc];
+            let filter: id = msg_send![filter, initWithDisplay: display excludingWindows: empty];
+            let config: id = msg_send![class!(SCStreamConfiguration), new];
+            let _: () = msg_send![config, setCapturesAudio: true];
+            let _: () = msg_send![config, setExcludesCurrentProcessAudio: true];
+            let _: () = msg_send![config, setSampleRate: SHARE_RATE as i64];
+            let _: () = msg_send![config, setChannelCount: 2i64];
+            // The picture side of this stream is not used: the smallest, slowest one there is.
+            let _: () = msg_send![config, setWidth: 2usize];
+            let _: () = msg_send![config, setHeight: 2usize];
+            let stream: id = msg_send![class!(SCStream), alloc];
+            let stream: id = msg_send![stream, initWithFilter: filter configuration: config delegate: nil];
+            let ctx = Box::into_raw(Box::new(tx));
+            let delegate: id = msg_send![audio_delegate_class(), new];
+            (*delegate).set_ivar("ctx", ctx as *mut c_void);
+            let queue = dispatch_queue_create(c"hoffle.shareaudio".as_ptr(), std::ptr::null());
+            let mut error: id = nil;
+            // SCStreamOutputTypeAudio = 1
+            let added: bool = msg_send![stream, addStreamOutput: delegate type: 1i64 sampleHandlerQueue: queue error: &mut error];
+            if !added {
+                drop(Box::from_raw(ctx));
+                return Err("The sound could not be shared.".into());
+            }
+            let (tx_s, rx_s) = std::sync::mpsc::channel::<bool>();
+            let started = block::ConcreteBlock::new(move |error: id| {
+                let _ = tx_s.send(error == nil);
+            })
+            .copy();
+            let _: () = msg_send![stream, startCaptureWithCompletionHandler: &*started];
+            if !rx_s.recv_timeout(Duration::from_secs(10)).unwrap_or(false) {
+                drop(Box::from_raw(ctx));
+                return Err("The sound could not be shared. Allow Hoffle under System Settings → Privacy & Security → Screen Recording.".into());
+            }
+            Ok(AudioCapture { stop: Arc::new(AtomicBool::new(false)), stream, delegate, queue, ctx })
+        }
+    })
 }

@@ -50,7 +50,7 @@ impl LivingRoom {
 
 impl Shell {
     /// The call's room, when the Living Room can be used there: joined, a voice room (not Stage).
-    fn living_room_for(&self) -> Option<String> {
+    pub(super) fn living_room_for(&self) -> Option<String> {
         let call = self.call.as_ref().filter(|c| c.state == super::CallState::Connected)?;
         let kind = self.servers.iter().flat_map(|s| s.channels.iter()).find(|c| c.id == call.channel_id).map(|c| c.kind.as_str()).unwrap_or("voice");
         (kind != "stage").then(|| call.channel_id.clone())

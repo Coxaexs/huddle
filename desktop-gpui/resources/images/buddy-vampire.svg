@@ -1,0 +1,78 @@
+<svg
+      viewBox="0 0 72 56"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg" width="72" height="56"
+    >
+      <g data-anim="wing-left"><path
+        d="M26 28 C18 20 8 16 3 20 C2 28 8 36 14 38 C18 36 21 34 24 32 Z"
+        fill="#1e1022"
+        stroke="#c8102e"
+        stroke-width="1.2"
+      /></g>
+      <path
+        d="M10 24 C14 26 18 30 22 34"
+        stroke="#881337"
+        stroke-width="1"
+        stroke-linecap="round"
+      />
+      <g data-anim="wing-right"><path
+        d="M46 28 C54 20 64 16 69 20 C70 28 64 36 58 38 C54 36 51 34 48 32 Z"
+        fill="#1e1022"
+        stroke="#c8102e"
+        stroke-width="1.2"
+      /></g>
+      <path
+        d="M62 24 C58 26 54 30 50 34"
+        stroke="#881337"
+        stroke-width="1"
+        stroke-linecap="round"
+      />
+      <path
+        d="M30 18 C28 8 23 6 22 10 C21 14 26 20 28 22 Z"
+        fill="#2d1633"
+        stroke="#c8102e"
+        stroke-width="0.8"
+      />
+      <path
+        d="M26 16 C25 11 23 9 23 11 C23 13 25 16 26 17 Z"
+        fill="#e11d48"
+        opacity="0.6"
+      />
+      <path
+        d="M42 18 C44 8 49 6 50 10 C51 14 46 20 44 22 Z"
+        fill="#2d1633"
+        stroke="#c8102e"
+        stroke-width="0.8"
+      />
+      <path
+        d="M46 16 C47 11 49 9 49 11 C49 13 47 16 46 17 Z"
+        fill="#e11d48"
+        opacity="0.6"
+      />
+      <ellipse
+        cx="36"
+        cy="30"
+        rx="14"
+        ry="16"
+        fill="#180b1a"
+        stroke="#4a1525"
+        stroke-width="1.5"
+      />
+      <path d="M32 28 C34 33 38 33 40 28 C40 34 36 37 32 35 Z" fill="#381524" />
+      <ellipse cx="31" cy="25" rx="3.2" ry="3.8" fill="#e11d48" />
+      <circle cx="31" cy="25" r="2.2" fill="#881337" />
+      <circle cx="32" cy="24" r="1.1" fill="#ffffff" />
+      <ellipse cx="41" cy="25" rx="3.2" ry="3.8" fill="#e11d48" />
+      <circle cx="41" cy="25" r="2.2" fill="#881337" />
+      <circle cx="42" cy="24" r="1.1" fill="#ffffff" />
+      <path
+        d="M34 33 C35.5 35 36.5 35 38 33"
+        stroke="#f43f5e"
+        stroke-width="1.2"
+        stroke-linecap="round"
+      />
+      <polygon points="34.5,33 35.5,36 36,33" fill="#ffffff" />
+      <polygon points="36,33 36.5,36 37.5,33" fill="#ffffff" />
+      <polygon points="34,39 38,39 36,41" fill="#c8102e" />
+      <polygon points="33,40 39,40 36,39" fill="#c8102e" />
+    </svg>

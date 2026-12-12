@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+      <defs>
+        <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1e2124"/><stop offset="100%" stop-color="#2b2f36"/></linearGradient>
+        <linearGradient id="shelf" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#8c5b36"/><stop offset="100%" stop-color="#6e4325"/></linearGradient>
+        <linearGradient id="lamp" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="rgba(255,220,150,0.3)"/><stop offset="100%" stop-color="rgba(255,220,150,0)"/></linearGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#wall)"/>
+      <polygon points="640,0 480,480 800,480" fill="url(#lamp)"/>
+      <circle cx="640" cy="50" r="14" fill="#ffd580"/>
+      <rect x="80" y="120" width="460" height="16" rx="4" fill="url(#shelf)"/>
+      <rect x="80" y="280" width="460" height="16" rx="4" fill="url(#shelf)"/>
+      <rect x="80" y="440" width="460" height="16" rx="4" fill="url(#shelf)"/>
+      <rect x="740" y="120" width="460" height="16" rx="4" fill="url(#shelf)"/>
+      <rect x="740" y="280" width="460" height="16" rx="4" fill="url(#shelf)"/>
+      <rect x="740" y="440" width="460" height="16" rx="4" fill="url(#shelf)"/>
+      <!-- Books on shelves -->
+      <rect x="110" y="50" width="22" height="70" fill="#d97736" rx="2"/>
+      <rect x="135" y="40" width="26" height="80" fill="#2d6a4f" rx="2"/>
+      <rect x="165" y="60" width="20" height="60" fill="#4361ee" rx="2"/>
+      <rect x="190" y="45" width="28" height="75" fill="#e63946" rx="2"/>
+      <!-- Plant pot -->
+      <path d="M420,80 L460,80 L452,120 L428,120 Z" fill="#c27ba0"/>
+      <circle cx="435" cy="65" r="18" fill="#52b788"/>
+      <circle cx="448" cy="55" r="16" fill="#74c69d"/>
+      <circle cx="440" cy="72" r="14" fill="#40916c"/>
+      <!-- Right shelf decor -->
+      <rect x="780" y="200" width="24" height="80" fill="#f4a261" rx="2"/>
+      <rect x="808" y="210" width="20" height="70" fill="#2a9d8f" rx="2"/>
+      <rect x="832" y="195" width="30" height="85" fill="#e76f51" rx="2"/>
+    </svg>

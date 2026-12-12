@@ -45,6 +45,7 @@ impl Shell {
             && self.directory.is_none()
             && self.confirm.is_none()
             && self.tutorial.is_none()
+            && !self.welcome_pending()
     }
 
     pub(super) fn email_prompt_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {

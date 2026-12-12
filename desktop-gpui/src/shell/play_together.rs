@@ -38,6 +38,22 @@ pub(super) struct Play {
     checks: HashMap<String, Value>,
     check_asked: RefCell<HashMap<String, Instant>>,
     copied: Option<String>,
+    /// PlayPrompts: the pop-ups at the bottom right, oldest first.
+    prompts: Vec<Prompt>,
+    prompt_seq: u64,
+}
+
+/// One pop-up of PlayPrompts.
+enum PromptKind {
+    Ask { message_id: String, game: String, from_id: String, from_name: String },
+    Listen { name: String, on: bool },
+    Accepted { message_id: String, game: String, host: String },
+    Declined { game: String, host: String },
+}
+
+struct Prompt {
+    id: u64,
+    kind: PromptKind,
 }
 
 /// KNOWN_STEAM_APPS: the games the desktop app can spot by name.
@@ -311,6 +327,159 @@ impl Shell {
         })
         .detach();
         cx.notify();
+    }
+
+    /// The hub's `play` event, for you only (PlayPrompts' `hoffle:play` listener).
+    pub(super) fn on_play_event(&mut self, data: &Value, cx: &mut Context<Self>) {
+        let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+        let kind = data["kind"].as_str().unwrap_or("");
+        self.play.prompt_seq += 1;
+        let id = self.play.prompt_seq;
+        if kind == "listen" {
+            // Someone started or stopped following your Spotify.
+            self.play.prompts.push(Prompt { id, kind: PromptKind::Listen { name: text(&data["from"]["name"]), on: data["on"].as_bool().unwrap_or(false) } });
+            self.drop_prompt_later(id, cx);
+        } else if kind == "ask" {
+            let (message_id, from_id) = (text(&data["messageId"]), text(&data["from"]["id"]));
+            self.play.prompts.retain(|p| !matches!(&p.kind, PromptKind::Ask { message_id: m, from_id: f, .. } if *m == message_id && *f == from_id));
+            self.play.prompts.push(Prompt { id, kind: PromptKind::Ask { message_id, game: text(&data["game"]), from_id, from_name: text(&data["from"]["name"]) } });
+        } else if data["accepted"].as_bool().unwrap_or(false) {
+            let message_id = text(&data["messageId"]);
+            self.play.prompts.retain(|p| !matches!(&p.kind, PromptKind::Accepted { message_id: m, .. } if *m == message_id));
+            self.play.prompts.push(Prompt { id, kind: PromptKind::Accepted { message_id: message_id.clone(), game: text(&data["game"]), host: text(&data["host"]) } });
+            // Like Discord: once you are let in, the desktop app opens the game.
+            self.play_join(message_id, cx);
+        } else {
+            self.play.prompts.push(Prompt { id, kind: PromptKind::Declined { game: text(&data["game"]), host: text(&data["host"]) } });
+            self.drop_prompt_later(id, cx);
+        }
+        cx.notify();
+    }
+
+    /// HOFFLE_DEV_PLAY_PROMPTS: one of each pop-up (they stay: no 6 s timer).
+    pub(super) fn dev_play_prompts(&mut self, cx: &mut Context<Self>) {
+        for event in [
+            json!({ "kind": "listen", "from": { "id": "u2", "name": "QA Friend" }, "on": true }),
+            json!({ "kind": "ask", "messageId": "m1", "channelId": "c", "game": "Stardew Valley", "from": { "id": "u2", "name": "QA Friend" } }),
+            json!({ "kind": "answer", "messageId": "m2", "channelId": "c", "game": "Terraria", "host": "QA Friend", "accepted": false }),
+        ] {
+            self.on_play_event(&event, cx);
+        }
+        self.play.prompts.push(Prompt { id: 99, kind: PromptKind::Accepted { message_id: "m3".into(), game: "Stardew Valley".into(), host: "QA Friend".into() } });
+    }
+
+    fn drop_prompt_later(&self, id: u64, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(6)).await;
+            this.update(cx, |this, cx| {
+                this.play.prompts.retain(|p| p.id != id);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// answer(): Let in / Not now.
+    fn answer_prompt(&mut self, id: u64, message_id: String, user_id: String, accept: bool, cx: &mut Context<Self>) {
+        self.play.prompts.retain(|p| p.id != id);
+        let client = self.client.clone();
+        cx.spawn(async move |_, cx| {
+            let body = json!({ "action": "answer", "messageId": message_id, "userId": user_id, "accept": accept });
+            let _ = cx.background_executor().spawn(async move { client.settings_post("/api/play", body) }).await;
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// `.play-prompts`: pop-ups stacked above the bottom right corner.
+    pub(super) fn render_play_prompts(&self, window: &gpui::Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.play.prompts.is_empty() {
+            return None;
+        }
+        let strip = |text: &str| crate::markdown::inline(text, "").text;
+        let width = 360f32.min(f32::from(window.viewport_size().width) - 32.);
+        let mut stack = div().absolute().right(px(16.)).bottom(px(96.)).w(px(width)).flex().flex_col().gap(px(8.));
+        for prompt in &self.play.prompts {
+            let id = prompt.id;
+            let para = |text: String| div().text_size(px(13.)).line_height(px(18.85)).child(text);
+            let mut body = div().flex().flex_col();
+            match &prompt.kind {
+                PromptKind::Ask { message_id, game, from_id, from_name } => {
+                    let (m1, f1, m2, f2) = (message_id.clone(), from_id.clone(), message_id.clone(), from_id.clone());
+                    body = body.child(para(tv("play.prompt.ask", &[("name", &strip(from_name)), ("game", game)]))).child(
+                        div()
+                            .mt(px(10.))
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(6.))
+                            .child(Self::play_button(format!("pp-letin-{id}"), t("play.action.letIn"), true).on_click(cx.listener(move |this, _, _, cx| this.answer_prompt(id, m1.clone(), f1.clone(), true, cx))))
+                            .child(Self::play_button(format!("pp-notnow-{id}"), t("play.action.notNow"), false).on_click(cx.listener(move |this, _, _, cx| this.answer_prompt(id, m2.clone(), f2.clone(), false, cx)))),
+                    );
+                }
+                PromptKind::Accepted { message_id, game, host } => {
+                    body = body.child(para(tv("play.prompt.accepted", &[("host", &strip(host)), ("game", game)])));
+                    if let Some(result) = self.play.joined.get(message_id) {
+                        body = body.child(self.render_join_help(message_id, result, cx));
+                    } else {
+                        let mid = message_id.clone();
+                        body = body.child(
+                            div()
+                                .mt(px(10.))
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(6.))
+                                .child(Self::play_button(format!("pp-join-{id}"), t("play.action.join"), true).on_click(cx.listener(move |this, _, _, cx| this.play_join(mid.clone(), cx)))),
+                        );
+                    }
+                    if let Some(error) = self.play.card_errors.get(message_id) {
+                        body = body.child(div().mt(px(6.)).text_size(px(12.)).line_height(px(18.)).text_color(Theme::coral()).child(error.clone()));
+                    }
+                }
+                PromptKind::Listen { name, on } => {
+                    body = body.child(para(tv(if *on { "listen.prompt.on" } else { "listen.prompt.off" }, &[("name", &strip(name))])));
+                }
+                PromptKind::Declined { game, host } => {
+                    body = body.child(para(tv("play.prompt.declined", &[("host", &strip(host)), ("game", game)])));
+                }
+            }
+            stack = stack.child(
+                div()
+                    .id(SharedString::from(format!("play-prompt-{id}")))
+                    .relative()
+                    .w_full()
+                    .pl(px(14.))
+                    .pr(px(34.))
+                    .py(px(12.))
+                    .rounded(px(14.))
+                    .border_1()
+                    .border_color(Theme::line())
+                    .bg(Theme::paper())
+                    .text_color(Theme::ink())
+                    .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.28), offset: gpui::point(px(0.), px(10.)), blur_radius: px(30.), spread_radius: px(0.) }])
+                    .child(body)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("play-prompt-x-{id}")))
+                            .absolute()
+                            .top(px(6.))
+                            .right(px(6.))
+                            .px(px(8.))
+                            .py(px(2.))
+                            .text_size(px(16.))
+                            .line_height(px(24.))
+                            .text_color(Theme::muted())
+                            .cursor_pointer()
+                            .tooltip(ui::tooltip(t("play.action.dismiss")))
+                            .child("\u{d7}")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.play.prompts.retain(|p| p.id != id);
+                                cx.notify();
+                            })),
+                    ),
+            );
+        }
+        Some(stack.into_any_element())
     }
 
     /// act(): ask, answer, close.

@@ -75,6 +75,10 @@ impl Shell {
                 .child(label)
         };
         let has_channel = self.channel_id.is_some();
+        // Customize → Buttons: Simple lists everything; Full lists what was moved out of the bar.
+        let (_, moved) = self.layout_toolbar("composer");
+        let simple_menu = self.simple();
+        let show = |id: &str| simple_menu || moved.contains(id);
         let menu = div()
             .id("composer-menu")
             .absolute()
@@ -95,22 +99,30 @@ impl Shell {
                 this.composer_menu = false;
                 cx.notify();
             }))
-            .child(item("cm-format", ui::icon("type", 18., lavender).into_any_element(), t("composer.textFormatting")).on_click(cx.listener(|this, _, window, cx| {
+            .when(!simple_menu && moved.contains("emoji"), |d| d.child(item("cm-emoji", ui::icon("smile", 18., lavender).into_any_element(), t("composer.openEmojiPicker")).on_click(cx.listener(|this, _, window, cx| {
+                this.composer_menu = false;
+                this.toggle_composer_picker(window, cx);
+            }))))
+            .when(!simple_menu && moved.contains("gif"), |d| d.child(item("cm-gif", div().w(px(18.)).h(px(18.)).flex().items_center().justify_center().text_size(px(10.)).font_weight(FontWeight::BOLD).text_color(lavender).child("GIF").into_any_element(), t("composer.addGif")).on_click(cx.listener(|this, _, window, cx| {
+                this.composer_menu = false;
+                this.toggle_gif_picker(window, cx);
+            }))))
+            .when(show("format"), |d| d.child(item("cm-format", ui::icon("type", 18., lavender).into_any_element(), t("composer.textFormatting")).on_click(cx.listener(|this, _, window, cx| {
                 this.composer_menu = false;
                 this.format_open = !this.format_open;
                 window.focus(&this.composer.focus_handle(cx));
                 cx.notify();
-            })))
-            .child(item("cm-poll", ui::icon("vote", 18., lavender).into_any_element(), t("composer.createPoll")).on_click(cx.listener(|this, _, window, cx| {
+            }))))
+            .when(show("poll"), |d| d.child(item("cm-poll", ui::icon("vote", 18., lavender).into_any_element(), t("composer.createPoll")).on_click(cx.listener(|this, _, window, cx| {
                 this.composer_menu = false;
                 this.open_poll_dialog(window, cx);
-            })))
-            .child(item("cm-games", ui::icon("gamepad-2", 18., lavender).into_any_element(), t("composer.playGames")).when(!has_channel, |d| d.opacity(0.45)).on_click(cx.listener(|this, _, _, cx| {
+            }))))
+            .when(show("games"), |d| d.child(item("cm-games", ui::icon("gamepad-2", 18., lavender).into_any_element(), t("composer.playGames")).when(!has_channel, |d| d.opacity(0.45)).on_click(cx.listener(|this, _, _, cx| {
                 this.composer_menu = false;
                 this.games_open = !this.games_open;
                 cx.notify();
-            })))
-            .child(
+            }))))
+            .when(show("commands"), |d| d.child(
                 item(
                     "cm-slash",
                     div().w(px(18.)).h(px(18.)).flex().items_center().justify_center().font_family(crate::theme::MONO_FONT).text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(lavender).child("/").into_any_element(),
@@ -123,7 +135,8 @@ impl Shell {
                         this.on_composer_changed(cx);
                         cx.notify();
                     })),
-            );
+            ))
+            ;
         Some(gpui::deferred(menu).with_priority(2).into_any_element())
     }
 

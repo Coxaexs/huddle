@@ -259,6 +259,10 @@ pub struct VoiceParticipant {
     pub server_muted: bool,
     pub priority_speaker: bool,
     pub priority_allowed: bool,
+    /// Set by the hub in stage rooms: false for the audience, whose camera and screen are not shown.
+    pub speak_allowed: Option<bool>,
+    /// Connection ids tuned in to this seat's screen share.
+    pub screen_viewers: Vec<String>,
 }
 
 impl VoiceParticipant {

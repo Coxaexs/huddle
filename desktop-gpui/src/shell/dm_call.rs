@@ -286,7 +286,7 @@ impl Shell {
                             .child(match self.picture(&incoming.from.avatar_url).filter(|p| !p.is_empty()) {
                                 Some(url) => ui::avatar(Some(url), &incoming.from.avatar, "#a78bfa", &incoming.from.name, 48.),
                                 // The web's Avatar at 52px: the glyph at round(52 * 0.42).
-                                None => div().size(px(48.)).flex().items_center().justify_center().text_size(px(22.)).line_height(px(22.)).font_weight(FontWeight::EXTRA_BOLD).text_color(letter_on("#a78bfa")).child(if incoming.from.avatar.trim().is_empty() { incoming.from.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { incoming.from.avatar.clone() }).into_any_element(),
+                                None => div().size(px(48.)).flex().items_center().justify_center().text_size(px(26.)).line_height(px(26.)).font_weight(FontWeight::EXTRA_BOLD).text_color(letter_on("#a78bfa")).child(if incoming.from.avatar.trim().is_empty() { incoming.from.name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default() } else { incoming.from.avatar.clone() }).into_any_element(),
                             })
                             .with_animation("incoming-ring", gpui::Animation::new(Duration::from_millis(1600)).repeat(), move |d, t| {
                                 let (a, spread) = if t < 0.7 { (0.7 * (1. - t / 0.7), 10. * t / 0.7) } else { (0., 10.) };

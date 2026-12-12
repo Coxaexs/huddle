@@ -166,6 +166,27 @@ impl Shell {
             tools.push(("users", "header.toggleMemberList"));
             tools.push(("circle-question-mark", "help.title"));
         }
+        // Customize → Buttons: the header's order, the hidden ones go to the ⋯ menu; Invite (hidden by
+        // default) comes in when it is switched on. Show → Topic hides the topic line.
+        let (tb_order, tb_hidden) = self.layout_toolbar("header");
+        let topic = if self.layout_hides("topic") { String::new() } else { topic };
+        let tool_id = |name: &str| match name {
+            "user-plus" => "invite",
+            "monitor" => "secondScreen",
+            "at-sign" => "mentions",
+            "pin" => "pins",
+            "bookmark" => "saved",
+            "award" => "achievements",
+            "users" => "members",
+            "circle-question-mark" => "help",
+            _ => "",
+        };
+        if !simple && !self.home && self.can_invite() {
+            tools.insert(0, ("user-plus", "simple.invite"));
+        }
+        let more_moved = !simple && (tb_hidden.contains("search") || tools.iter().any(|(n, _)| tb_hidden.contains(tool_id(n))));
+        tools.retain(|(n, _)| simple || !tb_hidden.contains(tool_id(n)));
+        tools.sort_by_key(|(n, _)| tb_order.iter().position(|o| o == tool_id(n)).map_or(0, |p| p + 1));
         // How the row shares out: the heading keeps its width (flex 0 0 auto), the actions take what
         // is left; their 34px buttons give way down to their 18px icons and then spill left over the
         // topic. The dock and the search box keep their size.
@@ -176,7 +197,7 @@ impl Shell {
         };
         let content = f32::from(self.chat_panel_width(window)) - 2. - 16. - 12.;
         let room = (content - 20. - 11. - heading_w(&name, &topic) - 11.).max(0.);
-        let fixed = if dock { 34. + 3. } else { 0. } + if simple { 0. } else { 148. + 3. };
+        let fixed = if dock { 34. + 3. } else { 0. } + if simple { 0. } else { 148. + 3. } + if more_moved { 34. + 3. } else { 0. };
         let count = tools.len() as f32;
         let natural = fixed + count * 34. + (count - 1.).max(0.) * 3.;
         let button_w = if count > 0. { (34. - (natural - room).max(0.) / count).clamp(18., 34.) } else { 34. };
@@ -210,6 +231,7 @@ impl Shell {
                     cx.notify();
                 }
                 "circle-question-mark" => this.open_help(window, cx),
+                "user-plus" => this.open_invite(None, window, cx),
                 _ => {}
             })));
         }
@@ -217,6 +239,9 @@ impl Shell {
             right = right.child(self.render_header_more(cx));
         } else {
             right = right.child(self.render_header_search(window, cx));
+            if more_moved {
+                right = right.child(self.render_header_more(cx));
+            }
         }
         div()
             .h(px(48.))
@@ -246,7 +271,7 @@ impl Shell {
                             .text_color(Theme::ink())
                             .child(name),
                     )
-                    .child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(topic)),
+                    .when(!topic.is_empty(), |d| d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(topic))),
             )
             .child(right)
             .into_any_element()
@@ -362,7 +387,9 @@ impl Shell {
         let mut floors = Vec::new();
         if has_calls {
             wants.push(calls_natural);
-            floors.push(calls_least);
+            // The call buttons keep their natural widths (flex-shrink 0 in the web's header): what
+            // does not fit spills left over the heading.
+            floors.push(calls_natural);
         }
         for _ in 0..tool_count {
             wants.push(px(34.));
@@ -1539,6 +1566,84 @@ impl Shell {
                         })),
                 )
         });
+        // Customize → Buttons: the composer's tools in their order; the ones switched off wait in the ^ menu.
+        let (tb_order, tb_hidden) = self.layout_toolbar("composer");
+        let mut bar_tools: Vec<(usize, AnyElement)> = Vec::new();
+        let at = |id: &str| tb_order.iter().position(|o| o == id).unwrap_or(0);
+        if simple || !tb_hidden.contains("emoji") {
+            bar_tools.push((at("emoji"), (
+
+                        div()
+                            .id("smile")
+                            .group("composer-emoji")
+                            // Simple: `padding: 4px 6px` around the 18px face, 30 by 26.
+                            .w(px(if simple { 30. } else { 28. }))
+                            .h(px(if simple { 26. } else { 28. }))
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(gpui::Hsla::from(Theme::ink()).opacity(0.1)))
+                            .tooltip(ui::tooltip(t("composer.openEmojiPicker")))
+                            .child(icon("smile", 18., Theme::quiet()).group_hover("composer-emoji", |s| s.text_color(Theme::lavender())))
+                            .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_picker(window, cx)))
+            ).into_any_element()));
+        }
+        if !simple && !tb_hidden.contains("gif") {
+            bar_tools.push((at("gif"), (
+
+                        div()
+                            .id("gif")
+                            .w(px(28.))
+                            .h(px(27.))
+                            .px(px(7.))
+                            .rounded(px(10.))
+                            .bg(Theme::lavender_soft())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(9.))
+                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .text_color(Theme::lavender())
+                            .cursor_pointer()
+                            .tooltip(ui::tooltip("GIFs"))
+                            .child("GIF")
+                            .on_click(cx.listener(|this, _, window, cx| this.toggle_gif_picker(window, cx)))
+            ).into_any_element()));
+        }
+        if !simple {
+            let on = |id: &str| !tb_hidden.contains(id);
+            let tool = |id: &'static str, glyph: &'static str, tip: String| {
+                div().id(id).size(px(28.)).rounded(px(6.)).flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(gpui::Hsla::from(Theme::ink()).opacity(0.1))).tooltip(ui::tooltip(tip)).child(icon(glyph, 18., Theme::quiet()))
+            };
+            if on("format") {
+                bar_tools.push((at("format"), tool("tb-format", "type", t("composer.textFormatting")).on_click(cx.listener(|this, _, window, cx| {
+                    this.format_open = !this.format_open;
+                    window.focus(&gpui::Focusable::focus_handle(&this.composer, cx));
+                    cx.notify();
+                })).into_any_element()));
+            }
+            if on("poll") {
+                bar_tools.push((at("poll"), tool("tb-poll", "vote", t("composer.createPoll")).on_click(cx.listener(|this, _, window, cx| this.open_poll_dialog(window, cx))).into_any_element()));
+            }
+            if on("games") {
+                bar_tools.push((at("games"), tool("tb-games", "gamepad-2", t("composer.playGames")).on_click(cx.listener(|this, _, _, cx| {
+                    this.games_open = !this.games_open;
+                    cx.notify();
+                })).into_any_element()));
+            }
+            if on("commands") {
+                bar_tools.push((at("commands"), div().id("tb-slash").w(px(28.)).h(px(27.)).px(px(7.)).rounded(px(10.)).bg(Theme::lavender_soft()).flex().items_center().justify_center().text_size(px(13.)).font_family(crate::theme::MONO_FONT).font_weight(FontWeight::BOLD).text_color(Theme::lavender()).cursor_pointer().tooltip(ui::tooltip(t("composer.slashCommands"))).child("/").on_click(cx.listener(|this, _, window, cx| {
+                    this.composer.update(cx, |c, cx| c.set_value("/", cx));
+                    window.focus(&gpui::Focusable::focus_handle(&this.composer, cx));
+                    this.on_composer_changed(cx);
+                    cx.notify();
+                })).into_any_element()));
+            }
+        }
+        bar_tools.sort_by_key(|(i, _)| *i);
+        let bar_tools: Vec<AnyElement> = bar_tools.into_iter().map(|(_, e)| e).collect();
         let vw = f32::from(window.viewport_size().width);
         // `.composer-wrap` sides: clamp(18px, 3vw, 36px); clamp(32px, 4vw, 64px) from 1400px wide.
         let side = if vw >= 1400. { (vw * 0.04).clamp(32., 64.) } else { (vw * 0.03).clamp(18., 36.) };
@@ -1611,43 +1716,7 @@ impl Shell {
                             cx.notify();
                         })))
                     })
-                    // `.composer-emoji-btn`: 6px corners; on hover a 10% ink square and a lavender face.
-                    .child(
-                        div()
-                            .id("smile")
-                            .group("composer-emoji")
-                            // Simple: `padding: 4px 6px` around the 18px face, 30 by 26.
-                            .w(px(if simple { 30. } else { 28. }))
-                            .h(px(if simple { 26. } else { 28. }))
-                            .rounded(px(6.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(gpui::Hsla::from(Theme::ink()).opacity(0.1)))
-                            .tooltip(ui::tooltip(t("composer.openEmojiPicker")))
-                            .child(icon("smile", 18., Theme::quiet()).group_hover("composer-emoji", |s| s.text_color(Theme::lavender())))
-                            .on_click(cx.listener(|this, _, window, cx| this.toggle_composer_picker(window, cx))),
-                    )
-                    .when(!simple, |d| d.child(
-                        div()
-                            .id("gif")
-                            .w(px(28.))
-                            .h(px(27.))
-                            .px(px(7.))
-                            .rounded(px(10.))
-                            .bg(Theme::lavender_soft())
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(9.))
-                            .font_weight(FontWeight::EXTRA_BOLD)
-                            .text_color(Theme::lavender())
-                            .cursor_pointer()
-                            .tooltip(ui::tooltip("GIFs"))
-                            .child("GIF")
-                            .on_click(cx.listener(|this, _, window, cx| this.toggle_gif_picker(window, cx))),
-                    ))
+                    .children(bar_tools)
                     .child(
                         div()
                             .id("send")

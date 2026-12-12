@@ -3,7 +3,7 @@
 //! Install & Apply and Share code. Preview (the mock chat modal) is not ported yet.
 
 use base64::Engine;
-use gpui::{AnyElement, Context, FontWeight, Hsla, SharedString, div, prelude::*, px, white};
+use gpui::{AnyElement, Context, FontWeight, Hsla, MouseButton, SharedString, div, prelude::*, px, rgb, rgba, white};
 use serde_json::{Map, Value, json};
 
 use super::Shell;
@@ -13,6 +13,14 @@ use crate::ui;
 
 /// THEME_CODE_PREFIX in lib/themes.ts.
 const CODE_PREFIX: &str = "huddle-theme:v1:";
+
+/// The card's transient state: the theme whose preview is open, and the message whose button shows
+/// "Applied" (the web's 3s `applied` flag).
+#[derive(Default)]
+pub(super) struct ThemeShareState {
+    pub(super) preview: Option<Value>,
+    pub(super) applied: Option<String>,
+}
 
 /// The colour keys a shared theme may carry (importThemeCode's allowedKeys).
 const COLOR_KEYS: [&str; 11] = ["ink", "muted", "line", "paper", "panel", "chatBg", "lavender", "lavenderSoft", "lavenderMuted", "coral", "mint"];
@@ -95,7 +103,7 @@ fn shared_theme(message: &crate::model::Message) -> Option<Value> {
     }
     let start = message.text.find(CODE_PREFIX)? + CODE_PREFIX.len();
     let code: String = message.text[start..].chars().take_while(|c| c.is_ascii_alphanumeric() || "+/=_-".contains(*c)).collect();
-    let bytes = base64::engine::general_purpose::STANDARD.decode(code.trim_end_matches('=').as_bytes()).ok()?;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(code.as_bytes()).ok()?;
     normalize(&serde_json::from_slice::<Value>(&bytes).ok()?)
 }
 
@@ -117,7 +125,7 @@ fn export_code(theme: &Value) -> String {
 
 impl Shell {
     /// Installs the shared theme on this computer and applies it (saveCustomTheme + applyThemeToDocument).
-    fn apply_shared_theme(&mut self, theme: &Value, window: &mut gpui::Window, cx: &mut Context<Self>) {
+    fn apply_shared_theme(&mut self, message_id: String, theme: &Value, window: &mut gpui::Window, cx: &mut Context<Self>) {
         let colors = theme["colors"]
             .as_object()
             .map(|m| m.iter().filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string()))).collect())
@@ -132,7 +140,19 @@ impl Shell {
         };
         crate::theme::save_custom_theme(&def);
         self.apply_theme(def.id.clone(), window, cx);
-        self.set_notice(t("chat.themeCard.applied"), cx);
+        self.theme_share.applied = Some(message_id.clone());
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+            this.update(cx, |this, cx| {
+                if this.theme_share.applied.as_deref() == Some(message_id.as_str()) {
+                    this.theme_share.applied = None;
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
 
     /// The theme card under a message, or nothing when the message shares no theme.
@@ -258,7 +278,9 @@ impl Shell {
             );
         }
 
+        let applied = self.theme_share.applied.as_deref() == Some(id.as_str());
         let apply_theme = theme.clone();
+        let apply_id = id.clone();
         let apply = div()
             .id(SharedString::from(format!("theme-apply-{id}")))
             .flex()
@@ -267,15 +289,38 @@ impl Shell {
             .px(px(12.))
             .py(px(6.))
             .rounded(px(6.))
-            .bg(lav)
+            .bg(if applied { Hsla::from(rgb(0x22c55e)) } else { lav })
             .text_size(px(12.))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(white())
             .cursor_pointer()
             .hover(|s| s.opacity(0.9))
-            .child(ui::icon("download", 14., white()))
-            .child(t("chat.themeCard.installApply"))
-            .on_click(cx.listener(move |this, _, window, cx| this.apply_shared_theme(&apply_theme, window, cx)));
+            .child(ui::icon(if applied { "check" } else { "download" }, 14., white()))
+            .child(if applied { t("chat.themeCard.applied") } else { t("chat.themeCard.installApply") })
+            .on_click(cx.listener(move |this, _, window, cx| this.apply_shared_theme(apply_id.clone(), &apply_theme, window, cx)));
+        let preview_theme = theme.clone();
+        let preview = div()
+            .id(SharedString::from(format!("theme-preview-{id}")))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .px(px(12.))
+            .py(px(6.))
+            .rounded(px(6.))
+            .bg(white().opacity(0.08))
+            .border_1()
+            .border_color(white().opacity(0.12))
+            .text_size(px(12.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(ink)
+            .cursor_pointer()
+            .hover(|s| s.bg(white().opacity(0.14)))
+            .child(ui::icon("eye", 14., ink))
+            .child(t("chat.themeCard.preview"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.theme_share.preview = Some(preview_theme.clone());
+                cx.notify();
+            }));
 
         let share_theme = theme.clone();
         let copy = div()
@@ -302,7 +347,7 @@ impl Shell {
                 this.set_notice(t("chat.themeCard.copiedCode"), cx);
             }));
 
-        let actions = div().flex().items_center().gap(px(8.)).flex_wrap().child(apply).child(copy);
+        let actions = div().flex().items_center().gap(px(8.)).flex_wrap().child(apply).child(preview).child(copy);
 
         let mut card = div()
             .mt(px(6.))
@@ -322,4 +367,255 @@ impl Shell {
         }
         Some(card.child(palette).child(actions).into_any_element())
     }
+
+    /// ThemeShareCard's preview modal: a mock Hoffle window in the shared theme's colours.
+    pub(super) fn render_theme_preview(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme_share.preview.clone()?;
+        let colors = theme["colors"].as_object().cloned().unwrap_or_default();
+        let c = |key: &str, fallback: u32| -> Hsla { colors.get(key).and_then(Value::as_str).and_then(css_color).unwrap_or_else(|| Hsla::from(rgb(fallback))) };
+        let paper = c("paper", 0x16131f);
+        let panel = c("panel", 0x1a1628);
+        let chat = c("chatBg", 0x1e1a2e);
+        let accent = c("lavender", 0xa78bfa);
+        let ink = c("ink", 0xe8e3f5);
+        let muted = c("muted", 0x9d95bc);
+        let line = colors.get("line").and_then(Value::as_str).and_then(css_color).unwrap_or(Hsla::from(white()).opacity(0.1));
+        let corners = theme["corners"].as_f64().unwrap_or(16.) as f32;
+        let name = theme["name"].as_str().unwrap_or_default().to_string();
+        let base = theme["baseTheme"].as_str().unwrap_or("cozy").to_string();
+        let backdrop = theme["backdrop"].as_str().unwrap_or("plain").to_string();
+        let corner_value = theme["corners"].as_f64().unwrap_or(16.) as i64;
+        let on_accent = Hsla::from(white());
+
+        let close_header = cx.listener(|this, _, _, cx| {
+            this.theme_share.preview = None;
+            cx.notify();
+        });
+        let close_footer = cx.listener(|this, _, _, cx| {
+            this.theme_share.preview = None;
+            cx.notify();
+        });
+        let apply_theme = theme.clone();
+        let apply_now = cx.listener(move |this, _, window, cx| {
+            let t = apply_theme.clone();
+            this.theme_share.preview = None;
+            this.apply_shared_theme(String::new(), &t, window, cx);
+        });
+
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(18.))
+            .py(px(14.))
+            .border_b_1()
+            .border_color(line)
+            .bg(panel)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(ui::icon("sparkles", 18., accent))
+                    .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(ink).child(name.clone()))
+                    .child(div().px(px(8.)).py(px(2.)).rounded(px(4.)).bg(white().opacity(0.1)).text_size(px(12.)).text_color(muted).child(base.clone())),
+            )
+            .child(
+                div()
+                    .id("theme-preview-close")
+                    .size(px(24.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(white().opacity(0.1)))
+                    .child(ui::icon("x", 16., muted))
+                    .on_click(close_header),
+            );
+
+        let rail = div()
+            .w(px(50.))
+            .h_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .py(px(12.))
+            .gap(px(10.))
+            .bg(mix(gpui::black(), 0.8, paper))
+            .border_r_1()
+            .border_color(line)
+            .child(div().size(px(32.)).rounded(px(10.)).bg(accent))
+            .child(div().size(px(32.)).rounded(px(16.)).bg(panel).border_1().border_color(line))
+            .child(div().size(px(32.)).rounded(px(16.)).bg(panel).border_1().border_color(line));
+
+        let mut sidebar = div()
+            .w(px(160.))
+            .h_full()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .px(px(8.))
+            .py(px(10.))
+            .bg(panel)
+            .border_r_1()
+            .border_color(line)
+            .child(
+                div()
+                    .px(px(6.))
+                    .pt(px(4.))
+                    .pb(px(8.))
+                    .mb(px(6.))
+                    .border_b_1()
+                    .border_color(line)
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(ink)
+                    .child(t("chat.themeCard.serverPreview")),
+            );
+        for (i, label) in [t("chat.themeCard.mockGeneral"), t("chat.themeCard.mockAnnouncements"), t("chat.themeCard.mockVoice")].into_iter().enumerate() {
+            let row = div().px(px(8.)).py(px(5.)).rounded(px(6.)).text_size(px(11.));
+            sidebar = sidebar.child(if i == 0 {
+                row.bg(accent.opacity(0.2)).font_weight(FontWeight::SEMIBOLD).text_color(accent).child(label)
+            } else {
+                row.text_color(muted).child(label)
+            });
+        }
+
+        let message = |avatar: Hsla, author: String, time: &str, text: String| -> gpui::Div {
+            div()
+                .flex()
+                .gap(px(8.))
+                .mb(px(10.))
+                .child(div().size(px(28.)).rounded(px(14.)).bg(avatar).flex_none())
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .child(div().flex().items_center().gap(px(6.)).font_weight(FontWeight::BOLD).text_color(ink).child(author).child(div().text_size(px(9.)).font_weight(FontWeight::NORMAL).text_color(muted).child(time.to_string())))
+                        .child(div().mt(px(2.)).line_height(px(15.)).text_color(ink).child(text)),
+                )
+        };
+        let chat_pane = div()
+            .flex_1()
+            .h_full()
+            .flex()
+            .flex_col()
+            .justify_between()
+            .p(px(14.))
+            .bg(chat)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(message(accent, "Ada Lovelace".into(), "12:34 PM", t_arg("chat.themeCard.mockMsg1", &name)))
+                    .child(message(Hsla::from(rgb(0xf59e6e)), "Alan Turing".into(), "12:35 PM", t("chat.themeCard.mockMsg2"))),
+            )
+            .child(
+                div()
+                    .px(px(10.))
+                    .py(px(6.))
+                    .rounded(px(corners))
+                    .bg(panel)
+                    .border_1()
+                    .border_color(line)
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .text_size(px(11.))
+                    .text_color(muted)
+                    .child(t("chat.themeCard.mockPlaceholder"))
+                    .child(div().px(px(8.)).py(px(3.)).rounded(px(4.)).bg(accent).text_size(px(10.)).font_weight(FontWeight::BOLD).text_color(on_accent).child(t("common.send"))),
+            );
+
+        let mock = div().flex().h(px(280.)).bg(paper).overflow_hidden().child(rail).child(sidebar).child(chat_pane);
+
+        let footer = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .px(px(18.))
+            .py(px(12.))
+            .border_t_1()
+            .border_color(line)
+            .bg(panel)
+            .child(div().text_size(px(11.)).text_color(muted).child(tv("chat.themeCard.footerMeta", &[("corners", &corner_value.to_string()), ("backdrop", &backdrop)])))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .id("theme-preview-cancel")
+                            .px(px(14.))
+                            .py(px(7.))
+                            .rounded(px(6.))
+                            .bg(white().opacity(0.08))
+                            .border_1()
+                            .border_color(white().opacity(0.12))
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(ink)
+                            .cursor_pointer()
+                            .child(t("common.close"))
+                            .on_click(close_footer),
+                    )
+                    .child(
+                        div()
+                            .id("theme-preview-apply")
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .px(px(14.))
+                            .py(px(7.))
+                            .rounded(px(6.))
+                            .bg(accent)
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(on_accent)
+                            .cursor_pointer()
+                            .child(ui::icon("download", 14., on_accent))
+                            .child(t("chat.themeCard.applyThis"))
+                            .on_click(apply_now),
+                    ),
+            );
+
+        let modal = div()
+            .w(px(680.))
+            .max_w(px(900.))
+            .rounded(px(corners))
+            .bg(paper)
+            .border_1()
+            .border_color(line)
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .shadow(ui::card_shadow())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(mock)
+            .child(footer);
+
+        Some(
+            div()
+                .id("theme-preview-backdrop")
+                .absolute()
+                .inset_0()
+                .bg(rgba(0x0b0c11b8))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.theme_share.preview = None;
+                    cx.notify();
+                }))
+                .child(modal)
+                .into_any_element(),
+        )
+    }
+}
+
+/// t() with one `{name}` filled in (the web's mockMsg1 takes the theme's name).
+fn t_arg(key: &str, name: &str) -> String {
+    tv(key, &[("name", name)])
 }

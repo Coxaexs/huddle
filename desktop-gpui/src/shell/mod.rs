@@ -7,6 +7,7 @@ mod context_menu;
 mod emoji_picker;
 mod files;
 mod banners;
+mod watch;
 mod device_prompt;
 mod edit_history;
 mod email_prompt;
@@ -22,6 +23,7 @@ mod composer_tools;
 mod games;
 mod listen_along;
 mod play_together;
+mod blahaj;
 mod rota;
 mod voice_card;
 mod chperm;
@@ -89,6 +91,7 @@ mod simple_settings;
 mod switcher;
 mod help;
 mod role_picker;
+mod extras;
 mod welcome_gate;
 mod dock;
 mod second_screen;
@@ -386,6 +389,7 @@ pub struct Shell {
     /// The Help dialog.
     help: Option<help::Help>,
     role_picker: Option<role_picker::RolePicker>,
+    extras: extras::Extras,
     welcome: welcome_gate::WelcomeState,
     /// The tabletop dock's panel is open, under the dice button there.
     dock_at: Option<gpui::Bounds<gpui::Pixels>>,
@@ -406,6 +410,7 @@ pub struct Shell {
     /// The 3D dice overlay and where it was laid out last frame.
     dice: dice::Dice,
     dice_frame: std::rc::Rc<std::cell::Cell<Option<(f32, f32, f32, f32)>>>,
+    watch: watch::Watch,
     battlemap_frame: std::rc::Rc<std::cell::Cell<Option<(f32, f32, f32, f32)>>>,
     /// Where the activities panel was laid out last frame (window points, and whether covered).
     activities_frame: std::rc::Rc<std::cell::Cell<Option<(f32, f32, f32, f32, bool)>>>,
@@ -476,6 +481,7 @@ pub struct Shell {
     channel_prefs: HashMap<String, String>,
     /// Who reacted with one emoji to a message, and where its rows were drawn.
     reaction_viewer: Option<reaction_viewer::ReactionViewer>,
+    theme_share: theme_share::ThemeShareState,
     forward: Option<forward::Forward>,
     /// Edit history, Follow channel, the email prompt, the audio-device offer and the banners (prompts.rs).
     prompts: prompts::Prompts,
@@ -495,6 +501,8 @@ pub struct Shell {
     game_busy: HashSet<String>,
     listen: listen_along::Listen,
     play: play_together::Play,
+    /// The desktop buddy (blahaj.rs).
+    buddy: blahaj::Buddy,
     game_errors: HashMap<String, String>,
     /// Each Rota card's typed guess.
     rota_inputs: std::cell::RefCell<HashMap<String, Entity<crate::input::TextInput>>>,
@@ -801,6 +809,7 @@ impl Shell {
             _header_search_sub,
             help: None,
             role_picker: None,
+            extras: extras::Extras::new(cx),
             welcome: Default::default(),
             dock_at: None,
             second_screen: None,
@@ -820,6 +829,7 @@ impl Shell {
             battlemap: Default::default(),
             dice: Default::default(),
             dice_frame: Default::default(),
+            watch: Default::default(),
             battlemap_frame: Default::default(),
             activities_frame: Default::default(),
             unlocks: Default::default(),
@@ -849,6 +859,7 @@ impl Shell {
             // Development: HOFFLE_DEV_SHIFT=1 behaves as if Shift were held.
             shift_held: std::env::var_os("HOFFLE_DEV_SHIFT").is_some(),
             reaction_viewer: None,
+            theme_share: Default::default(),
             forward: None,
             prompts: Default::default(),
             invite: None,
@@ -863,6 +874,7 @@ impl Shell {
             game_busy: HashSet::new(),
             listen: Default::default(),
             play: Default::default(),
+            buddy: Default::default(),
             game_errors: HashMap::new(),
             rota_inputs: Default::default(),
             rota_subs: Default::default(),
@@ -1687,6 +1699,7 @@ impl Shell {
                 }
             }
             "presence" => self.online = strings(value.get("online")),
+            "play" => self.on_play_event(&value, cx),
             "session-notes" => self.set_session_notes(channel.as_deref().unwrap_or_default(), value.get("state").cloned()),
             "recording-state" | "recording-consent" | "recording-scene" => self.on_recording_event(t, &value, cx),
             "player" => {
@@ -1712,6 +1725,7 @@ impl Shell {
                         }
                     }
                     self.rooms.insert(channel, list);
+                    self.enforce_video_lock(cx);
                 }
             }
             "message" => {
@@ -1856,7 +1870,10 @@ impl Shell {
             "dnd-stash" => self.on_dnd_stash(&value, cx),
             "bot-widget" => self.on_bot_widget(&value, cx),
             // The Living Room's poses, venue and shared things, and the club's lights (use-hub.ts).
-            "lounge" | "lounge-state" | "lounge-venue" | "lounge-shared" | "club" | "club-desk" | "club-fx" => self.on_lounge(&value),
+            "lounge" | "lounge-state" | "lounge-venue" | "lounge-shared" | "club" | "club-desk" | "club-fx" => {
+                self.on_lounge(&value);
+                self.watch_hub(&value);
+            }
             "dice-roll" => {
                 let channel = value.get("channelId").and_then(Value::as_str).map(String::from);
                 if let Some(roll) = value.get("roll").filter(|r| r.is_object()).cloned() {
@@ -2052,7 +2069,9 @@ impl Shell {
         if let VoiceEvent::Video { identity, screen, frame } = event {
             if frame.is_none() && screen {
                 self.offered_screens.remove(&identity);
-                self.tuned_screens.remove(&identity);
+                if self.tuned_screens.remove(&identity) {
+                    self.send_watching();
+                }
             }
             let key = (identity, screen);
             let old = match frame {
@@ -2067,6 +2086,16 @@ impl Shell {
         }
         if let VoiceEvent::Sharing { screen, on } = event {
             self.on_sharing(screen, on, cx);
+            return;
+        }
+        if let VoiceEvent::ScreenAudio(has) = event {
+            self.share.has_audio = has;
+            cx.notify();
+            return;
+        }
+        // The streamer's own app hands the hub a small picture of the share for the hover card.
+        if let VoiceEvent::StreamPreview { image, title } = event {
+            self.hub.send(json!({ "t": "stream-preview", "image": image, "title": title }));
             return;
         }
         if let VoiceEvent::Notice(text) = event {
@@ -2129,7 +2158,7 @@ impl Shell {
                 }
             }
             // Handled above.
-            VoiceEvent::Video { .. } | VoiceEvent::ScreenOffered(_) | VoiceEvent::Sharing { .. } | VoiceEvent::Notice(_) => {}
+            VoiceEvent::Video { .. } | VoiceEvent::ScreenOffered(_) | VoiceEvent::Sharing { .. } | VoiceEvent::ScreenAudio(_) | VoiceEvent::StreamPreview { .. } | VoiceEvent::Notice(_) => {}
             VoiceEvent::Error(err) => {
                 self.status = Some(err.into());
                 if self.call.take().is_some() {

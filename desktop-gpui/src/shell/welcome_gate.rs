@@ -81,6 +81,12 @@ fn iso_date(text: &str) -> String {
 }
 
 impl Shell {
+    /// chat-overlays.tsx `welcomePending`: a server that is not yours is open and its welcome
+    /// screen has not been checked yet (other prompts wait for it).
+    pub(super) fn welcome_pending(&self) -> bool {
+        !self.home && self.server().is_some_and(|s| s.owner_id.as_deref() != Some(self.me.id.as_str()) && !self.welcome.checked.contains(&s.id))
+    }
+
     /// Called every frame: the first time a server (not yours, not home) is open, ask whether its
     /// welcome screen is waiting for you.
     pub(super) fn welcome_tick(&mut self, cx: &mut Context<Self>) {

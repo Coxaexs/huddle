@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+      <defs>
+        <linearGradient id="room" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#130d24"/><stop offset="100%" stop-color="#261738"/></linearGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#room)"/>
+      <!-- Window -->
+      <rect x="760" y="80" width="420" height="420" rx="12" fill="#0b0819" stroke="#432c63" stroke-width="6"/>
+      <circle cx="1080" cy="180" r="45" fill="#f5f3ce"/>
+      <circle cx="1065" cy="175" r="42" fill="#0b0819"/>
+      <!-- Stars -->
+      <circle cx="820" cy="140" r="2" fill="#ffffff" opacity="0.8"/>
+      <circle cx="880" cy="220" r="2" fill="#ffffff" opacity="0.6"/>
+      <circle cx="960" cy="120" r="2.5" fill="#ffffff" opacity="0.9"/>
+      <circle cx="1140" cy="290" r="2" fill="#ffffff" opacity="0.7"/>
+      <!-- Fairy lights -->
+      <path d="M100,100 Q400,180 740,120" stroke="#ffd166" stroke-width="2" fill="none" opacity="0.5"/>
+      <circle cx="180" cy="125" r="5" fill="#ffbe76"/>
+      <circle cx="300" cy="150" r="5" fill="#ff7979"/>
+      <circle cx="440" cy="158" r="5" fill="#badc58"/>
+      <circle cx="580" cy="146" r="5" fill="#7ed6df"/>
+      <circle cx="690" cy="126" r="5" fill="#e056fd"/>
+    </svg>

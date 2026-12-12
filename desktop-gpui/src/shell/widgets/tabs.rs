@@ -275,6 +275,41 @@ fn picker_label(text: String) -> AnyElement {
 }
 
 impl Shell {
+    /// The account layout's text choice (`channels`, `members`, `callBar`), as the web's data-* attributes.
+    pub(in crate::shell) fn layout_text(&self, key: &str, default: &str) -> String {
+        self.widgets.layout.text(key, default)
+    }
+
+    /// Settings → Layout → Show: is this part ("banner", "events", "topic") hidden?
+    pub(in crate::shell) fn layout_hides(&self, part: &str) -> bool {
+        self.widgets.layout.hidden_parts().iter().any(|p| p == part)
+    }
+
+    /// A toolbar's item order and hidden set (layout `toolbars`).
+    pub(in crate::shell) fn layout_toolbar(&self, id: &str) -> (Vec<String>, HashSet<String>) {
+        self.widgets.layout.toolbar_state(id)
+    }
+
+    /// Has this toolbar been rearranged (stored in the layout)?
+    pub(in crate::shell) fn layout_has_toolbar(&self, id: &str) -> bool {
+        self.widgets.layout.raw.get("toolbars").and_then(|t| t.get(id)).is_some_and(|p| p.is_object())
+    }
+
+    /// Customize / Settings: a panel side or the call bar's side.
+    pub(in crate::shell) fn layout_set_text(&mut self, key: &'static str, value: &'static str, cx: &mut Context<Self>) {
+        self.set_widget_layout(|l| { l.raw.insert(key.into(), Value::String(value.into())); }, cx);
+    }
+
+    /// Settings → Show: a part ("banner", "events", "topic") on or off.
+    pub(in crate::shell) fn layout_set_part(&mut self, part: &'static str, hidden: bool, cx: &mut Context<Self>) {
+        self.set_widget_layout(|l| l.set_part_hidden(part, hidden), cx);
+    }
+
+    /// Writes a layout change (shown now, saved a moment later).
+    pub(in crate::shell) fn layout_change(&mut self, change: impl FnOnce(&mut Layout), cx: &mut Context<Self>) {
+        self.set_widget_layout(change, cx);
+    }
+
     fn layout_option(&self, id: String, picture: AnyElement, label: String, active: bool, on: impl Fn(&mut Layout) + 'static, cx: &mut Context<Self>) -> AnyElement {
         let lav = lavender();
         div()

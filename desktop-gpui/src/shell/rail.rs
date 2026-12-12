@@ -74,6 +74,7 @@ impl Shell {
             }
         }
 
+        rail = rail.children(self.render_remote_servers(cx));
         rail = rail
             .child(rail_item(
                 false,

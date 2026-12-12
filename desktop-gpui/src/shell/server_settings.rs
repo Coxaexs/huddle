@@ -2972,6 +2972,7 @@ impl Shell {
             .child(div().mt(px(4.)).mb(px(12.)).text_size(px(13.5)).line_height(px(18.9)).text_color(muted).child(tv("serverSettings.access.subtitle", &[("server", &(server.name).to_string())])))
             .child(top.mt(px(24.)))
             .child(bottom.mt(px(24.)))
+            .children(self.render_federation_access(&server.id, cx).map(|d| div().mt(px(24.)).child(d)))
             .into_any_element()
     }
 

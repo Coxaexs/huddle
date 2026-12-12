@@ -2014,7 +2014,7 @@ impl Shell {
                 .child(Self::dnd_label(crate::i18n::t("intg.mc.address").into(), &i.gs_host, w))
                 .child(Self::dnd_label(crate::i18n::t("intg.mc.port").into(), &i.gs_port, w))
                 .child(Self::dnd_label(crate::i18n::t("intg.mc.rconPort").into(), &i.gs_rcon_port, w))
-                .child(Self::dnd_label(format!("RCON password {}", if has_rcon { "(saved; type a new one to change it)" } else { "" }), &i.gs_rcon_pw, w))
+                .child(Self::dnd_label(format!("{} {}", crate::i18n::t("intg.mc.rconPassword"), if has_rcon { crate::i18n::t("intg.mc.rconSaved") } else { Default::default() }), &i.gs_rcon_pw, w))
                 .child(
                     div()
                         .flex()

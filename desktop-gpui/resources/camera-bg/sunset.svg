@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#301934"/>
+          <stop offset="35%" stop-color="#6b2d5c"/>
+          <stop offset="65%" stop-color="#c24b58"/>
+          <stop offset="85%" stop-color="#f78361"/>
+          <stop offset="100%" stop-color="#ffd166"/>
+        </linearGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#sky)"/>
+      <circle cx="640" cy="460" r="90" fill="#fff1c5" opacity="0.85"/>
+      <!-- Mountain silhouettes -->
+      <polygon points="0,520 220,380 440,540 680,340 920,530 1140,390 1280,480 1280,720 0,720" fill="#241429"/>
+      <polygon points="0,580 320,470 580,600 840,460 1100,580 1280,510 1280,720 0,720" fill="#140a18"/>
+    </svg>

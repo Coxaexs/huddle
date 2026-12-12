@@ -201,6 +201,66 @@ impl Shell {
                     this.header_more = false;
                     cx.notify();
                 }));
+            if !self.simple() {
+                // Full: the menu lists only what Customize → Buttons moved out of the bar.
+                let (_, moved) = self.layout_toolbar("header");
+                let own_notes = self.home && self.channel_id.as_ref().and_then(|c| self.dm(c)).is_some_and(|d| d.user.id == self.me.id);
+                if !self.home && moved.contains("search") {
+                    menu = menu.child(item("more-search", "search", t("header.searchMessages")).on_click(cx.listener(|this, _, window, cx| {
+                        this.header_more = false;
+                        this.toggle_search(window, cx);
+                    })));
+                }
+                if moved.contains("mentions") {
+                    menu = menu.child(item("more-mentions", "at-sign", t("header.mentions")).on_click(cx.listener(|this, _, _, cx| {
+                        this.header_more = false;
+                        this.toggle_panel(super::side_panels::Panel::Mentions, cx);
+                    })));
+                }
+                if moved.contains("members") && !own_notes {
+                    menu = menu.child(item("more-members", "users", t("header.toggleMemberList")).on_click(cx.listener(|this, _, _, cx| {
+                        this.header_more = false;
+                        this.members_open = !this.members_open;
+                        cx.notify();
+                    })));
+                }
+                if !self.home && self.can_invite() && moved.contains("invite") {
+                    menu = menu.child(item("more-invite", "user-plus", t("simple.invite")).on_click(cx.listener(|this, _, window, cx| {
+                        this.header_more = false;
+                        this.open_invite(None, window, cx);
+                    })));
+                }
+                if moved.contains("secondScreen") {
+                    menu = menu.child(item("more-second", "monitor", t("tb.header.secondScreen")).on_click(cx.listener(|this, _, _, cx| {
+                        this.header_more = false;
+                        this.open_second_screen(cx);
+                    })));
+                }
+                if moved.contains("pins") {
+                    menu = menu.child(item("more-pins", "pin", t("header.pinnedMessages")).on_click(cx.listener(|this, _, _, cx| {
+                        this.header_more = false;
+                        this.toggle_panel(super::side_panels::Panel::Pins, cx);
+                    })));
+                }
+                if moved.contains("saved") {
+                    menu = menu.child(item("more-saved", "bookmark", t("header.savedMessages")).on_click(cx.listener(|this, _, _, cx| {
+                        this.header_more = false;
+                        this.toggle_panel(super::side_panels::Panel::Saved, cx);
+                    })));
+                }
+                if moved.contains("achievements") && !self.me.disabled_modules.iter().any(|m| m == "achievements") {
+                    menu = menu.child(item("more-achievements", "award", t("header.achievements")).on_click(cx.listener(|this, _, _, cx| {
+                        this.header_more = false;
+                        this.open_achievements(cx);
+                    })));
+                }
+                if moved.contains("help") {
+                    menu = menu.child(item("more-help", "circle-question-mark", t("help.title")).on_click(cx.listener(|this, _, window, cx| {
+                        this.header_more = false;
+                        this.open_help(window, cx);
+                    })));
+                }
+            } else {
             if !self.home {
                 menu = menu.child(item("more-search", "search", t("header.searchMessages")).on_click(cx.listener(|this, _, window, cx| {
                     this.header_more = false;
@@ -216,6 +276,7 @@ impl Shell {
                 this.members_open = !this.members_open;
                 cx.notify();
             })));
+            }
             wrap = wrap.child(gpui::deferred(menu).with_priority(1));
         }
         wrap.into_any_element()

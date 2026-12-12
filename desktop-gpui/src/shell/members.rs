@@ -12,6 +12,9 @@ use crate::ui;
 // The Matrix rain and starfield backdrops (src/shell/backdrop_fx.rs); declared here so shell/mod.rs stays untouched.
 #[path = "backdrop_fx.rs"]
 mod backdrop_fx;
+// The retro skins: MSN, TeamSpeak 2 and Winamp (src/shell/retro.rs).
+#[path = "retro.rs"]
+mod retro;
 
 impl Shell {
     fn render_members(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -75,7 +78,8 @@ impl Shell {
             // `.member-panel` (redesign.css): a hairline on its top and left, 12px 14px padding; the
             // search box keeps its own 8px top and 12px side margins.
             .border_t_1()
-            .border_l_1()
+            .when(self.layout_text("members", "right") == "left", |d| d.border_r_1())
+            .when(self.layout_text("members", "right") != "left", |d| d.border_l_1())
             .border_color(Theme::line())
             .pt(px(20.))
             .px(px(14.))
@@ -274,6 +278,7 @@ impl gpui::Render for Shell {
         self.welcome_tick(cx);
         self.widgets_tick(cx);
         self.prompts_tick(window, cx);
+        self.extras_tick(cx);
         // HOFFLE_DEV_ACTIVITIES=<png>: the activities panel open, and its own picture 10 s later.
         static DEV_ACT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         if let Ok(path) = std::env::var("HOFFLE_DEV_ACTIVITIES")
@@ -324,9 +329,15 @@ impl gpui::Render for Shell {
         {
             self.start_listen_along(id.to_string(), name.to_string(), cx);
         }
+        // HOFFLE_DEV_PLAY_PROMPTS=1: the four play pop-ups, as the hub's `play` events would show them.
+        static DEV_PROMPTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if std::env::var_os("HOFFLE_DEV_PLAY_PROMPTS").is_some() && self.channel_id.is_some() && !DEV_PROMPTS.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            self.dev_play_prompts(cx);
+        }
         self.place_dice();
         self.dice_tick(window, cx);
         self.battlemap_tick(window, cx);
+        self.watch_tick(window, cx);
         self.activities_tick(cx);
         self.living_room_tick(cx);
         self.pdf_tick(window, cx);
@@ -1046,6 +1057,62 @@ impl gpui::Render for Shell {
         if self.header_search.read(cx).placeholder() != search_in {
             self.header_search.update(cx, |input, cx| input.set_placeholder(search_in, cx));
         }
+        // Layout (Customize → Layout): channels and members on either side, as the web's data-chan /
+        // data-members grid areas. (Channels as a top / bottom strip are not drawn yet: they stay left.)
+        let chan_right = self.layout_text("channels", "left") == "right";
+        let mem_left = self.layout_text("members", "right") == "left";
+        let side = div()
+            .relative()
+            .h_full()
+            .flex_none()
+            .flex()
+            .when(chan_right, |d| d.flex_row_reverse())
+            .child(self.render_rail(cx))
+            .child(if self.home { self.render_home_sidebar(window, cx).into_any_element() } else { self.render_sidebar(window, cx).into_any_element() })
+            .child(self.render_footer(window, cx))
+            .child(self.render_footer_menu(cx))
+            .children(self.render_status_menu(cx))
+            .children(self.render_device_menu(cx))
+            .into_any_element();
+        let main = if self.home && self.channel_id.is_none() {
+            // The friends view sits in the same flush panel as a conversation.
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .child(
+                    div()
+                        .size_full()
+                        .bg(Theme::chat_bg())
+                        .border_t_1()
+                        .border_l_1()
+                        .border_r_1()
+                        .border_color(Theme::line())
+                        .overflow_hidden()
+                        .child(self.render_friends_view(window, cx)),
+                )
+                .into_any_element()
+        } else {
+            self.render_chat_panel(window, cx).into_any_element()
+        };
+        let thread = self.render_thread(window, cx);
+        let members = (members_open && (!self.home || self.channel_id.is_some()) && self.stage.is_none()).then(|| self.render_members(window, cx));
+        let mut panels: Vec<AnyElement> = Vec::new();
+        let mut centre: Vec<AnyElement> = vec![main];
+        centre.extend(thread.into_iter().map(|t| t.into_any_element()));
+        if let Some(skin) = crate::theme::retro_skin() {
+            // A retro skin lays the window out itself (retro.rs).
+            let mut parts = centre.into_iter().collect::<Vec<_>>();
+            let _ = &mut parts;
+            panels = self.retro_panels(skin, window, cx, parts, members, side);
+        } else {
+        match (chan_right, mem_left) {
+            (false, false) => { panels.push(side); panels.extend(centre); panels.extend(members); }
+            (false, true) => { panels.push(side); panels.extend(members); panels.extend(centre); }
+            (true, false) => { panels.extend(centre); panels.extend(members); panels.push(side); }
+            (true, true) => { panels.extend(members); panels.extend(centre); panels.push(side); }
+        }
+        }
         div()
             .size_full()
             .flex()
@@ -1054,39 +1121,7 @@ impl gpui::Render for Shell {
             // Customize's tray takes the bottom 280px (`--customize-h`).
             .when(self.widgets_customizing(), |d| d.pb(px(280.)))
             .children(self.render_backdrop_fx(window, cx))
-            .child(
-                // The rail and the sidebar share the user card, which overlaps both.
-                div()
-                    .relative()
-                    .h_full()
-                    .flex_none()
-                    .flex()
-                    .child(self.render_rail(cx))
-                    .child(if self.home { self.render_home_sidebar(cx).into_any_element() } else { self.render_sidebar(window, cx).into_any_element() })
-                    .child(self.render_footer(window, cx))
-                    .child(self.render_footer_menu(cx))
-                    .children(self.render_status_menu(cx))
-                    .children(self.render_device_menu(cx)),
-            )
-            .when(self.home && self.channel_id.is_none(), |d| {
-                // The friends view sits in the same flush panel as a conversation.
-                d.child(
-                    div().flex_1().min_w_0().h_full().child(
-                        div()
-                            .size_full()
-                            .bg(Theme::chat_bg())
-                            .border_t_1()
-                            .border_l_1()
-                            .border_r_1()
-                            .border_color(Theme::line())
-                            .overflow_hidden()
-                            .child(self.render_friends_view(window, cx)),
-                    ),
-                )
-            })
-            .when(!(self.home && self.channel_id.is_none()), |d| d.child(self.render_chat_panel(window, cx)))
-            .children(self.render_thread(window, cx))
-            .when(members_open && (!self.home || self.channel_id.is_some()) && self.stage.is_none(), |d| d.child(self.render_members(window, cx)))
+            .children(panels)
             .children(self.render_panel(window, cx))
             .children(self.render_user_menu(window, cx))
             .children(self.render_group_menu(window, cx))
@@ -1103,6 +1138,7 @@ impl gpui::Render for Shell {
             .children(self.render_context_menu(window, cx))
             .children(self.render_listen_bar(window, cx))
             .children(self.render_toasts(cx))
+            .children(self.render_play_prompts(window, cx))
             .children(self.render_settings(window, cx))
             .children(self.render_customize_bar(window, cx))
             .children(self.render_events(window, cx))
@@ -1113,8 +1149,11 @@ impl gpui::Render for Shell {
             .children(self.render_video_full(window, cx))
             .children(self.render_confirm(cx))
             .children(self.render_achievement_toast(window, cx))
+            .children(self.render_buddy(window, cx))
+            .children(self.render_floating_preview(window, cx))
             .children(self.render_incoming_call(cx))
             .children(self.render_forward(window, cx))
+            .children(self.render_theme_preview(cx))
             .children(self.render_prompts(window, cx))
             .children(self.render_group_dialog(window, cx))
             .children(self.render_invite(window, cx))

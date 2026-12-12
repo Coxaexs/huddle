@@ -31,7 +31,11 @@ pub enum VoiceCmd {
     /// Your camera on or off (the saved device, else the system's).
     Camera { on: bool, device: Option<String> },
     /// Your screen on or off, at the chosen height and frame rate (ScreenShareSetup's quality).
-    Screen { on: bool, height: u32, fps: u32, film: bool },
+    Screen { on: bool, height: u32, fps: u32, film: bool, audio: bool },
+    /// Mutes or unmutes the sound of your own screen share (the stream-audio button).
+    ScreenAudioMuted(bool),
+    /// Hears (or not) one person's screen-share sound, by LiveKit identity (the floating preview's speaker).
+    StreamMuted(String, bool),
 }
 
 /// The microphone and speakers to use (None: the system's) and the processing switches, kept on
@@ -116,6 +120,10 @@ pub enum VoiceEvent {
     ScreenOffered(String),
     /// Your own camera or screen share went on (published) or off (stopped, or ended by itself).
     Sharing { screen: bool, on: bool },
+    /// Your screen share carries sound (or not): the stream-audio button is for it.
+    ScreenAudio(bool),
+    /// The newest picture of your screen share for the hub's "Streaming Now" card (stream-preview).
+    StreamPreview { image: String, title: Option<String> },
     /// Something the user should read that does not end the call ("Your camera could not start").
     Notice(String),
     Error(String),
@@ -158,6 +166,8 @@ struct Session {
     mic: LocalAudioTrack,
     deafened: bool,
     muted_for: std::collections::HashSet<String>,
+    /// Screen-share sound muted for this app, by identity.
+    streams_muted: std::collections::HashSet<String>,
     /// Screen shares in the call, by identity: kept off until tuned in.
     screens: std::collections::HashMap<String, RemoteTrackPublication>,
     /// Your own camera and screen share, while they are on.
@@ -229,18 +239,29 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                                 old.stop().await;
                             }
                             if on {
-                                let cfg = ShareCfg { height: 720, fps: 30, film: false, device };
+                                let cfg = ShareCfg { height: 720, fps: 30, film: false, device, audio: false };
                                 s.camera = Some(start_share(false, cfg, s.room.local_participant(), events.clone()));
                             }
                         }
                     }
-                    VoiceCmd::Screen { on, height, fps, film } => {
+                    VoiceCmd::StreamMuted(identity, muted) => {
+                        if let Some(s) = session.as_mut() {
+                            if muted { s.streams_muted.insert(identity) } else { s.streams_muted.remove(&identity) };
+                            set_hearing(s);
+                        }
+                    }
+                    VoiceCmd::ScreenAudioMuted(muted) => {
+                        if let Some(share) = session.as_ref().and_then(|s| s.screen.as_ref()) {
+                            share.audio_muted.store(muted, std::sync::atomic::Ordering::Relaxed);
+                        }
+                    }
+                    VoiceCmd::Screen { on, height, fps, film, audio } => {
                         if let Some(s) = session.as_mut() {
                             if let Some(old) = s.screen.take() {
                                 old.stop().await;
                             }
                             if on {
-                                let cfg = ShareCfg { height, fps, film, device: None };
+                                let cfg = ShareCfg { height, fps, film, device: None, audio };
                                 s.screen = Some(start_share(true, cfg, s.room.local_participant(), events.clone()));
                             }
                         }
@@ -331,7 +352,7 @@ async fn join(url: &str, token: &str, bitrate: u64, muted: bool, deafened: bool,
     if let Err(err) = room.local_participant().publish_track(LocalTrack::Audio(mic.clone()), options).await {
         log_err(format!("microphone not published: {err}"));
     }
-    let session = Session { room, mic, deafened, muted_for: Default::default(), screens: Default::default(), camera: None, screen: None, audio, events: room_events };
+    let session = Session { room, mic, deafened, muted_for: Default::default(), streams_muted: Default::default(), screens: Default::default(), camera: None, screen: None, audio, events: room_events };
     if deafened {
         set_hearing(&session);
     }
@@ -342,9 +363,10 @@ async fn join(url: &str, token: &str, bitrate: u64, muted: bool, deafened: bool,
 fn set_hearing(s: &Session) {
     for participant in s.room.remote_participants().values() {
         let on = !s.deafened && !s.muted_for.contains(user_of(participant.identity().as_str()));
+        let stream_on = on && !s.streams_muted.contains(participant.identity().as_str());
         for publication in participant.track_publications().values() {
             if publication.kind() == TrackKind::Audio {
-                publication.set_enabled(on);
+                publication.set_enabled(if publication.source() == TrackSource::ScreenshareAudio { stream_on } else { on });
             }
         }
     }
@@ -353,6 +375,8 @@ fn set_hearing(s: &Session) {
 /// Your own camera or screen share, from the capture to the published track.
 struct Share {
     stop: std::sync::Arc<tokio::sync::Notify>,
+    /// The screen share's sound is sent as silence while this is set (track.enabled = false).
+    audio_muted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -377,6 +401,8 @@ struct ShareCfg {
     fps: u32,
     film: bool,
     device: Option<String>,
+    /// Send the sound of the screen along (ScreenShareSetup's "Share audio").
+    audio: bool,
 }
 
 async fn stop_shares(s: &mut Session) {
@@ -424,12 +450,13 @@ fn screen_encoding(height: u32, fps: u32, film: bool) -> (livekit::options::Vide
 
 fn start_share(screen: bool, cfg: ShareCfg, participant: LocalParticipant, events: Sender<VoiceEvent>) -> Share {
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
-    let task = tokio::spawn(share_task(screen, cfg, participant, events, stop.clone()));
-    Share { stop, task: Some(task) }
+    let audio_muted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let task = tokio::spawn(share_task(screen, cfg, participant, events, stop.clone(), audio_muted.clone()));
+    Share { stop, audio_muted, task: Some(task) }
 }
 
 /// Captures, publishes and, when told (or when the capture ends by itself), unpublishes.
-async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, events: Sender<VoiceEvent>, stop: std::sync::Arc<tokio::sync::Notify>) {
+async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, events: Sender<VoiceEvent>, stop: std::sync::Arc<tokio::sync::Notify>, audio_muted: std::sync::Arc<std::sync::atomic::AtomicBool>) {
     use crate::capture::{self, Note};
     use livekit::options::VideoEncoding;
     use livekit::webrtc::video_source::RtcVideoSource;
@@ -448,6 +475,7 @@ async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, 
         }),
     );
     let source = sink.source();
+    let snapshots = sink.clone();
     let (fps, device) = (cfg.fps, cfg.device.clone());
     let started = tokio::task::spawn_blocking(move || if screen { capture::start_screen(fps, sink) } else { capture::start_camera(device.as_deref(), sink) }).await;
     let capture = match started {
@@ -466,6 +494,7 @@ async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, 
         _ = tokio::time::sleep(std::time::Duration::from_secs(if screen { 300 } else { 30 })) => false,
     };
     let mut published: Option<TrackSid> = None;
+    let mut audio_published: Option<(TrackSid, ShareAudio)> = None;
     if first {
         let track = LocalVideoTrack::create_video_track(if screen { "screen" } else { "camera" }, RtcVideoSource::Native(source));
         let options = if screen {
@@ -495,6 +524,23 @@ async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, 
             Ok(publication) => {
                 published = Some(publication.sid());
                 let _ = events.send(VoiceEvent::Sharing { screen, on: true }).await;
+                if screen {
+                    // The sound of the screen: its own track (screen_share_audio), as the web publishes it.
+                    if cfg.audio {
+                        match publish_share_audio(&participant, audio_muted.clone()).await {
+                            Ok((sid, capture)) => {
+                                audio_published = Some((sid, capture));
+                                let _ = events.send(VoiceEvent::ScreenAudio(true)).await;
+                            }
+                            Err(message) => {
+                                let _ = events.send(VoiceEvent::Notice(message)).await;
+                                let _ = events.send(VoiceEvent::ScreenAudio(false)).await;
+                            }
+                        }
+                    } else {
+                        let _ = events.send(VoiceEvent::ScreenAudio(false)).await;
+                    }
+                }
             }
             Err(err) => {
                 log_err(format!("{} not published: {err}", if screen { "screen" } else { "camera" }));
@@ -505,12 +551,24 @@ async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, 
         }
     }
     if published.is_some() {
+        // startScreenPreviewCapture: one frame shortly after it starts, then every two minutes.
+        let mut next = tokio::time::Instant::now() + std::time::Duration::from_millis(2500);
         loop {
             tokio::select! {
                 note = notes.recv() => if !matches!(note, Some(Note::Started)) { break },
                 _ = stop.notified() => break,
+                _ = tokio::time::sleep_until(next) => {
+                    next = tokio::time::Instant::now() + std::time::Duration::from_secs(120);
+                    if screen && let Some(image) = snapshots.snapshot() {
+                        let _ = events.send(VoiceEvent::StreamPreview { image, title: None }).await;
+                    }
+                }
             }
         }
+    }
+    if let Some((sid, audio)) = audio_published.take() {
+        let _ = participant.unpublish_track(&sid).await;
+        let _ = tokio::task::spawn_blocking(move || drop(audio)).await;
     }
     if let Some(sid) = published {
         let _ = participant.unpublish_track(&sid).await;
@@ -518,6 +576,50 @@ async fn share_task(screen: bool, cfg: ShareCfg, participant: LocalParticipant, 
     let _ = tokio::task::spawn_blocking(move || drop(capture)).await;
     let _ = events.send(VoiceEvent::Video { identity, screen, frame: None }).await;
     let _ = events.send(VoiceEvent::Sharing { screen, on: false }).await;
+}
+
+/// The sound capture of a screen share, and the task that forwards it to the published track.
+struct ShareAudio {
+    _capture: crate::capture::AudioCapture,
+    forward: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for ShareAudio {
+    fn drop(&mut self) {
+        self.forward.abort();
+    }
+}
+
+/// Publishes the screen's sound as a `screen_share_audio` track at the web's 192 kbps.
+async fn publish_share_audio(participant: &LocalParticipant, muted: std::sync::Arc<std::sync::atomic::AtomicBool>) -> Result<(TrackSid, ShareAudio), String> {
+    use livekit::webrtc::audio_frame::AudioFrame;
+    use livekit::webrtc::audio_source::native::NativeAudioSource;
+    use livekit::webrtc::audio_source::{AudioSourceOptions, RtcAudioSource};
+    // Voices need the echo canceller; game and music sound does not (it would pump and smear).
+    let source = NativeAudioSource::new(AudioSourceOptions { echo_cancellation: false, noise_suppression: false, auto_gain_control: false }, crate::capture::SHARE_RATE, 2, 1000);
+    let (tx, mut rx) = mpsc::unbounded_channel::<Vec<i16>>();
+    let capture = tokio::task::spawn_blocking(move || crate::capture::start_share_audio(tx)).await.map_err(|e| e.to_string())??;
+    let feed = source.clone();
+    let forward = tokio::spawn(async move {
+        while let Some(mut samples) = rx.recv().await {
+            if muted.load(std::sync::atomic::Ordering::Relaxed) {
+                samples.iter_mut().for_each(|v| *v = 0);
+            }
+            let per_channel = (samples.len() / 2) as u32;
+            let frame = AudioFrame { data: samples.into(), sample_rate: crate::capture::SHARE_RATE, num_channels: 2, samples_per_channel: per_channel };
+            let _ = feed.capture_frame(&frame).await;
+        }
+    });
+    let track = LocalAudioTrack::create_audio_track("screen-audio", RtcAudioSource::Native(source));
+    let options = TrackPublishOptions { source: TrackSource::ScreenshareAudio, dtx: false, audio_encoding: Some(AudioEncoding { max_bitrate: 192_000 }), ..Default::default() };
+    match participant.publish_track(LocalTrack::Audio(track), options).await {
+        Ok(publication) => Ok((publication.sid(), ShareAudio { _capture: capture, forward })),
+        Err(err) => {
+            forward.abort();
+            log_err(format!("screen audio not published: {err}"));
+            Err("The sound of your screen could not be shared.".into())
+        }
+    }
 }
 
 /// A LiveKit identity is `userId|connectionId`.

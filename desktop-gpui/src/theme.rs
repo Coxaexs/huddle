@@ -148,6 +148,16 @@ pub fn composer_look() -> (Rgba, f32) {
     }
 }
 
+/// The retro skin of the active theme ("winamp", "teamspeak" or "msn", which covers msn-dark too).
+pub fn retro_skin() -> Option<&'static str> {
+    match active_theme().as_str() {
+        "winamp" => Some("winamp"),
+        "teamspeak" => Some("teamspeak"),
+        "msn" | "msn-dark" => Some("msn"),
+        _ => None,
+    }
+}
+
 /// The active theme's base (`data-theme`: cozy, light or legacy).
 pub fn active_base() -> String {
     let id = active_theme();
@@ -229,6 +239,11 @@ pub fn set_theme(def: &ThemeDef, save: bool) {
             _ => gpui::rgb(0x0f0d18),
         },
     };
+    // TeamSpeak 2: the channel tree, chat and player list are white wells (teamspeak.css).
+    if def.id == "teamspeak" {
+        palette.panel = gpui::rgb(0xffffff).into();
+        palette.chat_bg = gpui::rgb(0xffffff).into();
+    }
     if custom.accent.is_some() && def.id == "cozy" {
         // Cozy's derived accents follow a custom accent.
         let lav: Hsla = palette.lavender.into();

@@ -1,0 +1,57 @@
+<svg
+      viewBox="0 0 72 56"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg" width="72" height="56"
+    >
+      <path d="M12 28 C6 22 2 14 6 12 C10 10 14 18 18 24 Z" fill="#38bdf8" />
+      <path d="M12 28 C6 34 2 42 6 44 C10 46 14 38 18 32 Z" fill="#38bdf8" />
+      <path d="M34 18 C33 7 38 4 43 5 C46 6 47 12 45 18 Z" fill="#0284c7" />
+      <path
+        d="M14 28 C16 16 32 12 52 16 C63 18 68 24 68 28 C68 32 63 38 52 40 C32 44 16 40 14 28 Z"
+        fill="#5bcffa"
+      />
+      <path
+        d="M22 30 C30 31 46 32 58 29 C64 31 66 33 65 34 C62 38 52 40 40 40 C28 40 20 37 18 33 C18 31 20 30 22 30 Z"
+        fill="#f8fafc"
+      />
+      <g data-anim="flipper"><path
+        d="M42 32 C45 37 51 44 48 46 C45 48 40 42 38 35 Z"
+        fill="#38bdf8"
+      /></g>
+      <path
+        d="M48 24 C48.5 25.5 48.5 27 48 28.5"
+        stroke="#0284c7"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      />
+      <path
+        d="M51 24 C51.5 25.5 51.5 27 51 28.5"
+        stroke="#0284c7"
+        stroke-width="1.5"
+        stroke-linecap="round"
+      />
+      <ellipse cx="58" cy="30" rx="3.5" ry="2" fill="#f472b6" opacity="0.7" />
+      <circle cx="58" cy="23" r="3" fill="#0f172a" />
+      <circle cx="59.2" cy="22" r="1.1" fill="#ffffff" />
+      <circle cx="57" cy="24" r="0.6" fill="#ffffff" />
+      <g transform="translate(29, 23) scale(0.65)">
+        <path
+          d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+          fill="#5bcffa"
+        />
+        <path
+          d="M12 18.5l-1.2-1.1C5.8 13.2 3.2 10.8 3.2 8c0-2 1.6-3.6 3.6-3.6 1.4 0 2.7.7 3.5 1.7l1.7 2 1.7-2c.8-1 2.1-1.7 3.5-1.7 2 0 3.6 1.6 3.6 3.6 0 2.8-2.6 5.2-7.6 9.4L12 18.5z"
+          fill="#f5abb9"
+        />
+        <path
+          d="M12 15l-.8-.7C7.5 10.8 5.5 9 5.5 7c0-1.4 1.1-2.5 2.5-2.5.9 0 1.8.5 2.3 1.2l1.7 2 1.7-2c.5-.7 1.4-1.2 2.3-1.2 1.4 0 2.5 1.1 2.5 2.5 0 2-2 3.8-5.7 7.3L12 15z"
+          fill="#ffffff"
+        />
+      </g>
+      <path
+        d="M62 27 C61 28.5 59.5 28.5 59 28"
+        stroke="#0f172a"
+        stroke-width="1.2"
+        stroke-linecap="round"
+      />
+    </svg>

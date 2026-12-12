@@ -1056,6 +1056,10 @@ impl Shell {
                     .child(field(&t("profileEditor.aboutMe"), Some(format!("{bio_len}/500"))).child(input(e.bio.clone().into_any_element(), false)))
                     .child(field(&t("profileEditor.prideBadges"), None).child(grid).child(hint(&t("profileEditor.prideBadgesHint"))));
             }
+            "links" => {
+                body = body.children(self.render_discord_account(accent, cx));
+                body = body.child(div().p(px(18.)).rounded(px(12.)).border_1().border_dashed().border_color(ink.opacity(0.15)).text_center().text_size(px(13.)).text_color(muted).child("Not in this app yet: edit this part of your profile on the web."));
+            }
             _ => {
                 body = body.child(div().p(px(18.)).rounded(px(12.)).border_1().border_dashed().border_color(ink.opacity(0.15)).text_center().text_size(px(13.)).text_color(muted).child("Not in this app yet: edit this part of your profile on the web."));
             }

@@ -37,6 +37,7 @@ impl Shell {
             return;
         }
         self.dice.last_seed = seed;
+        self.buddy_on_roll(roll, cx);
         // In the Living Room the dice go onto the table instead (at the tabletop).
         if self.living_room_dice(roll) {
             return;

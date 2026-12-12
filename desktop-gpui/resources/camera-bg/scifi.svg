@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+      <defs>
+        <radialGradient id="space" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="#151733"/><stop offset="100%" stop-color="#060712"/></radialGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#space)"/>
+      <!-- Planet -->
+      <circle cx="640" cy="300" r="160" fill="#3a86ff"/>
+      <ellipse cx="640" cy="300" rx="280" ry="24" fill="none" stroke="#ffbe0b" stroke-width="8" opacity="0.8" transform="rotate(-15 640 300)"/>
+      <!-- Cockpit bulkheads -->
+      <polygon points="0,0 260,0 180,720 0,720" fill="#11131a"/>
+      <polygon points="1280,0 1020,0 1100,720 1280,720" fill="#11131a"/>
+      <polygon points="0,0 1280,0 1080,100 200,100" fill="#171a24"/>
+      <polygon points="160,620 1120,620 1280,720 0,720" fill="#0c0e14"/>
+      <!-- Glowing cockpit status LEDs -->
+      <circle cx="120" cy="200" r="4" fill="#00f0ff"/>
+      <circle cx="120" cy="220" r="4" fill="#00f0ff"/>
+      <circle cx="120" cy="240" r="4" fill="#39ff14"/>
+      <circle cx="1160" cy="200" r="4" fill="#ff007f"/>
+      <circle cx="1160" cy="220" r="4" fill="#ff007f"/>
+    </svg>

@@ -3611,7 +3611,7 @@ pub fn load_mic() -> MicPrefs {
     prefs
 }
 
-fn save_mic(prefs: &MicPrefs) {
+pub(super) fn save_mic(prefs: &MicPrefs) {
     if let Some(path) = mic_path() {
         let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
         let _ = std::fs::write(path, serde_json::to_vec(prefs).unwrap_or_default());
@@ -3663,7 +3663,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn change_mic(&mut self, change: impl FnOnce(&mut MicPrefs), cx: &mut Context<Self>) {
+    pub(super) fn change_mic(&mut self, change: impl FnOnce(&mut MicPrefs), cx: &mut Context<Self>) {
         let Some(s) = self.settings.as_mut() else { return };
         change(&mut s.mic);
         save_mic(&s.mic);
@@ -4226,40 +4226,6 @@ impl Shell {
     }
 }
 
-/// Appearance layout choices (layout-picker.tsx), kept on this computer. This app draws the default
-/// layout only so far.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-pub struct LayoutPrefs {
-    pub channels: String,
-    pub members: String,
-    pub call: String,
-    pub banner: bool,
-    pub events: bool,
-    pub topic: bool,
-}
-
-impl Default for LayoutPrefs {
-    fn default() -> Self {
-        Self { channels: "left".into(), members: "right".into(), call: "bottom".into(), banner: true, events: true, topic: true }
-    }
-}
-
-fn layout_path() -> Option<std::path::PathBuf> {
-    Some(dirs::config_dir()?.join("Hoffle Lite").join("layout.json"))
-}
-
-pub fn load_layout() -> LayoutPrefs {
-    layout_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
-}
-
-fn save_layout(l: &LayoutPrefs) {
-    if let Some(path) = layout_path() {
-        let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
-        let _ = std::fs::write(path, serde_json::to_vec(l).unwrap_or_default());
-    }
-}
-
 impl Shell {
     pub(super) fn apply_theme(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(def) = crate::theme::all_themes().into_iter().find(|t| t.id == id) {
@@ -4270,13 +4236,6 @@ impl Shell {
             window.refresh();
             cx.notify();
         }
-    }
-
-    fn change_layout(&mut self, change: impl FnOnce(&mut LayoutPrefs), cx: &mut Context<Self>) {
-        let mut l = load_layout();
-        change(&mut l);
-        save_layout(&l);
-        cx.notify();
     }
 
     /// Switches Simple / Full at once and saves it to the account (POST /api/settings/ui-mode).
@@ -4347,7 +4306,6 @@ impl Shell {
                 .into_any_element(),
         );
         // Layout.
-        let layout = load_layout();
         let option = |id: String, label: &str, active: bool, diagram: gpui::Div| {
             div()
                 .id(SharedString::from(id))
@@ -4388,11 +4346,8 @@ impl Shell {
                     "top" => div().child(block(3., 3., 56., 8., lavender)).child(block(3., 13., 42., 24., dim)).child(block(47., 13., 12., 24., mid)),
                     _ => div().child(block(3., 29., 56., 8., lavender)).child(block(3., 3., 42., 24., dim)).child(block(47., 3., 12., 24., mid)),
                 };
-                option(format!("lay-ch-{v}"), &l, layout.channels == v, d).on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_layout(|l| l.channels = v.into(), cx);
-                    if v != "left" {
-                        this.settings_note("Only the default layout is in this app so far; this is saved for later.", cx);
-                    }
+                option(format!("lay-ch-{v}"), &l, self.layout_text("channels", "left") == v, d).on_click(cx.listener(move |this, _, _, cx| {
+                    this.layout_set_text("channels", v, cx);
                 }))
             })
             .collect();
@@ -4405,11 +4360,8 @@ impl Shell {
                 } else {
                     div().child(block(3., 3., 14., 34., mid)).child(block(33., 3., 26., 34., dim)).child(block(19., 3., 12., 34., lavender))
                 };
-                option(format!("lay-mem-{v}"), &l, layout.members == v, d).on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_layout(|l| l.members = v.into(), cx);
-                    if v != "right" {
-                        this.settings_note("Only the default layout is in this app so far; this is saved for later.", cx);
-                    }
+                option(format!("lay-mem-{v}"), &l, self.layout_text("members", "right") == v, d).on_click(cx.listener(move |this, _, _, cx| {
+                    this.layout_set_text("members", v, cx);
                 }))
             })
             .collect();
@@ -4423,11 +4375,8 @@ impl Shell {
                     "left" => block(5., 9., 5., 22., lavender),
                     _ => block(52., 9., 5., 22., lavender),
                 };
-                option(format!("lay-call-{v}"), &l, layout.call == v, div().child(block(3., 3., 56., 34., dim)).child(bar)).on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_layout(|l| l.call = v.into(), cx);
-                    if v != "bottom" {
-                        this.settings_note("Only the default layout is in this app so far; this is saved for later.", cx);
-                    }
+                option(format!("lay-call-{v}"), &l, self.layout_text("callBar", "bottom") == v, div().child(block(3., 3., 56., 34., dim)).child(bar)).on_click(cx.listener(move |this, _, _, cx| {
+                    this.layout_set_text("callBar", v, cx);
                 }))
             })
             .collect();
@@ -4460,14 +4409,7 @@ impl Shell {
                 )
                 .child(label.to_string())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.change_layout(
-                        |l| match id {
-                            "show-banner" => l.banner = !l.banner,
-                            "show-events" => l.events = !l.events,
-                            _ => l.topic = !l.topic,
-                        },
-                        cx,
-                    )
+                    this.layout_set_part(match id { "show-banner" => "banner", "show-events" => "events", _ => "topic" }, on, cx)
                 }))
         };
         out.push(
@@ -4497,7 +4439,7 @@ impl Shell {
                         .flex_col()
                         .gap(px(6.))
                         .child(div().text_size(px(11.)).line_height(px(16.5)).font_weight(FontWeight(750.)).text_color(muted).child(t("layout.show").upper()))
-                        .child(div().flex().gap(px(8.)).child(show("show-banner", &t("layout.part.banner"), layout.banner, cx)).child(show("show-events", &t("layout.part.events"), layout.events, cx)).child(show("show-topic", &t("layout.part.topic"), layout.topic, cx))),
+                        .child(div().flex().gap(px(8.)).child(show("show-banner", &t("layout.part.banner"), !self.layout_hides("banner"), cx)).child(show("show-events", &t("layout.part.events"), !self.layout_hides("events"), cx)).child(show("show-topic", &t("layout.part.topic"), !self.layout_hides("topic"), cx))),
                 )
                 .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).child(t("layout.phoneNote")))
                 .child(div().flex().child(
@@ -4837,6 +4779,13 @@ impl Shell {
     }
 }
 
+impl Settings {
+    /// The buddy put itself to sleep or woke up while Settings is open.
+    pub(super) fn set_extra(&mut self, key: &str, on: bool) {
+        self.extras.insert(key.to_string(), on);
+    }
+}
+
 fn extras_path() -> Option<std::path::PathBuf> {
     Some(dirs::config_dir()?.join("Hoffle Lite").join("extras.json"))
 }
@@ -5024,15 +4973,20 @@ impl Shell {
         let mut out = Vec::new();
         for (key, title, desc, icon) in EXTRAS {
             let on = s.extras.get(key).copied().unwrap_or(false);
+            let (title, desc) = if key == "buddy" { (t("settings.appearance.buddyTitle"), t("settings.appearance.buddyDesc")) } else { (title.to_string(), desc.to_string()) };
             out.push(
-                row(format!("extra-{key}"), title, desc, icon, on)
+                row(format!("extra-{key}"), &title, &desc, icon, on)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(s) = this.settings.as_mut() {
                             let v = s.extras.entry(key.to_string()).or_insert(false);
                             *v = !*v;
+                            let now = *v;
                             if let Some(path) = extras_path() {
                                 let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
                                 let _ = std::fs::write(path, serde_json::to_vec(&s.extras).unwrap_or_default());
+                            }
+                            if key == "buddy" {
+                                this.buddy_set_enabled(now, cx);
                             }
                             cx.notify();
                         }
@@ -5170,7 +5124,7 @@ impl Shell {
     }
 
     /// A 0..1 range like Chrome's (dark track, accent fill and thumb) that sets a value on click.
-    fn range(&self, id: &'static str, fill: f32, width: f32, on_set: std::rc::Rc<dyn Fn(&mut Self, f32, &mut Context<Self>)>, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+    pub(super) fn range(&self, id: &'static str, fill: f32, width: f32, on_set: std::rc::Rc<dyn Fn(&mut Self, f32, &mut Context<Self>)>, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let spot = super::profile_card::spot();
         let lavender: Hsla = Theme::lavender().into();
         div()

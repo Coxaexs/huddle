@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+      <defs>
+        <linearGradient id="cafebg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1a1412"/><stop offset="100%" stop-color="#2e221d"/></linearGradient>
+      </defs>
+      <rect width="1280" height="720" fill="url(#cafebg)"/>
+      <!-- Bokeh circles -->
+      <circle cx="200" cy="180" r="60" fill="#ffbe76" opacity="0.15"/>
+      <circle cx="340" cy="120" r="45" fill="#f0932b" opacity="0.18"/>
+      <circle cx="150" cy="320" r="50" fill="#ff7979" opacity="0.12"/>
+      <circle cx="950" cy="160" r="75" fill="#ffbe76" opacity="0.14"/>
+      <circle cx="1080" cy="240" r="55" fill="#badc58" opacity="0.1"/>
+      <circle cx="820" cy="220" r="40" fill="#f0932b" opacity="0.2"/>
+      <!-- Window frame panes -->
+      <line x1="640" y1="0" x2="640" y2="720" stroke="#3e2e25" stroke-width="12"/>
+      <line x1="0" y1="360" x2="1280" y2="360" stroke="#3e2e25" stroke-width="12"/>
+      <!-- Soft floor table -->
+      <rect x="0" y="580" width="1280" height="140" fill="#221915"/>
+      <rect x="0" y="580" width="1280" height="6" fill="#ffbe76" opacity="0.2"/>
+    </svg>

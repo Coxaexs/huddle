@@ -193,5 +193,6 @@ impl Shell {
         }
         self.dev_activities_shot(&format!("{dir}/activities.png"));
         self.dev_living_room_shot(&format!("{dir}/livingroom.png"));
+        self.dev_watch_shot(&format!("{dir}/watch.png"));
     }
 }

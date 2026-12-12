@@ -82,6 +82,7 @@ impl Shell {
                 .child(header)
                 .child(self.render_simple_rooms(server, window, cx))
                 .children(self.render_mini_music_bar(window, cx))
+                .children(self.render_game_server(window, cx))
                 .children(self.render_mini_voice_bar(window, cx))
                 .into_any_element();
         }
@@ -159,7 +160,7 @@ impl Shell {
                         )
                     }),
             )
-            .child(self.render_events_chip(cx));
+            .children((!self.layout_hides("events")).then(|| self.render_events_chip(cx)));
 
         let mut categories = server.categories.clone();
         categories.sort_by_key(|c| c.position);
@@ -268,6 +269,7 @@ impl Shell {
             .child(nav)
             .children(self.render_widget_area("sidebar-bottom", window, cx))
             .children(self.render_mini_music_bar(window, cx))
+                .children(self.render_game_server(window, cx))
                 .children(self.render_mini_voice_bar(window, cx))
             .into_any_element()
     }
@@ -672,10 +674,13 @@ impl Shell {
         };
         div()
             .absolute()
-            .left(px(8.))
+            .when(self.layout_text("channels", "left") == "right", |d| d.right(px(8.)))
+            .when(self.layout_text("channels", "left") != "right", |d| d.left(px(8.)))
             .bottom(px(8.))
             .w(px(284.))
             .h(px(54.))
+            // TeamSpeak 2: a raised grey strip across the foot of the channel tree (retro.rs).
+            .when(crate::theme::retro_skin() == Some("teamspeak"), |d| d.left(px(3.)).bottom(px(2.)).w(px(264.)))
             .px(px(10.))
             .py(px(6.))
             .rounded(px(16.))

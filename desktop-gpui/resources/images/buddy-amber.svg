@@ -1,0 +1,32 @@
+<svg
+      viewBox="0 0 72 56"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg" width="72" height="56"
+    >
+      <ellipse
+        cx="36"
+        cy="32"
+        rx="17"
+        ry="14"
+        fill="#854d0e"
+        stroke="#e0a56a"
+        stroke-width="1.5"
+      />
+      <path
+        d="M46 36 C55 36 62 28 58 18 C52 14 46 22 44 28 Z"
+        fill="#e0a56a"
+      />
+      <path
+        d="M52 24 C56 22 58 18 56 16 C53 15 50 18 49 22 Z"
+        fill="#fef08a"
+      />
+      <polygon points="23,22 20,12 28,18" fill="#a16207" />
+      <polygon points="31,20 33,10 37,17" fill="#a16207" />
+      <path
+        d="M24 28 C26 30 28 30 30 28"
+        stroke="#fef3c7"
+        stroke-width="1.6"
+        stroke-linecap="round"
+      />
+      <ellipse cx="23" cy="32" rx="2" ry="1.2" fill="#ea580c" opacity="0.6" />
+    </svg>

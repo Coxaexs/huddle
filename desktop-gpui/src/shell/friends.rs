@@ -28,7 +28,7 @@ pub enum Tab {
 }
 
 impl Shell {
-    pub(super) fn render_home_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_home_sidebar(&self, window: &gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let friends_open = self.channel_id.is_none();
         // `.dm-space-header`: the 48px row, its "Find or start a chat" button (`.dm-find-conversation-btn`)
         // opens Find people.
@@ -290,6 +290,9 @@ impl Shell {
             .bg(Theme::panel())
             .child(header)
             .child(nav)
+            // The call you are in keeps its card above the user card here too.
+            .children(self.render_mini_music_bar(window, cx))
+            .children(self.render_mini_voice_bar(window, cx))
     }
 
     pub(super) fn render_friends_view(&self, window: &gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {

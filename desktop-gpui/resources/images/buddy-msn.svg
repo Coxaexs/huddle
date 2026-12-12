@@ -1,0 +1,59 @@
+<svg
+      viewBox="0 0 72 56"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg" width="72" height="56"
+    >
+      <defs>
+        <linearGradient id="clippyMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stop-color="#f8fafc" />
+          <stop offset="35%" stop-color="#cbd5e1" />
+          <stop offset="70%" stop-color="#94a3b8" />
+          <stop offset="100%" stop-color="#64748b" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M18 10 L48 8 L54 44 L20 46 Z"
+        fill="#fef08a"
+        stroke="#fde047"
+        stroke-width="1.2"
+        opacity="0.85"
+      />
+      <line x1="24" y1="18" x2="44" y2="17" stroke="#cbd5e1" stroke-width="1" stroke-linecap="round" opacity="0.7" />
+      <line x1="24" y1="25" x2="46" y2="24" stroke="#cbd5e1" stroke-width="1" stroke-linecap="round" opacity="0.7" />
+      <line x1="24" y1="32" x2="42" y2="31" stroke="#cbd5e1" stroke-width="1" stroke-linecap="round" opacity="0.7" />
+      <path
+        d="M28 40 L28 16 C28 9.5 44 9.5 44 16 L44 41 C44 47.5 22 47.5 22 41 L22 23 C22 18 36 18 36 23 L36 37"
+        stroke="url(#clippyMetal)"
+        stroke-width="4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <path
+        d="M28 40 L28 16 C28 9.5 44 9.5 44 16 L44 41 C44 47.5 22 47.5 22 41 L22 23 C22 18 36 18 36 23 L36 37"
+        stroke="#ffffff"
+        stroke-width="1.2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        opacity="0.5"
+      />
+      <ellipse cx="28" cy="22" rx="5.5" ry="7" fill="#ffffff" stroke="#0f172a" stroke-width="1.2" />
+      <ellipse cx="40" cy="22" rx="5.5" ry="7" fill="#ffffff" stroke="#0f172a" stroke-width="1.2" />
+      <circle cx="27" cy="21.5" r="2.5" fill="#0f172a" />
+      <circle cx="28" cy="20.5" r="0.8" fill="#ffffff" />
+      <circle cx="39" cy="21.5" r="2.5" fill="#0f172a" />
+      <circle cx="40" cy="20.5" r="0.8" fill="#ffffff" />
+      <path
+        d="M22 13 C24 10 30 11 32 14"
+        stroke="#0f172a"
+        stroke-width="2.2"
+        stroke-linecap="round"
+      />
+      <path
+        d="M36 14 C38 11 44 10 46 13"
+        stroke="#0f172a"
+        stroke-width="2.2"
+        stroke-linecap="round"
+      />
+      <path d="M46 38 C44 35 46 32 49 34 C50 36 48 38 46 38 Z" fill="#70c042" />
+      <path d="M52 38 C54 35 52 32 49 34 C48 36 50 38 52 38 Z" fill="#ff7043" />
+    </svg>

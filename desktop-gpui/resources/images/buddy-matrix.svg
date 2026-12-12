@@ -1,0 +1,52 @@
+<svg
+      viewBox="0 0 72 56"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg" width="72" height="56"
+    >
+      <rect
+        x="18"
+        y="14"
+        width="36"
+        height="34"
+        rx="8"
+        fill="#001405"
+        stroke="#00ff66"
+        stroke-width="1.8"
+      />
+      <path
+        d="M26 14 L24 3 L29 5 L30 14"
+        stroke="#00ff66"
+        stroke-width="1.5"
+        fill="#00240a"
+      />
+      <path
+        d="M46 14 L48 3 L43 5 L42 14"
+        stroke="#00ff66"
+        stroke-width="1.5"
+        fill="#00240a"
+      />
+      <line x1="20" y1="20" x2="52" y2="20" stroke="#00ff66" stroke-width="0.5" opacity="0.3" />
+      <line x1="20" y1="26" x2="52" y2="26" stroke="#00ff66" stroke-width="0.5" opacity="0.3" />
+      <line x1="20" y1="32" x2="52" y2="32" stroke="#00ff66" stroke-width="0.5" opacity="0.3" />
+      <line x1="20" y1="38" x2="52" y2="38" stroke="#00ff66" stroke-width="0.5" opacity="0.3" />
+      <rect x="25" y="24" width="6" height="6" rx="1.5" fill="#00ff66" />
+      <rect x="41" y="24" width="6" height="6" rx="1.5" fill="#00ff66" />
+      <path
+        d="M33 34 C35 36 37 36 39 34"
+        stroke="#00ff66"
+        stroke-width="1.8"
+        stroke-linecap="round"
+      />
+      <text
+        x="22"
+        y="43"
+        fill="#00ff66"
+        font-size="6.5"
+        font-family="monospace"
+        opacity="0.9"
+      >
+        &gt;_run
+      </text>
+      <circle cx="24" cy="3" r="1.5" fill="#d8ffe4" />
+      <circle cx="48" cy="3" r="1.5" fill="#d8ffe4" />
+    </svg>
