@@ -40,7 +40,8 @@ impl Shell {
         let selected = !voice && self.channel_id.as_deref() == Some(&channel.id) && self.stage.is_none();
         let unread = !selected && !voice && self.reads.get(&channel.id).is_some_and(|r| r.unread);
         let mentions = if voice { 0 } else { self.reads.get(&channel.id).map_or(0, |r| r.mentions) };
-        let people = if voice { self.rooms.get(&channel.id).map_or(0, |p| p.len()) } else { 0 };
+        let seats: Vec<crate::model::VoiceParticipant> = if voice { self.rooms.get(&channel.id).cloned().unwrap_or_default() } else { Vec::new() };
+        let people = 0usize;
         let weight = if selected || unread { FontWeight::BOLD } else { FontWeight::SEMIBOLD };
         let name_w = f32::from(ui::text_width(window, &channel.name, weight, 13.)).ceil().min(180.) + 2.;
         let extra = if mentions > 0 && !selected { 26. } else { 0. } + if people > 0 { 26. } else { 0. };
@@ -48,7 +49,7 @@ impl Shell {
         let text = channel.is_text() || channel.kind == "forum";
         let base = self.client.base().to_string();
         let server_id = channel.server_id.clone();
-        div()
+        let chip = div()
             .id(SharedString::from(format!("strip-{}", channel.id)))
             .flex_none()
             .h(px(34.))
@@ -87,8 +88,33 @@ impl Shell {
                 } else {
                     cx.open_url(&format!("{base}?server={server_id}"));
                 }
-            }))
-            .into_any_element()
+            }));
+        if seats.is_empty() {
+            return chip.into_any_element();
+        }
+        // A room's people show as a row of faces beside it (`.voice-room-wrapper` in the strip).
+        let mut faces = div().flex_none().max_w(px(160.)).overflow_hidden().flex().items_center().gap(px(2.));
+        for person in &seats {
+            let identity = format!("{}|{}", person.id, person.connection_id);
+            let speaking = self.call.as_ref().is_some_and(|c| c.speaking.contains(&identity));
+            let picture = self.picture(&person.avatar_url);
+            let person_id = person.id.clone();
+            faces = faces.child(
+                div()
+                    .id(SharedString::from(format!("strip-seat-{}", person.connection_id)))
+                    .flex_none()
+                    .rounded_full()
+                    .border_2()
+                    .border_color(if speaking { gpui::rgba(0x10b981cc) } else { gpui::rgba(0x00000000) })
+                    .tooltip(ui::tooltip(person.name().to_string()))
+                    .child(ui::avatar(picture, &person.avatar, &person.color, person.name(), 24.))
+                    .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.open_user_menu(person_id.clone(), e.position, cx);
+                    })),
+            );
+        }
+        div().flex_none().flex().items_center().gap(px(2.)).child(chip).child(faces).into_any_element()
     }
 
     /// The strip itself, with the account card and its menus at the end.

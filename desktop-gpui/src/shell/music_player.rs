@@ -356,7 +356,7 @@ impl Shell {
     }
 
     /// Re-render four times a second while a song moves on screen (the web's 250ms clock).
-    fn music_tick(&self, cx: &mut Context<Self>) {
+    pub(super) fn music_tick(&self, cx: &mut Context<Self>) {
         if self.music_tick.get() {
             return;
         }

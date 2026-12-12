@@ -4,7 +4,7 @@
 use crate::i18n::t;
 use crate::i18n::Upper;
 use gpui::{AnyElement, Context, FontWeight, Hsla, Pixels, SharedString, Window, div, prelude::*, px, rgb, rgba};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Shell;
 use crate::model::Message;
@@ -35,7 +35,7 @@ fn timestamp(seconds: f64) -> String {
 impl Shell {
     /// `.lyrics-now`: header (note in a lavender circle, "Lyrics now", track — artist, expand), the
     /// lines with their times (260px, scrolling), "Lyrics from LRCLIB".
-    pub(super) fn render_lyrics_card(&self, message: &Message, width: Pixels, window: &Window) -> Option<AnyElement> {
+    pub(super) fn render_lyrics_card(&self, message: &Message, width: Pixels, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let payload = message.payload.as_ref()?;
         let lines = payload.get("lines")?.as_array()?;
         let track = match payload.get("track") {
@@ -53,6 +53,35 @@ impl Shell {
         let link = source_url.map(str::to_string).unwrap_or_else(|| if musixmatch { "https://www.musixmatch.com/".into() } else { "https://lrclib.net/".into() });
         let muted: Hsla = Theme::muted().into();
 
+        // Live: you are in that voice room and it is playing this very song (message-row.tsx `live`).
+        let room = payload.get("voiceChannelId").and_then(Value::as_str).map(str::to_string);
+        let track_id = payload.get("trackId").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()));
+        let in_room = room.as_ref().is_some_and(|r| self.call.as_ref().is_some_and(|c| &c.channel_id == r));
+        let state = if in_room { room.as_ref().and_then(|r| self.room_player(r)) } else { None };
+        let live = state.as_ref().and_then(|s| s.track.as_ref()).is_some_and(|tr| Some(&tr.id) == track_id.as_ref());
+        let playing = live && !lines.is_empty();
+        let key = format!("lyricsOffset:{}", track_id.clone().unwrap_or_else(|| format!("{artist}|{track}")));
+        let offset = self.np.offset(&key);
+        let show_all = self.np.show_all.contains(&message.id);
+        if playing && state.as_ref().is_some_and(|s| !s.paused) {
+            self.music_tick(cx);
+        }
+        // The window of lines: five around the one being sung, or the whole song.
+        let (first, last, current) = if playing {
+            let seconds = state.as_ref().map(|s| s.position_ms).unwrap_or(0.) / 1000. + offset;
+            let mut current = 0;
+            for (n, line) in lines.iter().enumerate() {
+                if line.get("at").and_then(Value::as_f64).unwrap_or(0.) <= seconds {
+                    current = n;
+                } else {
+                    break;
+                }
+            }
+            if show_all { (0, lines.len(), Some(current)) } else { (current.saturating_sub(2), (current + 3).min(lines.len()), Some(current)) }
+        } else {
+            (0, lines.len(), None)
+        };
+
         // The header row shrinks like Chrome's flexbox: the note circle gives way to a long title.
         let inner = f32::from(width) - 30. - 2.;
         let text_natural = f32::from(ui::text_width(window, &subtitle, FontWeight::NORMAL, 12.8)).max(f32::from(ui::text_width(window, &t("music.lyrics.title"), FontWeight::BOLD, 13.)));
@@ -60,28 +89,42 @@ impl Shell {
         let icon_w = shrunk[0];
 
         let mut rows = div().id(SharedString::from(format!("lyrics-{}", message.id))).max_h(px(260.)).overflow_y_scroll().flex().flex_col().gap(px(2.));
-        for (n, line) in lines.iter().enumerate() {
+        for (n, line) in lines.iter().enumerate().skip(first).take(last - first) {
             let at = line.get("at").and_then(Value::as_f64).unwrap_or(0.);
             let text = line.get("line").and_then(Value::as_str).unwrap_or_default().to_string();
-            let active = line.get("active").and_then(Value::as_bool).unwrap_or(false);
-            rows = rows.child(
-                div()
-                    .id(SharedString::from(format!("lyric-{}-{n}", message.id)))
-                    .flex_none()
-                    .flex()
-                    .gap(px(8.))
-                    .px(px(8.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .border_l(px(2.))
-                    .border_color(if active { Theme::lavender().into() } else { gpui::transparent_black() })
-                    .when(active, |d| d.bg(Hsla::from(Theme::lavender()).opacity(0.12)).font_weight(FontWeight::BOLD))
-                    .text_size(px(12.))
-                    .line_height(px(16.2))
-                    .text_color(if active { Theme::ink().into() } else { muted })
-                    .child(div().flex_none().w(px(38.)).opacity(0.65).child(timestamp(at)))
-                    .child(div().flex_1().min_w_0().child(text)),
-            );
+            let active = match current {
+                Some(c) => c == n,
+                None => line.get("active").and_then(Value::as_bool).unwrap_or(false),
+            };
+            let row = div()
+                .id(SharedString::from(format!("lyric-{}-{n}", message.id)))
+                .flex_none()
+                .flex()
+                .gap(px(8.))
+                .px(px(8.))
+                .py(px(5.))
+                .rounded(px(6.))
+                .border_l(px(2.))
+                .border_color(if active { Theme::lavender().into() } else { gpui::transparent_black() })
+                .when(active, |d| d.bg(Hsla::from(Theme::lavender()).opacity(0.12)).font_weight(FontWeight::BOLD))
+                .text_size(px(12.))
+                .line_height(px(16.2))
+                .text_color(if active { Theme::ink().into() } else { muted })
+                .child(div().flex_none().w(px(38.)).opacity(0.65).child(timestamp(at)))
+                .child(div().flex_1().min_w_0().child(text));
+            // While the song plays a line is a button: click it to jump there.
+            rows = rows.child(if let (true, Some(room)) = (playing, room.clone()) {
+                row.cursor_pointer()
+                    .when(!active, |d| d.hover(|s| s.text_color(Theme::ink()).bg(Hsla::from(Theme::lavender()).opacity(0.08))))
+                    .tooltip(ui::tooltip(crate::i18n::tv("music.lyrics.playFromTitle", &[("time", &timestamp(at))])))
+                    .on_click(cx.listener(move |this, _, _, _| {
+                        let ms = ((at - offset) * 1000.).round().max(0.);
+                        this.hub.send(json!({ "t": "player", "channelId": room, "action": { "name": "seek", "positionMs": ms } }));
+                    }))
+                    .into_any_element()
+            } else {
+                row.into_any_element()
+            });
         }
         let mut card = div()
             .mt(px(8.))
@@ -150,10 +193,28 @@ impl Shell {
                             .child(ui::icon("maximize-2", 15., muted)),
                     ),
             );
+        let banner = |text: String| div().mt(px(6.)).px(px(8.)).py(px(6.)).rounded(px(6.)).bg(rgba(0xffbe3c24)).text_size(px(12.)).line_height(px(16.8)).text_color(Theme::ink()).child(text);
         if loose {
-            let sample: String = lines.iter().take(2).filter_map(|l| l.get("line").and_then(Value::as_str)).map(|l| format!(" “{l}”")).collect::<Vec<_>>().join(" /");
-            card = card.child(div().mb(px(8.)).text_size(px(12.)).text_color(muted).child(format!("{}{sample}", t("music.lyrics.looseHint"))));
+            let sample: String = lines.iter().take(2).filter_map(|l| l.get("line").and_then(Value::as_str)).map(|l| format!(" \u{201c}{l}\u{201d}")).collect::<Vec<_>>().join(" /");
+            let hint = format!("{}{sample}", t("music.lyrics.looseHint"));
+            let fix_room = room.clone();
+            card = card.child(
+                banner(hint).when(live, |d| {
+                    d.child(
+                        div()
+                            .id(SharedString::from(format!("lyrics-fix-{}", message.id)))
+                            .ml(px(4.))
+                            .underline()
+                            .cursor_pointer()
+                            .child(t("music.lyrics.pickRightOne"))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_music_player(fix_room.clone(), cx))),
+                    )
+                }),
+            );
+        } else if let Some(length) = payload.get("versionLength").and_then(Value::as_f64).filter(|l| *l > 0.) {
+            card = card.child(banner(crate::i18n::tv("music.lyrics.versionDrift", &[("duration", &timestamp(length))])));
         }
+        // `.lyrics-now-lines` follows the notice with the header's 10px margin gone: the web has none.
         card = card.child(rows);
         if !lines.is_empty() {
             card = card.child(
@@ -168,6 +229,44 @@ impl Shell {
                     .child(div().underline().cursor_pointer().child(if musixmatch { "Musixmatch" } else { "LRCLIB" }))
                     .on_click(move |_, _, cx| cx.open_url(&link)),
             );
+        }
+        if live && !lines.is_empty() {
+            let sbtn = |id: String, label: String, tip: String| div().id(SharedString::from(id)).px(px(8.)).py(px(2.)).rounded(px(6.)).border_1().border_color(Theme::ink()).cursor_pointer().tooltip(ui::tooltip(tip)).child(label);
+            let mid = message.id.clone();
+            let nudge = |id: String, label: &'static str, tip: String, delta: f64, key: String, cx: &mut Context<Self>| {
+                sbtn(id, label.to_string(), tip).on_click(cx.listener(move |this, _, _, cx| {
+                    this.np.nudge(&key, delta);
+                    cx.notify();
+                }))
+            };
+            let mut bar = div()
+                .mt(px(8.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(Hsla::from(Theme::ink()).opacity(0.9))
+                .child(nudge(format!("lyr-later-{mid}"), "\u{2212}1s", t("music.lyrics.laterTitle"), -1., key.clone(), cx))
+                .child(div().min_w(px(52.)).flex().justify_center().child(if offset != 0. { format!("{}{}s", if offset > 0. { "+" } else { "" }, offset) } else { t("music.lyrics.inSync") }))
+                .child(nudge(format!("lyr-earlier-{mid}"), "+1s", t("music.lyrics.earlierTitle"), 1., key.clone(), cx));
+            if offset != 0. {
+                bar = bar.child(nudge(format!("lyr-reset-{mid}"), "", t("music.lyrics.resetTitle"), 0., key.clone(), cx).child(t("music.lyrics.reset")));
+            }
+            let fix_room = room.clone();
+            bar = bar.child(sbtn(format!("lyr-wrong-{mid}"), t("music.lyrics.wrong"), t("music.lyrics.wrongTitle")).on_click(cx.listener(move |this, _, _, cx| this.open_music_player(fix_room.clone(), cx))));
+            if playing && lines.len() > 5 {
+                let id = message.id.clone();
+                bar = bar.child(
+                    div().ml_auto().child(sbtn(format!("lyr-more-{mid}"), t(if show_all { "music.lyrics.fewerLines" } else { "music.lyrics.wholeSong" }), String::new()).on_click(cx.listener(move |this, _, _, cx| {
+                        if !this.np.show_all.remove(&id) {
+                            this.np.show_all.insert(id.clone());
+                        }
+                        cx.notify();
+                    }))),
+                );
+            }
+            card = card.child(bar);
         }
         Some(card.into_any_element())
     }

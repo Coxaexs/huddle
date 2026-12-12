@@ -25,7 +25,64 @@ use crate::ui;
 /// How often an open sidebar asks the game server's status (POLL_MS).
 const POLL: Duration = Duration::from_secs(45);
 
+/// The editor's Connections tab: the links so far (`socialLinks`) and the add form.
+pub(super) struct Conn {
+    pub(super) links: Vec<(String, String, Option<String>)>,
+    platform: usize,
+    menu: bool,
+    url: Entity<TextInput>,
+    label: Entity<TextInput>,
+}
+
+/// SOCIAL_PLATFORMS in settings/profile-tab.tsx.
+const PLATFORMS: [(&str, &str); 9] = [
+    ("github", "GitHub"),
+    ("twitter", "Twitter / X"),
+    ("discord", "Discord"),
+    ("youtube", "YouTube"),
+    ("twitch", "Twitch"),
+    ("instagram", "Instagram"),
+    ("spotify", "Spotify"),
+    ("steam", "Steam"),
+    ("website", "Website"),
+];
+
+fn tuples(links: &[crate::model::SocialLink]) -> Vec<(String, String, Option<String>)> {
+    links.iter().map(|l| (l.platform.clone(), l.url.clone(), l.label.clone().filter(|x| !x.is_empty()))).collect()
+}
+
+impl Conn {
+    pub(super) fn new(links: &[crate::model::SocialLink], cx: &mut Context<Shell>) -> Self {
+        let look = Look { size: 14.5, line_height: 20., height: 20., color: Theme::ink().into(), placeholder: Theme::muted().into() };
+        let url = cx.new(|cx| TextInput::new("https://…", cx).look(look));
+        let label = cx.new(|cx| TextInput::new(t("profileEditor.labelOptional"), cx).look(look));
+        for input in [&url, &label] {
+            cx.subscribe(input, |this: &mut Shell, _, event, cx| {
+                if matches!(event, InputEvent::Submit) {
+                    this.conn_add(cx);
+                }
+                cx.notify();
+            })
+            .detach();
+        }
+        Self { links: tuples(links), platform: 0, menu: false, url, label }
+    }
+
+    pub(super) fn reset(&mut self, links: &[crate::model::SocialLink]) {
+        self.links = tuples(links);
+    }
+
+    pub(super) fn dirty(&self, links: &[crate::model::SocialLink]) -> bool {
+        self.links != tuples(links)
+    }
+
+    pub(super) fn json(&self) -> Value {
+        Value::Array(self.links.iter().map(|(p, u, l)| json!({ "platform": p, "url": u, "label": l })).collect())
+    }
+}
+
 pub(super) struct Extras {
+    pub(super) invites: super::settings_invites::Invites,
     // Discord account link.
     discord: Option<Value>,
     discord_loading: bool,
@@ -53,7 +110,7 @@ pub(super) struct Extras {
 impl Extras {
     pub(super) fn new(cx: &mut Context<Shell>) -> Self {
         let look = Look { size: 11., line_height: 16., height: 16., color: Theme::ink().into(), placeholder: Hsla::from(Theme::ink()).opacity(0.5) };
-        let gs_input = cx.new(|cx| TextInput::new(t("sidebar.mc.rconPlaceholder"), cx).look(look));
+        let gs_input = cx.new(|cx| TextInput::new(t("sidebar.mc.rconPlaceholder"), cx).look(look).mono());
         cx.subscribe(&gs_input, |this: &mut Shell, _, event, cx| {
             if matches!(event, InputEvent::Submit) {
                 this.gs_run(cx);
@@ -61,6 +118,7 @@ impl Extras {
         })
         .detach();
         Self {
+            invites: super::settings_invites::Invites::new(cx),
             discord: None,
             discord_loading: false,
             discord_busy: false,
@@ -92,8 +150,170 @@ fn text_of(v: &Value) -> String {
 }
 
 impl Shell {
+    fn conn_mut(&mut self) -> Option<&mut Conn> {
+        self.profile_editor.as_mut().map(|e| &mut e.conn)
+    }
+
+    /// The Add button: one more link, the form emptied.
+    fn conn_add(&mut self, cx: &mut Context<Self>) {
+        let Some(c) = self.profile_editor.as_ref().map(|e| &e.conn) else { return };
+        let url = c.url.read(cx).text().trim().to_string();
+        if url.is_empty() {
+            return;
+        }
+        let label = c.label.read(cx).text().trim().to_string();
+        let platform = PLATFORMS[c.platform].0.to_string();
+        let (u, l) = (c.url.clone(), c.label.clone());
+        if let Some(c) = self.conn_mut() {
+            c.links.push((platform, url, Some(label).filter(|x| !x.is_empty())));
+        }
+        u.update(cx, |i, cx| i.clear(cx));
+        l.update(cx, |i, cx| i.clear(cx));
+        cx.notify();
+    }
+
+    /// The Connections tab's Add Connection form and link list (after the Discord card).
+    pub(super) fn render_connections(&self, c: &Conn, accent: Hsla, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let ink: Hsla = Theme::ink().into();
+        let muted: Hsla = Theme::muted().into();
+        let boxed = |child: AnyElement| div().min_h(px(43.75)).px(px(12.)).py(px(10.)).text_size(px(14.5)).line_height(px(21.75)).rounded(px(10.)).border_1().border_color(ink.opacity(0.1)).bg(gpui::rgba(0x13101ab3)).flex().items_center().child(child);
+        let can = !c.url.read(cx).text().trim().is_empty();
+        let (platform_id, platform_name) = PLATFORMS[c.platform];
+        let _ = platform_id;
+        let mut select = div().relative().w(px(150.)).flex_none().child(
+            div()
+                .id("pe-link-platform")
+                .cursor_pointer()
+                .child(boxed(div().flex().items_center().justify_between().w_full().text_color(ink).child(platform_name.to_string()).child(ui::icon("chevron-down", 16., ink)).into_any_element()))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(c) = this.conn_mut() {
+                        c.menu = !c.menu;
+                    }
+                    cx.notify();
+                })),
+        );
+        if c.menu {
+            let mut list = div().absolute().top(px(46.)).left_0().w(px(150.)).py(px(4.)).rounded(px(8.)).bg(Theme::paper()).border_1().border_color(Theme::line()).shadow(ui::card_shadow()).flex().flex_col();
+            for (n, (_, name)) in PLATFORMS.iter().enumerate() {
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("pe-link-opt-{n}")))
+                        .px(px(12.))
+                        .py(px(6.))
+                        .text_size(px(14.))
+                        .text_color(ink)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(ink.opacity(0.08)))
+                        .child(name.to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(c) = this.conn_mut() {
+                                c.platform = n;
+                                c.menu = false;
+                            }
+                            cx.notify();
+                        })),
+                );
+            }
+            select = select.child(gpui::deferred(list).with_priority(4));
+        }
+        let add = div()
+            .id("pe-link-add")
+            .flex_none()
+            .h(px(38.))
+            .px(px(16.))
+            .rounded(px(10.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .gap(px(6.))
+            .text_size(px(14.))
+            .line_height(px(21.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .bg(if can { accent } else { accent.opacity(0.5) })
+            .text_color(if can { gpui::white() } else { crate::theme::mix(gpui::white(), 0.5, Theme::paper()) })
+            .child(ui::icon("plus", 14., if can { gpui::white() } else { crate::theme::mix(gpui::white(), 0.5, Theme::paper()) }))
+            .child("Add")
+            .when(can, |d| d.cursor_pointer().hover(|s| s.bg(crate::theme::mix(gpui::white(), 0.1, accent))).on_click(cx.listener(|this, _, _, cx| this.conn_add(cx))));
+        let form = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().flex().gap(px(8.)).child(select).child(div().flex_1().min_w_0().child(boxed(c.url.clone().into_any_element()))))
+            .child(div().w(px(150.)).child(boxed(c.label.clone().into_any_element())))
+            .child(div().flex().child(add));
+        let field = div()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().text_size(px(13.5)).line_height(px(20.25)).font_weight(FontWeight::BOLD).text_color(ink).child(t("profileEditor.addConnection")))
+            .child(form)
+            .child(div().text_size(px(12.5)).line_height(px(18.75)).text_color(muted).child(t("profileEditor.addConnectionHint")));
+        let mut out = vec![field.into_any_element()];
+        if c.links.is_empty() {
+            out.push(div().p(px(18.)).rounded(px(12.)).border_1().border_dashed().border_color(ink.opacity(0.15)).text_center().text_size(px(13.)).text_color(muted).child("No connections yet.").into_any_element());
+        } else {
+            let mut list = div().flex().flex_col().gap(px(8.));
+            for (n, (platform, url, label)) in c.links.iter().enumerate() {
+                let glyph = match platform.to_lowercase().trim() {
+                    "github" => "social-github",
+                    "twitter" | "x" => "social-twitter",
+                    "discord" => "social-discord",
+                    "youtube" => "social-youtube",
+                    "twitch" => "social-twitch",
+                    "instagram" => "social-instagram",
+                    "spotify" => "music",
+                    "steam" => "social-steam",
+                    _ => "globe",
+                };
+                list = list.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.))
+                        .px(px(12.))
+                        .py(px(10.))
+                        .rounded(px(12.))
+                        .bg(ink.opacity(0.05))
+                        .child(div().flex_none().size(px(34.)).rounded(px(9.)).bg(gpui::white()).flex().items_center().justify_center().child(ui::icon(glyph, 14., rgb(0x111111))))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(div().text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(ink).child(capitalize(label.as_deref().filter(|l| !l.is_empty()).unwrap_or(platform))))
+                                .child(div().text_size(px(12.)).line_height(px(18.)).text_color(muted).overflow_hidden().text_ellipsis().whitespace_nowrap().child(url.clone())),
+                        )
+                        .child(
+                            div()
+                                .id(SharedString::from(format!("pe-link-rm-{n}")))
+                                .size(px(32.))
+                                .rounded(px(8.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(gpui::rgba(0xda373c2e)))
+                                .child(ui::icon("trash-2", 14., muted))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(c) = this.conn_mut() {
+                                        if n < c.links.len() {
+                                            c.links.remove(n);
+                                        }
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                );
+            }
+            out.push(list.into_any_element());
+        }
+        out
+    }
+
     /// Called every render: starts the loads these pieces need once, and the polls.
     pub(super) fn extras_tick(&mut self, cx: &mut Context<Self>) {
+        super::settings_invites::CAN_INVITE.store(self.me.is_admin || self.me.can_invite, std::sync::atomic::Ordering::Relaxed);
         // RemoteServersRail: asked once when the rail mounts.
         if !self.extras.remote_started {
             self.extras.remote_started = true;
@@ -702,4 +922,9 @@ fn date_label(iso: &str) -> String {
         "nl" => format!("{d}-{m}-{y}"),
         _ => format!("{y}-{m:0>2}-{d:0>2}"),
     }
+}
+
+/// `text-transform: capitalize`.
+fn capitalize(text: &str) -> String {
+    text.split(' ').map(|w| { let mut c = w.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }).collect::<Vec<_>>().join(" ")
 }

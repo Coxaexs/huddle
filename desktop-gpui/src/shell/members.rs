@@ -714,6 +714,7 @@ impl gpui::Render for Shell {
                 self.open_poll_dialog(window, cx);
             } else if view == "format" {
                 self.format_open = true;
+                self.fmt_picker = std::env::var_os("HOFFLE_DEV_PICKER_OPEN").is_some();
             } else if view == "games" {
                 self.games_open = true;
             } else {

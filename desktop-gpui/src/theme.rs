@@ -232,7 +232,8 @@ pub fn set_theme(def: &ThemeDef, save: bool) {
         "star-wars" => gpui::rgb(0x020309),
         "vampire" => gpui::rgb(0x070405),
         "zombie" => gpui::rgb(0x070906),
-        "msn" | "msn-dark" => gpui::rgb(0x0f0d18),
+        "msn" => gpui::rgb(0x3163ad),
+        "msn-dark" => gpui::rgb(0x0f0d18),
         _ => match def.base_theme.as_str() {
             "light" => gpui::rgb(0xebe6de),
             "legacy" => gpui::rgb(0x1e1f22),

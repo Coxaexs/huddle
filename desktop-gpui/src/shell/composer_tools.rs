@@ -682,13 +682,99 @@ impl Shell {
             let (open, close) = tag("c", Some(name));
             colours = colours.child(swatch(format!("sw-{name}"), color_of(name, false), open, close));
         }
-        // The custom colour: the conic swatch and the colour it holds (Chrome's picker is not here).
+        // The custom colour: the conic swatch opens a picker (saturation / value square and a hue strip,
+        // standing in for Chrome's); the button holds the colour and wraps the selection in it.
+        let [hue, sat, val] = self.fmt_hsv;
+        let picked = hsv_hex(hue, sat, val);
         colours = colours.child(
             // conic-gradient(red, yellow, lime, cyan, blue, magenta, red), drawn as stripes.
-            div().size(px(24.)).rounded_full().border_2().border_color(ink.opacity(0.18)).overflow_hidden().flex().children([0xe5484d, 0xe2b203, 0x7bc043, 0x05a2c2, 0x3e7bfa, 0xe93d82].map(|c| div().flex_1().bg(rgb(c)))),
+            div()
+                .id("sw-custom")
+                .size(px(24.))
+                .rounded_full()
+                .border_2()
+                .border_color(if self.fmt_picker { Hsla::from(Theme::lavender()) } else { ink.opacity(0.18) })
+                .overflow_hidden()
+                .flex()
+                .cursor_pointer()
+                .tooltip(ui::tooltip(t("chat.textStyle.anyColour")))
+                .children([0xe5484d, 0xe2b203, 0x7bc043, 0x05a2c2, 0x3e7bfa, 0xe93d82].map(|c| div().flex_1().bg(rgb(c))))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.fmt_picker = !this.fmt_picker;
+                    cx.notify();
+                })),
         );
-        let (open, close) = tag("c", Some("#3e7bfa"));
-        colours = colours.child(button(div().font_weight(FontWeight::BOLD).text_color(rgb(0x3e7bfa)).child("#3e7bfa").into_any_element(), open, close));
+        let (open, close) = tag("c", Some(&format!("#{picked:06x}")));
+        colours = colours.child(button(div().font_weight(FontWeight::BOLD).text_color(rgb(picked)).child(format!("#{picked:06x}")).into_any_element(), open, close));
+        let picker = self.fmt_picker.then(|| {
+            let (sv_spot, hue_spot) = (self.fmt_sv_spot.clone(), self.fmt_hue_spot.clone());
+            let (sv_spot2, hue_spot2) = (sv_spot.clone(), hue_spot.clone());
+            let pick_sv = move |this: &mut Self, x: f32, y: f32, cx: &mut Context<Self>| {
+                let b = sv_spot2.get();
+                this.fmt_hsv[1] = ((x - f32::from(b.origin.x)) / f32::from(b.size.width)).clamp(0., 1.);
+                this.fmt_hsv[2] = 1. - ((y - f32::from(b.origin.y)) / f32::from(b.size.height)).clamp(0., 1.);
+                cx.notify();
+            };
+            let pick_hue = move |this: &mut Self, x: f32, cx: &mut Context<Self>| {
+                let b = hue_spot2.get();
+                this.fmt_hsv[0] = ((x - f32::from(b.origin.x)) / f32::from(b.size.width)).clamp(0., 1.) * 359.;
+                cx.notify();
+            };
+            let (pick_sv2, pick_hue2) = (pick_sv.clone(), pick_hue.clone());
+            let hue_rgb = hsv_hex(hue, 1., 1.);
+            let stops = [0xff0000u32, 0xffff00, 0x00ff00, 0x00ffff, 0x0000ff, 0xff00ff, 0xff0000];
+            div()
+                .mt(px(8.))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    div()
+                        .id("fmt-sv")
+                        .relative()
+                        .w(px(196.))
+                        .h(px(110.))
+                        .rounded(px(6.))
+                        .overflow_hidden()
+                        .cursor_crosshair()
+                        .child(div().absolute().size_full().bg(gpui::linear_gradient(90., gpui::linear_color_stop(rgb(0xffffff), 0.), gpui::linear_color_stop(rgb(hue_rgb), 1.))))
+                        .child(div().absolute().size_full().bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgba(0x00000000), 0.), gpui::linear_color_stop(rgb(0x000000), 1.))))
+                        .child(div().absolute().left(px(sat * 196. - 6.)).top(px((1. - val) * 110. - 6.)).size(px(12.)).rounded_full().border_2().border_color(gpui::white()).shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.5), offset: gpui::point(px(0.), px(0.)), blur_radius: px(2.), spread_radius: px(0.) }]))
+                        .child(super::profile_card::track(&sv_spot))
+                        .on_mouse_down(gpui::MouseButton::Left, {
+                            let f = pick_sv.clone();
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| f(this, f32::from(e.position.x), f32::from(e.position.y), cx))
+                        })
+                        .on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
+                            if e.pressed_button == Some(gpui::MouseButton::Left) {
+                                pick_sv2(this, f32::from(e.position.x), f32::from(e.position.y), cx);
+                            }
+                        })),
+                )
+                .child(
+                    div()
+                        .id("fmt-hue")
+                        .relative()
+                        .w(px(196.))
+                        .h(px(12.))
+                        .rounded_full()
+                        .overflow_hidden()
+                        .cursor_pointer()
+                        .flex()
+                        .children(stops.windows(2).map(|w| div().flex_1().h_full().bg(gpui::linear_gradient(90., gpui::linear_color_stop(rgb(w[0]), 0.), gpui::linear_color_stop(rgb(w[1]), 1.)))))
+                        .child(div().absolute().left(px(hue / 359. * 196. - 6.)).top_0().size(px(12.)).rounded_full().border_2().border_color(gpui::white()))
+                        .child(super::profile_card::track(&hue_spot))
+                        .on_mouse_down(gpui::MouseButton::Left, {
+                            let f = pick_hue.clone();
+                            cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| f(this, f32::from(e.position.x), cx))
+                        })
+                        .on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
+                            if e.pressed_button == Some(gpui::MouseButton::Left) {
+                                pick_hue2(this, f32::from(e.position.x), cx);
+                            }
+                        })),
+                )
+        });
 
         let mut gradients = row();
         for (name, from, to) in GRADIENTS {
@@ -781,6 +867,7 @@ impl Shell {
                 .child(style)
                 .child(heading(&t("chat.textStyle.colour"), false))
                 .child(colours)
+                .children(picker)
                 .child(heading(&t("chat.textStyle.gradient"), false))
                 .child(gradients)
                 .child(heading(&t("chat.textStyle.highlight"), false))
@@ -795,4 +882,21 @@ impl Shell {
                 .into_any_element(),
         )
     }
+}
+
+/// A colour from hue (0–360), saturation and value (0–1) as 0xRRGGBB.
+fn hsv_hex(h: f32, s: f32, v: f32) -> u32 {
+    let c = v * s;
+    let x = c * (1. - ((h / 60.) % 2. - 1.).abs());
+    let m = v - c;
+    let (r, g, b) = match (h / 60.) as u32 {
+        0 => (c, x, 0.),
+        1 => (x, c, 0.),
+        2 => (0., c, x),
+        3 => (0., x, c),
+        4 => (x, 0., c),
+        _ => (c, 0., x),
+    };
+    let byte = |f: f32| ((f + m) * 255.).round().clamp(0., 255.) as u32;
+    byte(r) << 16 | byte(g) << 8 | byte(b)
 }

@@ -221,8 +221,13 @@ impl Shell {
             .id("stage-more")
             .occlude()
             .absolute()
-            .bottom(px(56.))
-            .left(px(-68.))
+            // Popovers open away from the edge the bar sits on (callBar top / left / right).
+            .map(|d| match self.layout_text("callBar", "bottom").as_str() {
+                "top" => d.top(px(56.)).left(px(-68.)),
+                "left" => d.top(px(-90.)).left(px(50.)),
+                "right" => d.top(px(-90.)).right(px(50.)),
+                _ => d.bottom(px(56.)).left(px(-68.)),
+            })
             .min_w(px(180.))
             .p(px(6.))
             .rounded(px(12.))
@@ -237,6 +242,61 @@ impl Shell {
                 this.soundboard.more = false;
                 cx.notify();
             }));
+        // Controls moved out of the bar in Customize → Düğmeler.
+        {
+            let (_, moved) = self.layout_toolbar("call");
+            let muted = self.muted;
+            let deafened = self.deafened;
+            if moved.contains("mute") {
+                menu = menu.child(item("more-mute", if muted { "mic-off" } else { "mic" }, if muted { Theme::coral() } else { Theme::lavender() }, crate::i18n::t(if muted { "voiceStage.unmute" } else { "voiceStage.mute" })).on_click(cx.listener(|this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.toggle_mute(cx);
+                })));
+            }
+            if moved.contains("deafen") {
+                menu = menu.child(item("more-deafen", if deafened { "headphone-off" } else { "headphones" }, if deafened { Theme::coral() } else { Theme::lavender() }, crate::i18n::t(if deafened { "voiceStage.undeafen" } else { "voiceStage.deafen" })).on_click(cx.listener(|this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.toggle_deafen(cx);
+                })));
+            }
+            if moved.contains("camera") {
+                let on = self.share.camera;
+                menu = menu.child(item("more-camera", if on { "video-off" } else { "video" }, Theme::lavender(), crate::i18n::t(if on { "voiceStage.turnCameraOff" } else { "voiceStage.turnCameraOn" })).on_click(cx.listener(|this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.toggle_camera(cx);
+                })));
+            }
+            if moved.contains("living") && self.living_room_button() {
+                menu = menu.child(item("more-living", "armchair", Theme::lavender(), crate::i18n::t("tb.call.living")).on_click(cx.listener(|this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.toggle_living_room(cx);
+                })));
+            }
+            let own = self.call.as_ref().and_then(|c| self.rooms.get(&c.channel_id)).and_then(|people| people.iter().find(|p| Some(&p.connection_id) == self.connection_id.as_ref())).cloned();
+            if moved.contains("important") {
+                let on = own.as_ref().is_some_and(|p| p.important);
+                let can = !muted && !deafened && !self.forced_mutes.contains(&self.me.id);
+                menu = menu.child(item("more-important", "megaphone", Theme::coral(), crate::i18n::t("voiceStage.speakImportant")).when(!can, |d| d.opacity(0.5)).when(can, |d| d.on_click(cx.listener(move |this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.hub.send(serde_json::json!({ "t": "voice-state", "important": !on }));
+                    cx.notify();
+                }))));
+            }
+            if moved.contains("priority") && own.as_ref().is_some_and(|p| p.priority_allowed) {
+                let on = own.as_ref().is_some_and(|p| p.priority_speaker);
+                menu = menu.child(item("more-priority", "crown", Theme::lavender(), crate::i18n::t(if on { "priority.on" } else { "priority.toggle" })).on_click(cx.listener(move |this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.hub.send(serde_json::json!({ "t": "voice-state", "prioritySpeaker": !on }));
+                    cx.notify();
+                })));
+            }
+            if moved.contains("leave") {
+                menu = menu.child(item("more-leave", "phone-off", Theme::coral(), crate::i18n::t("voiceStage.leaveCall")).on_click(cx.listener(|this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.leave_voice(cx);
+                })));
+            }
+        }
         if self.soundboard_allowed() {
             menu = menu.child(
                 item("more-soundboard", "volume-2", Theme::lavender(), crate::i18n::t(if self.soundboard.open { "voiceStage.closeSoundboard" } else { "voiceStage.soundboard" })).on_click(cx.listener(|this, _, _, cx| {

@@ -27,6 +27,13 @@ url = "2.5.8"
 qrcodegen = "1.8.0"
 raw-window-handle = "0.6"
 base64 = "0.22"
+# DM end-to-end encryption (src/e2ee.rs): the same WebCrypto primitives as the web.
+aes-gcm = "0.10"
+p256 = { version = "0.13", features = ["ecdh"] }
+hkdf = "0.12"
+sha2 = "0.10"
+pbkdf2 = { version = "0.12", features = ["hmac"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Dock badge, notifications and the menu-bar item (src/desktop.rs); both already come with gpui.

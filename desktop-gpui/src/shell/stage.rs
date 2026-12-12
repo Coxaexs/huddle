@@ -1074,7 +1074,6 @@ impl Shell {
             .into_any_element(),
         ));
         let (order, hidden) = self.layout_toolbar("call");
-        let custom = self.layout_has_toolbar("call");
         // A divider with nothing on one side of it (or another divider) is left out too.
         let is_sep = |id: &str| id.starts_with("sep");
         let mut idle: Vec<&str> = Vec::new();
@@ -1093,21 +1092,20 @@ impl Shell {
         let rank = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
         items.retain(|(id, _)| !hidden.contains(*id) && !idle.contains(id));
         items.sort_by_key(|(id, _)| rank(id));
-        // Where the default bar breaks into its two rows (after Activities); a rearranged one fills a
-        // row up to about 450px.
+        // `.voice-ctrls-centered` is a centred flex-wrap row (gap 6, 20px each side): items go on until
+        // the next one would not fit, then the bar wraps.
         let widths = |id: &str| if is_sep(id) { 9. } else if id == "leave" && !side { 56. } else { btn };
+        let capacity = width - 24. - 40.;
         let mut rows: Vec<Vec<AnyElement>> = vec![Vec::new()];
         let mut used = 0.;
-        let mut broke = false;
         for (id, el) in items {
             let w = widths(id);
-            let full = if custom { used + w > 450. } else { !broke && matches!(id, "more") };
-            if !side && full && !rows.last().is_some_and(|r| r.is_empty()) {
+            let first = rows.last().is_some_and(|r| r.is_empty());
+            if !side && !first && used + 6. + w > capacity {
                 rows.push(Vec::new());
                 used = 0.;
-                broke = true;
             }
-            used += w + 6.;
+            used += if rows.last().is_some_and(|r| r.is_empty()) { w } else { w + 6. };
             rows.last_mut().unwrap().push(el);
         }
         let make_row = |row: Vec<AnyElement>, wrap: bool| div().flex().when(side && wrap, |d| d.flex_col()).items_center().gap(px(if side { 4. } else { 6. })).children(row);

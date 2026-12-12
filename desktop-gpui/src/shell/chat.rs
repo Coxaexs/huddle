@@ -534,7 +534,8 @@ impl Shell {
                     .when(!name.is_empty(), |d| {
                         d.child(div().flex_none().whitespace_nowrap().font_family(DISPLAY_FONT).text_size(px(16.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::ink()).child(name.clone()))
                     })
-                    .child(div().flex_none().whitespace_nowrap().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(subtitle)),
+                    .child(div().flex_none().whitespace_nowrap().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(subtitle))
+                    .children(self.render_e2ee_badge(&dm.channel_id, cx)),
             )
             .child(right)
     }
@@ -894,11 +895,11 @@ impl Shell {
         if let Some(card) = self.render_music_card(message, f32::from(self.text_column_width(window)), window, cx) {
             body = body.child(card);
         }
-        if let Some(card) = self.render_card(message, window) {
+        if let Some(card) = self.render_card(message, window, cx) {
             body = body.child(card);
         }
         if message.kind.as_deref() == Some("lyricsnow")
-            && let Some(card) = self.render_lyrics_card(message, self.text_column_width(window), window)
+            && let Some(card) = self.render_lyrics_card(message, self.text_column_width(window), window, cx)
         {
             body = body.child(card);
         }
@@ -1440,9 +1441,12 @@ impl Shell {
     }
 
     /// Rich cards by message kind. Only the now-playing card is native so far.
-    fn render_card(&self, message: &Message, window: &gpui::Window) -> Option<AnyElement> {
+    fn render_card(&self, message: &Message, window: &gpui::Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         match message.kind.as_deref()? {
             "nowplaying" => {
+                if let Some(live) = self.render_now_playing_live(message, window, cx) {
+                    return Some(live);
+                }
                 let payload = message.payload.as_ref();
                 let label = payload.and_then(|p| p.get("label")).and_then(Value::as_str).unwrap_or("").to_string();
                 let track = payload.and_then(|p| p.get("trackId")).and_then(Value::as_str);

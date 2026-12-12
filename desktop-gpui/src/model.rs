@@ -39,6 +39,7 @@ pub struct User {
     pub created_at: String,
     /// Up to four ids from PRIDE_BADGES, public on the profile.
     pub pride_badges: Vec<String>,
+    pub social_links: Vec<SocialLink>,
 }
 
 /// lib/users.ts PRIDE_BADGES: id, label, short label, flag stripes top to bottom.
@@ -209,6 +210,8 @@ pub struct Message {
     /// Descriptions of its pictures, by picture URL (`/hangout/api/uploads/<key>`).
     pub image_alts: std::collections::HashMap<String, String>,
     pub pinned: bool,
+    /// DMs: "decrypted" or "undecryptable" once the end-to-end text was opened (not sent by the server).
+    pub e2ee: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]

@@ -83,6 +83,8 @@ pub struct TextInput {
     is_selecting: bool,
     /// `text-align: center` (the profile editor's avatar letters).
     centered: bool,
+    /// `font-family: monospace` (RCON line, code fields).
+    mono: bool,
 }
 
 impl EventEmitter<InputEvent> for TextInput {}
@@ -106,6 +108,7 @@ impl TextInput {
             scroll_x: px(0.),
             is_selecting: false,
             centered: false,
+            mono: false,
         }
     }
 
@@ -119,6 +122,12 @@ impl TextInput {
     pub fn move_to_start(&mut self, cx: &mut Context<Self>) {
         self.move_to(0, cx);
         self.scroll_x = gpui::px(0.);
+    }
+
+    /// Draw the text in the monospace face.
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
+        self
     }
 
     pub fn centered(mut self) -> Self {
@@ -618,7 +627,7 @@ impl Element for TextElement {
 
         let run = TextRun {
             len: display_text.len(),
-            font: style.font(),
+            font: if input.mono { gpui::font(crate::theme::MONO_FONT) } else { style.font() },
             color: text_color,
             background_color: None,
             underline: None,

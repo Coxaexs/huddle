@@ -446,6 +446,7 @@ impl Shell {
     }
 
     fn msn_panels(&self, cx: &mut Context<Self>, centre: Vec<AnyElement>, members: Option<AnyElement>, side: AnyElement) -> Vec<AnyElement> {
+        msn_today::auto_open();
         // HOFFLE_DEV_MSN_TODAY=1: opens MSN Today at start.
         static DEV_TODAY: AtomicBool = AtomicBool::new(false);
         if std::env::var_os("HOFFLE_DEV_MSN_TODAY").is_some() && !DEV_TODAY.swap(true, Ordering::Relaxed) {
@@ -735,7 +736,7 @@ impl Shell {
                         .relative()
                         .w(px(8.))
                         .h(px(H))
-                        .bg(linear_gradient(180., linear_color_stop(if on { rgb(0x29ce10) } else { rgb(0x3a5a3a) }, 0.), linear_color_stop(if on { rgb(0xce2910) } else { rgb(0x5a3a3a) }, 1.)))
+                        .bg(linear_gradient(180., linear_color_stop(if on { rgb(0xce2910) } else { rgb(0x5a3a3a) }, 0.), linear_color_stop(if on { rgb(0x29ce10) } else { rgb(0x3a5a3a) }, 1.)))
                         .border_1()
                         .border_color(rgb(WA_EDGE))
                         .child(div().absolute().top(px(knob_top)).left(px(-3.)).w(px(12.)).h(px(8.)).bg(rgb(0xb4b4c8)).border_1().border_color(rgb(WA_EDGE)))

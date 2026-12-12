@@ -28,6 +28,7 @@ pub(super) enum Tab {
     Accessibility,
     Dice,
     CustomCss,
+    Invites,
     Requests,
     Tutorial,
     Licenses,
@@ -63,6 +64,10 @@ fn nav() -> Vec<(String, Vec<NavItem>)> {
                 item(Tab::Dice, t("userSettings.tab.dice"), "dices", "3D dice styles, materials, textures, and roll sound physics"),
                 item(Tab::CustomCss, t("userSettings.tab.customUiCss"), "sparkles", "Personal client-side UI styling"),
             ],
+        ),
+        (
+            t("userSettings.group.server"),
+            if super::settings_invites::CAN_INVITE.load(std::sync::atomic::Ordering::Relaxed) { vec![item(Tab::Invites, t("userSettings.tab.invites"), "share-2", "Manage server invites and links")] } else { Vec::new() },
         ),
         (
             t("userSettings.group.community"),
@@ -564,6 +569,9 @@ impl Shell {
         if tab == Tab::Requests {
             self.load_requests(cx);
         }
+        if tab == Tab::Invites {
+            self.load_invites(cx);
+        }
         if tab == Tab::Activities {
             self.load_steam(cx);
         }
@@ -582,6 +590,27 @@ impl Shell {
                 s.steam = Some(v);
             }
         });
+    }
+
+    pub(super) fn settings_status(&mut self, text: Option<String>, cx: &mut Context<Self>) {
+        if let Some(s) = self.settings.as_mut() {
+            s.status = text;
+        }
+        cx.notify();
+    }
+
+    /// The status clears itself, unless something else was said since.
+    pub(super) fn settings_status_if(&mut self, text: &str, cx: &mut Context<Self>) {
+        if self.settings.as_ref().is_some_and(|s| s.status.as_deref() == Some(text)) {
+            self.settings_status(None, cx);
+        }
+    }
+
+    pub(super) fn settings_error(&mut self, text: String, cx: &mut Context<Self>) {
+        if let Some(s) = self.settings.as_mut() {
+            s.error = Some(text);
+        }
+        cx.notify();
     }
 
     /// A settings request off the main thread; its answer goes to `done`.
@@ -1281,6 +1310,7 @@ impl Shell {
             Tab::Tts => self.render_tts_page(s, window, cx),
             Tab::Dice => self.render_dice_page(window, cx),
             Tab::CustomCss => self.render_css_page(s, cx),
+            Tab::Invites => self.render_invites_page(window, cx),
             Tab::Requests => self.render_requests_page(&s.requests, window, cx),
             // Help & tour: the tutorial's lead and button, then the Help dialog's.
             Tab::Tutorial => vec![
@@ -1470,6 +1500,7 @@ impl Shell {
                 .into_any_element(),
         );
         out.extend(self.render_security(s, window, cx));
+        out.extend(self.render_e2ee_settings(window, cx));
         // Delete account (not for Hoffle admins).
         if !self.me.is_admin {
             let can = !s.delete_password.read(cx).text().is_empty() && !s.deleting;
@@ -4804,12 +4835,14 @@ const EXTRAS: [(&str, &str, &str, Option<&str>); 5] = [
     ("retroSounds", "Retro 2000s sound effects", "Y2K-style chimes, nudges and old Windows sounds", None),
 ];
 
-const MODULES: [(&str, &str, &str); 5] = [
+const MODULES: [(&str, &str, &str); 7] = [
     ("dnd", "D&D & Tabletop", "Character sheets, battlemaps, initiative tracker, /srd & /lookup commands"),
     ("games", "Mini-Games", "Chess, Checkers, Connect 4, Wordle, Poker, Uno & Trivia in chat"),
     ("music", "Music & Jam Synth", "Shared music player, Jam synth keyboard, and /music commands"),
     ("living_room", "3D Living Room & Cinema", "3D spatial lounge, meadow fishing, and cinema room in voice calls"),
     ("cosmetics", "Profile Cosmetics & FX", "Animated profile effects, avatar decorations, frames, and nameplates"),
+    ("achievements", "Achievements", "Unlock popups, the achievements board and its button in the header"),
+    ("y2k", "Nudges & Winks", "Window shakes and full-screen wink animations other people send you (you can still play a wink from its line in chat)"),
 ];
 
 impl Shell {

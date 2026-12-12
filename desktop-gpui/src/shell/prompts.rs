@@ -10,11 +10,18 @@ use serde_json::Value;
 
 use super::Shell;
 
+// The guest bar and save card (guest_banner.rs) and the update banner (update_banner.rs).
+#[path = "guest_banner.rs"]
+mod guest_banner;
+#[path = "update_banner.rs"]
+mod update_banner;
+
 #[derive(Default)]
 pub(super) struct Prompts {
     pub edit: Option<super::edit_history::EditHistory>,
     pub follow: Option<super::follow_channel::Follow>,
     pub email: Option<super::email_prompt::Email>,
+    pub e2ee: Option<super::e2ee::E2ee>,
     /// Skipped, or finished, this run: the prompt does not come back.
     pub email_done: bool,
     pub device: super::device_prompt::Device,
@@ -22,6 +29,8 @@ pub(super) struct Prompts {
     pub notes: HashMap<String, Value>,
     pub notes_stopping: bool,
     pub net: super::banners::Net,
+    pub guest: guest_banner::GuestBar,
+    pub update: update_banner::Update,
     dev_done: bool,
     /// HOFFLE_DEV_PROMPT=follow-go:<channel>: press Follow once the list has loaded.
     dev_go: bool,
@@ -65,13 +74,19 @@ impl Shell {
         out.extend(self.render_edit_history(window, cx));
         out.extend(self.render_follow_channel(window, cx));
         out.extend(self.render_email_prompt(window, cx));
+        out.extend(self.render_e2ee_dialog(window, cx));
         out.extend(self.render_device_prompt(cx));
         out.extend(self.render_connection_banner());
+        out.extend(self.render_update_banner(cx));
+        out.extend(self.render_guest_bar(window, cx));
         out
     }
 
     /// Escape closes the topmost of these (each listens for it on the web). True when one did.
     pub(super) fn prompts_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.e2ee_escape(cx) {
+            return true;
+        }
         if self.prompts.edit.take().is_some() || self.prompts.follow.take().is_some() {
             window.focus(&gpui::Focusable::focus_handle(&self.composer, cx));
             cx.notify();
@@ -83,8 +98,10 @@ impl Shell {
     /// Once per frame, from `render`: opens what should be open, and the development hooks.
     pub(super) fn prompts_tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.email_prompt_tick(window, cx);
+        self.e2ee_tick(cx);
         self.device_prompt_tick(cx);
         self.banners_tick(cx);
+        self.update_tick(cx);
         if self.prompts.dev_go && self.prompts.follow.as_ref().is_some_and(|f| f.loaded()) {
             self.prompts.dev_go = false;
             self.submit_follow(cx);
@@ -109,6 +126,9 @@ impl Shell {
             "email" => self.dev_email(arg, window, cx),
             "device" => self.dev_device(arg, cx),
             "net" => self.prompts.net.dev = Some(arg.to_string()),
+            // HOFFLE_DEV_PROMPT=guest opens the save card; update shows the "updated" offer.
+            "guest" => self.guest_open(window, cx),
+            "update" => self.prompts.update.found = true,
             "notes" => {
                 let (room, by) = arg.split_once(',').unwrap_or((arg, "QA Friend"));
                 self.prompts.notes.insert(room.to_string(), serde_json::json!({ "startedAt": 0, "startedBy": "qa-user-2", "startedByName": by, "postChannelId": "general" }));

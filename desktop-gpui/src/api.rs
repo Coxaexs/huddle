@@ -121,7 +121,20 @@ impl Client {
         read(response, path)
     }
 
-    fn post<T: DeserializeOwned>(&self, path: &str, body: Value) -> Result<T> {
+    fn post<T: DeserializeOwned>(&self, path: &str, mut body: Value) -> Result<T> {
+        // DMs go out end-to-end encrypted, as on the web; the answer is shown as what was typed.
+        let mut sent_plain: Option<String> = None;
+        if path == "/api/messages"
+            && let (Some(channel), Some(text)) = (body["channelId"].as_str().map(str::to_string), body["content"].as_str().map(str::to_string))
+            && !text.is_empty()
+            && body.get("kind").is_none_or(Value::is_null)
+        {
+            let (wire, encrypted) = crate::e2ee::encrypt_for_dm(self, &channel, &text);
+            if encrypted {
+                body["content"] = json!(wire);
+                sent_plain = Some(text);
+            }
+        }
         let mut request = self
             .agent
             .post(format!("{}{path}", self.base))
@@ -131,7 +144,16 @@ impl Client {
         }
         let response = request.send_json(body).with_context(|| format!("POST {path}"))?;
         self.take_cookie(&response);
-        read(response, path)
+        match sent_plain {
+            Some(plain) => {
+                let mut value: Value = read(response, path)?;
+                let target = if value.get("message").is_some_and(Value::is_object) { &mut value["message"] } else { &mut value };
+                target["text"] = json!(plain);
+                target["e2ee"] = json!("decrypted");
+                Ok(serde_json::from_value(value)?)
+            }
+            None => read(response, path),
+        }
     }
 
     /// DELETE with a JSON body (the settings endpoints take one).
@@ -275,7 +297,12 @@ impl Client {
         if let Some(before) = before {
             path.push_str(&format!("&before={}", encode(before)));
         }
-        self.get(&path)
+        let mut page: MessagePage = self.get(&path)?;
+        for message in &mut page.messages {
+            message.channel_id.get_or_insert_with(|| channel_id.to_string());
+            crate::e2ee::decrypt_in_place(message);
+        }
+        Ok(page)
     }
 
     pub fn send(&self, channel_id: &str, content: &str, reply_to: Option<&str>) -> Result<Message> {
@@ -355,7 +382,8 @@ impl Client {
 
     /// A thread's replies, oldest first.
     pub fn thread(&self, root_id: &str) -> Result<Vec<Message>> {
-        let page: MessagePage = self.get(&format!("/api/messages?threadId={}", encode(root_id)))?;
+        let mut page: MessagePage = self.get(&format!("/api/messages?threadId={}", encode(root_id)))?;
+        page.messages.iter_mut().for_each(crate::e2ee::decrypt_in_place);
         Ok(page.messages)
     }
 
@@ -502,7 +530,15 @@ impl Client {
         struct Dms {
             conversations: Vec<crate::model::DmConversation>,
         }
-        Ok(self.get::<Dms>("/api/dms")?.conversations)
+        let mut list = self.get::<Dms>("/api/dms")?.conversations;
+        crate::e2ee::set_dm_channels(list.iter().map(|d| d.channel_id.clone()));
+        for dm in &mut list {
+            if crate::e2ee::is_encrypted(&dm.last_message) {
+                let (text, state) = crate::e2ee::decrypt_text(&dm.channel_id, &dm.last_message);
+                dm.last_message = if state == crate::e2ee::Decrypted::Decrypted { text } else { crate::i18n::t("message.e2eeUndecryptable") };
+            }
+        }
+        Ok(list)
     }
 
     /// Unread state for every channel this account can see.
@@ -526,6 +562,12 @@ impl Client {
             emojis: Vec<crate::model::Emoji>,
         }
         Ok(self.get::<Emojis>(&format!("/api/emojis?serverId={}", encode(server_id)))?.emojis)
+    }
+
+    /// An edit in a DM goes out encrypted too.
+    pub fn edit_message_in(&self, channel_id: &str, message_id: &str, content: &str) -> Result<()> {
+        let (wire, _) = crate::e2ee::encrypt_for_dm(self, channel_id, content);
+        self.edit_message(message_id, &wire)
     }
 
     pub fn edit_message(&self, message_id: &str, content: &str) -> Result<()> {

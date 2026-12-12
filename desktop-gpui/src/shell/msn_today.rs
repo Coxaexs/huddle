@@ -15,6 +15,39 @@ pub fn open() {
     OPEN.store(true, Ordering::Relaxed);
 }
 
+fn path() -> Option<std::path::PathBuf> {
+    Some(dirs::config_dir()?.join("Hoffle Lite").join("msn-today.json"))
+}
+
+/// (the day it last opened by itself, "show at start" switched off), as `huddle-msn-today` and
+/// `huddle-msn-today-off` keep them on the web.
+fn saved() -> (String, bool) {
+    let v: serde_json::Value = path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    (v["day"].as_str().unwrap_or_default().to_string(), v["off"].as_bool().unwrap_or(false))
+}
+
+fn save(day: &str, off: bool) {
+    if let Some(p) = path() {
+        let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
+        let _ = std::fs::write(p, serde_json::json!({ "day": day, "off": off }).to_string());
+    }
+}
+
+/// shouldShowMsnToday(): once a day at sign-in, unless switched off. Test runs (a forced theme or
+/// a screenshot run) neither open it by themselves nor write the saved state.
+pub fn auto_open() {
+    static DONE: AtomicBool = AtomicBool::new(false);
+    if DONE.swap(true, Ordering::Relaxed) || std::env::var_os("HOFFLE_THEME").is_some() || std::env::var_os("GPUI_SNAPSHOT").is_some() {
+        return;
+    }
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let (day, off) = saved();
+    if !off && day != today {
+        save(&today, false);
+        open();
+    }
+}
+
 pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
     if !OPEN.load(Ordering::Relaxed) {
         return None;
@@ -102,7 +135,19 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                 .items_center()
                 .justify_between()
                 .bg(rgb(0xece9d8))
-                .child(div().child(format!("☑ {}", t("msnToday.showAtStart"))))
+                .child(
+                    div()
+                        .id("msn-today-start")
+                        .cursor_pointer()
+                        .child(format!("{} {}", if saved().1 { "☐" } else { "☑" }, t("msnToday.showAtStart")))
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            let (day, off) = saved();
+                            if std::env::var_os("HOFFLE_THEME").is_none() {
+                                save(&day, !off);
+                            }
+                            cx.notify();
+                        })),
+                )
                 .child(
                     div()
                         .id("msn-today-close")

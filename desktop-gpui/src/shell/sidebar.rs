@@ -688,7 +688,7 @@ impl Shell {
             .when(crate::theme::retro_skin() == Some("teamspeak"), |d| d.left(px(3.)).bottom(px(2.)).w(px(264.)))
             .px(px(10.))
             .py(px(6.))
-            .rounded(px(16.))
+            .rounded(px(if crate::theme::retro_skin() == Some("teamspeak") { 0. } else { 16. }))
             .bg(Theme::card())
             .border_1()
             .border_color(Theme::line())

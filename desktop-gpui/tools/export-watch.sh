@@ -15,7 +15,7 @@ mkdir -p ${out:h}
 ssh -o ClearAllForwardings=yes home 'mkdir -p ~/.cache/fx-bundle && cat > ~/.cache/fx-bundle/watch-entry.tsx <<"JS"
 import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { Monitor, Pause, Play, Square, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Maximize2, Monitor, Pause, Play, Square, Volume1, Volume2, VolumeX } from "lucide-react";
 import { TileVideo, type WatchPlayback } from "/home/coxaexs/huddle/app/components/voice-stage/tiles";
 import { SubtitlePicker } from "/home/coxaexs/huddle/app/components/watch-subtitles";
 import { I18nProvider } from "/home/coxaexs/huddle/app/lib/i18n-context";
@@ -32,6 +32,10 @@ const post = (message: Record<string, unknown>) => {
   }
 };
 const api: Record<string, (...args: any[]) => void> = {};
+const toggleFullscreen = () => {
+  if (document.fullscreenElement) void document.exitFullscreen();
+  else void document.querySelector(".voice-focus-main")?.requestFullscreen?.();
+};
 
 function Bridge() {
   const [init, setInit] = useState<Init | null>(null);
@@ -99,19 +103,32 @@ function Bridge() {
               onChange: (e: any) => { e.stopPropagation(); setMuted(false); setVolume(Number(e.target.value)); },
               className: "w-16 accent-[var(--lavender)] h-1 cursor-pointer", title: `Stream volume: ${muted ? "Muted" : `${volume}%`}`,
             }),
-            h("span", { className: "text-[10px] font-mono w-7 text-right select-none text-white/90" }, muted ? "0%" : `${volume}%`))))));
+            h("span", { className: "text-[10px] font-mono w-7 text-right select-none text-white/90" }, muted ? "0%" : `${volume}%`)),
+          h("button", {
+            type: "button", className: "voice-focus-full",
+            onClick: (e: any) => { e.stopPropagation(); toggleFullscreen(); },
+            "aria-label": "Fullscreen",
+          }, h(Maximize2, { size: 15 }))))));
 }
 
-void fetch("/hangout/", { credentials: "include" })
+const styles = fetch("/hangout/", { credentials: "include" })
   .then((response) => response.text())
-  .then((html) => {
-    for (const match of html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = match[1];
-      document.head.appendChild(link);
-    }
-  });
+  .then((html) =>
+    Promise.all(
+      [...html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)].map(
+        (match) =>
+          new Promise<void>((resolve) => {
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = match[1];
+            link.onload = () => resolve();
+            link.onerror = () => resolve();
+            document.head.appendChild(link);
+          }),
+      ),
+    ),
+  )
+  .catch(() => undefined);
 (window as any).__init = (value: Init) => api.init?.(value);
 (window as any).__set = (value: Shared) => api.set?.(value);
 (window as any).__setRect = (x: number, y: number, w: number, hh: number) => {
@@ -119,7 +136,8 @@ void fetch("/hangout/", { credentials: "include" })
   Object.assign(root.style, { position: "absolute", left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });
 };
 window.addEventListener("error", (event) => post({ t: "error", message: String(event.message) }));
-createRoot(document.getElementById("root")!).render(h(Bridge));
+// Drawn once the styles are in, so nothing transitions from the default look.
+void Promise.race([styles, new Promise((resolve) => setTimeout(resolve, 4000))]).then(() => createRoot(document.getElementById("root")!).render(h(Bridge)));
 JS
 cd ~/huddle && NODE_PATH=$HOME/huddle/node_modules node_modules/.bin/esbuild ~/.cache/fx-bundle/watch-entry.tsx --bundle --format=iife --target=es2020 --jsx=automatic --minify --define:process.env.NODE_ENV=\"production\" --tsconfig=tsconfig.json --loader:.png=dataurl --loader:.svg=dataurl --log-level=error --outfile=$HOME/.cache/fx-bundle/watch.js'
 js=$(ssh -o ClearAllForwardings=yes home 'cat ~/.cache/fx-bundle/watch.js')

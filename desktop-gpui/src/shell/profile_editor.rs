@@ -35,6 +35,7 @@ pub(super) struct ProfileEditor {
     pub(super) details: &'static str,
     /// Pride badge ids, in the order picked (the first one sits beside the username).
     pride: Vec<String>,
+    pub(super) conn: super::extras::Conn,
     panel: Option<&'static str>,
     saving: bool,
     warned: bool,
@@ -225,6 +226,7 @@ impl Shell {
             banner_key: None,
             details: "identity",
             pride: me.pride_badges.clone(),
+            conn: super::extras::Conn::new(&me.social_links, cx),
             panel: None,
             saving: false,
             warned: false,
@@ -249,6 +251,7 @@ impl Shell {
             || e.avatar_url != me.avatar_url
             || e.banner_url != me.banner_url
             || e.pride != me.pride_badges
+            || e.conn.dirty(&me.social_links)
     }
 
     /// requestClose: unsaved changes warn first; a second close discards them.
@@ -286,6 +289,7 @@ impl Shell {
         e.banner_url = me.banner_url.clone();
         e.banner_key = None;
         e.pride = me.pride_badges.clone();
+        e.conn.reset(&me.social_links);
         e.warned = false;
         e.error = None;
         cx.notify();
@@ -306,6 +310,7 @@ impl Shell {
             "customStatus": if status.trim().is_empty() { Value::Null } else { json!(status.trim()) },
             "bio": e.bio.read(cx).value(),
             "prideBadges": e.pride,
+            "socialLinks": e.conn.json(),
         });
         match &e.avatar_key {
             Some(key) => body["avatarKey"] = json!(key),
@@ -1058,7 +1063,7 @@ impl Shell {
             }
             "links" => {
                 body = body.children(self.render_discord_account(accent, cx));
-                body = body.child(div().p(px(18.)).rounded(px(12.)).border_1().border_dashed().border_color(ink.opacity(0.15)).text_center().text_size(px(13.)).text_color(muted).child("Not in this app yet: edit this part of your profile on the web."));
+                body = body.children(self.render_connections(&e.conn, accent, cx));
             }
             _ => {
                 body = body.child(div().p(px(18.)).rounded(px(12.)).border_1().border_dashed().border_color(ink.opacity(0.15)).text_center().text_size(px(13.)).text_color(muted).child("Not in this app yet: edit this part of your profile on the web."));

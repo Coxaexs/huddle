@@ -972,6 +972,10 @@ impl Shell {
             ])
             .flex()
             .flex_col();
+        // companion-pop fades in too (opacity covers the whole card).
+        if rise > 0. {
+            card = card.opacity(1. - rise / 8.);
+        }
         card = if right_side { card.right(px(86.)) } else { card.left(px(86.)) };
         card = if bottom_side { card.bottom(px(-rise)) } else { card.top(px(rise)) };
 

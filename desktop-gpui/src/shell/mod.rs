@@ -12,6 +12,7 @@ mod watch;
 mod device_prompt;
 mod edit_history;
 mod email_prompt;
+mod e2ee;
 mod follow_channel;
 mod forward;
 mod prompts;
@@ -25,6 +26,7 @@ mod games;
 mod listen_along;
 mod play_together;
 mod blahaj;
+mod now_playing;
 mod rota;
 mod voice_card;
 mod chperm;
@@ -93,6 +95,7 @@ mod switcher;
 mod help;
 mod role_picker;
 mod extras;
+mod settings_invites;
 mod welcome_gate;
 mod dock;
 mod second_screen;
@@ -496,6 +499,11 @@ pub struct Shell {
     /// The composer's More tools popover, its formatting bar and games picker, and the poll dialog.
     composer_menu: bool,
     format_open: bool,
+    /// The formatting bar's custom colour: picker open, its hue / saturation / value, and where its two areas are.
+    fmt_picker: bool,
+    fmt_hsv: [f32; 3],
+    fmt_sv_spot: profile_card::Spot,
+    fmt_hue_spot: profile_card::Spot,
     games_open: bool,
     poll_dialog: Option<composer_tools::PollDialog>,
     /// Game cards waiting on a move, and the last error each showed.
@@ -504,6 +512,8 @@ pub struct Shell {
     play: play_together::Play,
     /// The desktop buddy (blahaj.rs).
     buddy: blahaj::Buddy,
+    /// The live now-playing card and the lyrics card's timing (now_playing.rs).
+    np: now_playing::Np,
     game_errors: HashMap<String, String>,
     /// Each Rota card's typed guess.
     rota_inputs: std::cell::RefCell<HashMap<String, Entity<crate::input::TextInput>>>,
@@ -575,6 +585,8 @@ const TYPING_SHOWN_FOR: Duration = Duration::from_secs(6);
 
 impl Shell {
     pub fn new(client: Client, me: User, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        crate::e2ee::init(&me.id);
+        { let c = client.clone(); std::thread::spawn(move || crate::e2ee::ensure_registered(&c)); }
         let (hub, events) = realtime::start(client.clone());
         let (voice, voice_events) = Voice::start();
         let voice_task = cx.spawn(async move |this, cx| {
@@ -870,12 +882,17 @@ impl Shell {
             forum: Default::default(),
             composer_menu: false,
             format_open: false,
+            fmt_picker: false,
+            fmt_hsv: [219., 0.76, 0.98],
+            fmt_sv_spot: profile_card::spot(),
+            fmt_hue_spot: profile_card::spot(),
             games_open: false,
             poll_dialog: None,
             game_busy: HashSet::new(),
             listen: Default::default(),
             play: Default::default(),
             buddy: Default::default(),
+            np: Default::default(),
             game_errors: HashMap::new(),
             rota_inputs: Default::default(),
             rota_subs: Default::default(),
@@ -1353,7 +1370,8 @@ impl Shell {
         self.refresh_message_rows();
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx.background_executor().spawn(async move { client.edit_message(&message_id, &content) }).await;
+            let edit_channel = this.update(cx, |this, _| this.channel_id.clone().unwrap_or_default()).unwrap_or_default();
+            let result = cx.background_executor().spawn(async move { client.edit_message_in(&edit_channel, &message_id, &content) }).await;
             if let Err(err) = result {
                 this.update(cx, |this, cx| {
                     this.status = Some(format!("Not saved: {err}").into());
@@ -1735,6 +1753,7 @@ impl Shell {
                     if message.channel_id.is_none() {
                         message.channel_id = channel;
                     }
+                    crate::e2ee::decrypt_in_place(&mut message);
                     // /tts messages are read aloud to whoever has the channel open.
                     self.maybe_speak(&message, cx);
                     self.add_message(message, cx);
@@ -1765,7 +1784,11 @@ impl Shell {
                     && let Some(ix) = list.iter().position(|m| m.id == id)
                 {
                     if let Some(content) = value.get("content").and_then(Value::as_str) {
-                        list[ix].text = content.to_string();
+                        let (text, state) = crate::e2ee::decrypt_text(&channel, content);
+                        list[ix].text = if state == crate::e2ee::Decrypted::Undecryptable { crate::i18n::t("message.e2eeUndecryptable") } else { text };
+                        if state != crate::e2ee::Decrypted::Plain {
+                            list[ix].e2ee = Some(if state == crate::e2ee::Decrypted::Decrypted { "decrypted" } else { "undecryptable" }.into());
+                        }
                     }
                     list[ix].edited_at = value.get("editedAt").and_then(Value::as_str).map(str::to_string);
                     // Edits may carry only the parts of the payload they changed (a game's move, a
