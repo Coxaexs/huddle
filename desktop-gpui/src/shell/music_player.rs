@@ -18,14 +18,14 @@ use crate::ui;
 /// One song in a room's player (lib/protocol.ts Track), as far as these views read it.
 #[derive(Clone, Default)]
 pub(super) struct Song {
-    id: String,
-    title: String,
-    artist: String,
-    thumbnail: Option<String>,
-    duration: Option<f64>,
-    requested_by: String,
-    playlist: Option<String>,
-    page_url: Option<String>,
+    pub(super) id: String,
+    pub(super) title: String,
+    pub(super) artist: String,
+    pub(super) thumbnail: Option<String>,
+    pub(super) duration: Option<f64>,
+    pub(super) requested_by: String,
+    pub(super) playlist: Option<String>,
+    pub(super) page_url: Option<String>,
 }
 
 impl Song {
@@ -47,11 +47,11 @@ impl Song {
 
 /// PlayerState, read: the song, what is up next, paused, where it is.
 pub(super) struct Room {
-    track: Option<Song>,
-    queue: Vec<Song>,
-    paused: bool,
-    position_ms: f64,
-    loop_mode: String,
+    pub(super) track: Option<Song>,
+    pub(super) queue: Vec<Song>,
+    pub(super) paused: bool,
+    pub(super) position_ms: f64,
+    pub(super) loop_mode: String,
 }
 
 /// LyricsData: timed lines (or plain text) for the playing song.

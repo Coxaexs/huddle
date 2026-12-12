@@ -3,6 +3,7 @@
 mod voice_clip;
 mod video_clip;
 mod recorder;
+mod speech;
 mod api;
 mod assets;
 mod cosmetics;

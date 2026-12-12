@@ -696,7 +696,7 @@ impl Shell {
         let custom = cx.new(|cx| {
             TextInput::new(t("buddy.customRollPlaceholder"), cx).look(Look { size: 11., line_height: 16.5, height: 16.5, color: Hsla::from(Theme::ink()), placeholder: Hsla::from(Theme::muted()).opacity(0.5) })
         });
-        let memo = cx.new(|cx| TextArea::new(t("buddy.scratchpadPlaceholder"), cx).text(11., 16.5).min_height(49.5).max_lines(3).color(Theme::ink()).placeholder_color(Hsla::from(Theme::muted()).opacity(0.5)).enter_newline());
+        let memo = cx.new(|cx| TextArea::new(t("buddy.scratchpadPlaceholder"), cx).text(11., 16.5).min_height(43.).max_lines(3).color(Theme::ink()).placeholder_color(Hsla::from(Theme::muted()).opacity(0.5)).enter_newline());
         let text = self.buddy.memo.clone();
         memo.update(cx, |m, cx| m.set_value(text, cx));
         self.buddy.subs = vec![
@@ -1304,9 +1304,8 @@ impl Shell {
                     .child(
                         div()
                             .id("buddy-timer-go")
-                            .flex_grow()
-                            .flex_basis(px(0.))
-                            .w(px(0.))
+                            .flex_none()
+                            .w(px(185.33))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1337,9 +1336,8 @@ impl Shell {
                     .child(
                         div()
                             .id("buddy-timer-reset")
-                            .flex_grow()
-                            .flex_basis(px(0.))
-                            .w(px(0.))
+                            .flex_none()
+                            .w(px(92.67))
                             .flex()
                             .items_center()
                             .justify_center()

@@ -580,7 +580,7 @@ impl Shell {
                 let slider = self.range(
                     "fx-blur-range",
                     (amount as f32 - 4.) / 28.,
-                    308.,
+                    312.,
                     std::rc::Rc::new(|this, share, cx| {
                         // min 4, max 32, step 2.
                         let value = 4 + ((share * 14.).round() as u32) * 2;
@@ -595,7 +595,7 @@ impl Shell {
                     .child(
                         div()
                             .id("fx-blur-toggle")
-                            .w_full()
+                            .w(px(334.))
                             .flex()
                             .justify_center()
                             .py(px(8.))
@@ -651,8 +651,8 @@ impl Shell {
                         .id(gpui::SharedString::from(id))
                         .group("camera-bg-tile")
                         .relative()
-                        .w(px(154.))
-                        .h(px(86.625))
+                        .w(px(163.))
+                        .h(px(91.6875))
                         .rounded(px(10.))
                         .overflow_hidden()
                         .border_2()
@@ -667,7 +667,7 @@ impl Shell {
                                 .absolute()
                                 .bottom(px(4.))
                                 .left(px(6.))
-                                .max_w(px(130.))
+                                .max_w(px(139.))
                                 .px(px(4.))
                                 .py(px(2.))
                                 .rounded(px(4.))
@@ -688,8 +688,8 @@ impl Shell {
                 let upload = |cx: &mut Context<Self>| {
                     div()
                         .id("fx-upload-tile")
-                        .w(px(154.))
-                        .h(px(86.625))
+                        .w(px(163.))
+                        .h(px(91.6875))
                         .rounded(px(10.))
                         .border_2()
                         .border_color(lavender.opacity(0.4))
@@ -792,7 +792,7 @@ impl Shell {
                         let on = cfg.mode == mode;
                         div()
                             .id(gpui::SharedString::from(format!("fx-look-{}", mode.id())))
-                            .w_full()
+                            .w(px(334.))
                             .flex()
                             .items_center()
                             .justify_between()

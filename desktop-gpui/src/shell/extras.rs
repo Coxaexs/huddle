@@ -184,6 +184,20 @@ impl Shell {
                     this.update(cx, |this, cx| {
                         if this.extras.fed_for.as_deref() == Some(id.as_str()) {
                             this.extras.fed = result.ok().map(|v| (text_of(&v["instanceMode"]), v["allowRemote"].as_bool().unwrap_or(false)));
+                            // HOFFLE_DEV_SS_SCROLL again: the page just grew by this card.
+                            if let Some(y) = std::env::var("HOFFLE_DEV_SS_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+                                cx.spawn(async move |this, cx| {
+                                    cx.background_executor().timer(Duration::from_millis(1200)).await;
+                                    this.update(cx, |this, cx| {
+                                        if let Some(s) = this.server_settings.as_ref() {
+                                            s.main_scroll.set_offset(gpui::point(px(0.), px(-y)));
+                                        }
+                                        cx.notify();
+                                    })
+                                    .ok();
+                                })
+                                .detach();
+                            }
                             cx.notify();
                         }
                     })
@@ -618,6 +632,8 @@ impl Shell {
                 .gap(px(16.))
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .child(
@@ -632,7 +648,7 @@ impl Shell {
                                 .child(div().opacity(if allow { 1. } else { 0.6 }).child(ui::icon("network", 16., if allow { Hsla::from(rgb(0xa78bfa)) } else { ink })))
                                 .child(t("federation.server.title")),
                         )
-                        .child(div().mt(px(4.)).opacity(0.75).text_size(px(12.)).line_height(px(16.)).text_color(ink).child(t("federation.server.desc"))),
+                        .child(div().mt(px(4.)).opacity(0.75).text_size(px(12.)).line_height(px(16.)).text_color(ink).whitespace_normal().child(t("federation.server.desc"))),
                 )
                 .child(
                     div()

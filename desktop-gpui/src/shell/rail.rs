@@ -30,8 +30,10 @@ impl Shell {
             .items_center()
             .gap(px(13.))
             .pt(px(18.))
-            .pb(px(FOOTER_ROOM))
+            .pb(px(if self.strip_side().is_empty() { FOOTER_ROOM } else { 18. }))
             .bg(Theme::rail_bg())
+            // Channels on the right: the rail goes with them and keeps its hairline on its left.
+            .when(self.layout_text("channels", "left") == "right", |d| d.border_l_1().border_color(Theme::line()))
             .overflow_y_scroll();
 
         // Hoffle home (direct messages).

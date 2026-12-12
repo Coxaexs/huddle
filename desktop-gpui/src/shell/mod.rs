@@ -2,6 +2,7 @@
 //! conversation and the composer. State comes from the REST API once and then from the hub socket.
 
 mod cards;
+mod strip;
 mod chat;
 mod context_menu;
 mod emoji_picker;
@@ -2134,6 +2135,11 @@ impl Shell {
                         .ok();
                     })
                     .detach();
+                }
+                // Development: HOFFLE_DEV_CAMFX=<0 blur|1 backdrops|2 fx> opens the camera effects popover.
+                if let Some(tab) = std::env::var("HOFFLE_DEV_CAMFX").ok().and_then(|v| v.parse::<u8>().ok()) {
+                    self.share.fx_open = true;
+                    self.share.fx_tab = tab;
                 }
                 if std::env::var_os("HOFFLE_DEV_SHARE_SETUP").is_some() {
                     self.share.setup = true;

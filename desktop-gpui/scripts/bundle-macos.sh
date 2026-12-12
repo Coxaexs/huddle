@@ -31,6 +31,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCameraUsageDescription</key><string>Hoffle uses the camera when you turn it on in a voice room or a call.</string>
   <key>NSScreenCaptureUsageDescription</key><string>Hoffle shares your screen or a window when you start sharing in a voice room or a call.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>Hoffle turns your speech into captions for the room when you choose Caption my voice. Apple does the recognition.</string>
   <key>NSMicrophoneUsageDescription</key><string>Hoffle uses the microphone when you join a voice room or record a voice message.</string>
 </dict>
 </plist>

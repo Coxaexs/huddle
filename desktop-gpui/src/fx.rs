@@ -89,6 +89,12 @@ pub fn config() -> Config {
     if guard.is_none() {
         let saved: serde_json::Value = dir().and_then(|d| std::fs::read(d.join("camera-fx.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let d = Config::default();
+        // Tests: HOFFLE_DEV_FX_MODE=<mode> (and HOFFLE_DEV_FX_IMAGE) instead of the saved choice; nothing is written then.
+        let saved = if std::env::var_os("HOFFLE_DEV_FX_MODE").is_some() {
+            serde_json::json!({ "mode": std::env::var("HOFFLE_DEV_FX_MODE").unwrap_or_default(), "image": std::env::var("HOFFLE_DEV_FX_IMAGE").ok() })
+        } else {
+            saved
+        };
         *guard = Some(Config {
             mode: saved["mode"].as_str().map(Mode::from_id).unwrap_or(d.mode),
             blur: saved["blur"].as_u64().map(|v| (v as u32).clamp(4, 36)).unwrap_or(d.blur),
@@ -104,7 +110,7 @@ pub fn set_config(next: Config) {
     if old.mode != next.mode {
         GENERATION.fetch_add(1, Ordering::Relaxed);
     }
-    if let Some(d) = dir() {
+    if let Some(d) = dir().filter(|_| std::env::var_os("HOFFLE_DEV_FX_MODE").is_none()) {
         let _ = std::fs::create_dir_all(&d);
         let _ = std::fs::write(d.join("camera-fx.json"), serde_json::json!({ "mode": next.mode.id(), "blur": next.blur, "image": next.image }).to_string());
     }

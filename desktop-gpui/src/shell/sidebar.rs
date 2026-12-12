@@ -99,6 +99,11 @@ impl Shell {
             .gap(px(2.));
 
         let manage = self.my_permissions() & (1 << 1) != 0;
+        // `.server-banner-header`: inside the list (it scrolls away with the channels), 120px tall, the
+        // picture covering it; Customize → Show → Banner switches it off.
+        if let Some(url) = server.banner_url.as_deref().filter(|u| !u.is_empty() && !self.layout_hides("banner")) {
+            nav = nav.child(div().flex_none().w_full().h(px(120.)).mt(px(6.)).mb(px(-4.)).rounded(px(14.)).overflow_hidden().child(gpui::img(self.client.absolute(url)).size_full().object_fit(gpui::ObjectFit::Cover)));
+        }
         nav = nav
             // Measured: the label's text box is 109–127 and the events chip starts at 134.
             .child(
@@ -673,11 +678,11 @@ impl Shell {
                 }))
         };
         div()
-            .absolute()
-            .when(self.layout_text("channels", "left") == "right", |d| d.right(px(8.)))
-            .when(self.layout_text("channels", "left") != "right", |d| d.left(px(8.)))
-            .bottom(px(8.))
-            .w(px(284.))
+            .when(self.strip_side().is_empty(), |d| {
+                d.absolute().bottom(px(8.)).when(self.layout_text("channels", "left") == "right", |d| d.right(px(8.))).when(self.layout_text("channels", "left") != "right", |d| d.left(px(8.)))
+            })
+            .when(!self.strip_side().is_empty(), |d| d.relative().flex_none())
+            .w(px(if self.strip_side().is_empty() { 284. } else { 230. }))
             .h(px(54.))
             // TeamSpeak 2: a raised grey strip across the foot of the channel tree (retro.rs).
             .when(crate::theme::retro_skin() == Some("teamspeak"), |d| d.left(px(3.)).bottom(px(2.)).w(px(264.)))

@@ -41,6 +41,8 @@ pub(super) struct Play {
     /// PlayPrompts: the pop-ups at the bottom right, oldest first.
     prompts: Vec<Prompt>,
     prompt_seq: u64,
+    /// When each invite pill appeared (game-invite-in, 0.25 s).
+    pills: RefCell<HashMap<&'static str, Instant>>,
 }
 
 /// One pop-up of PlayPrompts.
@@ -211,6 +213,26 @@ impl Shell {
             None => (self.me.activity.clone(), None),
         };
         let mut out = Vec::new();
+        let mut shown: Vec<&'static str> = Vec::new();
+        let pop = |id: &'static str, cx: &mut Context<Self>| -> f32 {
+            let (since, fresh) = {
+                let mut pills = self.play.pills.borrow_mut();
+                let fresh = !pills.contains_key(id);
+                (pills.entry(id).or_insert_with(Instant::now).elapsed().as_secs_f32(), fresh)
+            };
+            if fresh {
+                cx.spawn(async move |this, cx| {
+                    for _ in 0..18 {
+                        cx.background_executor().timer(Duration::from_millis(16)).await;
+                        if this.update(cx, |_, cx| cx.notify()).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+            (since / 0.25).min(1.)
+        };
 
         // The Steam answer is best, then what the desktop app spotted (the account's activity).
         let desktop = live_activity(activity.as_ref())
@@ -224,8 +246,9 @@ impl Shell {
             let title = tv("play.button.title", &[("game", &name)]);
             let label = if done { t("play.button.sent") } else { tv("play.button.invite", &[("game", &name)]) };
             let (channel, busy) = (channel.clone(), self.play.busy);
+            shown.push("game-invite");
             out.push(
-                Self::invite_pill("game-invite", "gamepad-2", label, false, done, busy)
+                Self::invite_pill("game-invite", "gamepad-2", label, false, done, busy, pop("game-invite", cx))
                     .tooltip(ui::tooltip(title))
                     .on_click(cx.listener(move |this, _, _, cx| this.send_game_invite(channel.clone(), key.clone(), name.clone(), cx)))
                     .into_any_element(),
@@ -240,18 +263,21 @@ impl Shell {
             let title = tv("listen.invite.title", &[("song", &song_name)]);
             let label = if done { t("play.button.sent") } else { t("listen.invite.button") };
             let (channel, busy) = (channel.clone(), self.play.busy);
+            shown.push("listen-invite");
             out.push(
-                Self::invite_pill("listen-invite", "headphones", label, true, done, busy)
+                Self::invite_pill("listen-invite", "headphones", label, true, done, busy, pop("listen-invite", cx))
                     .tooltip(ui::tooltip(title))
                     .on_click(cx.listener(move |this, _, _, cx| this.send_listen_invite(channel.clone(), tag.clone(), cx)))
                     .into_any_element(),
             );
         }
+        // A pill that went away plays its pop-in again next time.
+        self.play.pills.borrow_mut().retain(|id, _| shown.contains(id));
         out
     }
 
     /// `.game-invite-button`: a 32px pill, lavender (mint for listening, soft mint once sent).
-    fn invite_pill(id: &'static str, icon: &'static str, label: String, listen: bool, done: bool, busy: bool) -> gpui::Stateful<gpui::Div> {
+    fn invite_pill(id: &'static str, icon: &'static str, label: String, listen: bool, done: bool, busy: bool, pop: f32) -> gpui::Stateful<gpui::Div> {
         let (bg, fg): (Hsla, Hsla) = if done {
             (mix(Theme::mint(), 0.3, Theme::card()), Theme::ink().into())
         } else if listen {
@@ -260,14 +286,18 @@ impl Shell {
             (Theme::lavender().into(), Theme::on_accent().into())
         };
         let (bg, fg) = if busy { (mix(bg, 0.7, Theme::card()), mix(fg, 0.7, Theme::card())) } else { (bg, fg) };
+        // game-invite-in: fades in and grows from 90%.
+        let pop = 1. - (1. - pop).powi(2);
+        let (bg, fg) = (bg.opacity(pop), fg.opacity(pop));
+        let grow = 0.9 + 0.1 * pop;
         div()
             .id(id)
             .flex_none()
             .max_w(px(220.))
-            .h(px(32.))
+            .h(px(32. * grow))
             .ml(px(2.))
             .mr(px(4.))
-            .px(px(10.))
+            .px(px(10. * grow))
             .rounded_full()
             .bg(bg)
             .text_color(fg)

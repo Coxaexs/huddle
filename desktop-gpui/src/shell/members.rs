@@ -202,14 +202,16 @@ impl Shell {
             )
     }
 
-    fn render_footer_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_footer_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         if !self.footer_menu {
             return div().into_any_element();
         }
         div()
             .absolute()
-            .left(px(160.))
-            .bottom(px(70.))
+            .when_some(self.menu_spot(160., -40., 70.).0, |d, v| d.left(px(v)))
+            .when_some(self.menu_spot(160., -40., 70.).1, |d, v| d.right(px(v)))
+            .when_some(self.menu_spot(160., -40., 70.).2, |d, v| d.top(px(v)))
+            .when_some(self.menu_spot(160., -40., 70.).3, |d, v| d.bottom(px(v)))
             .w(px(180.))
             .p(px(6.))
             .rounded(px(12.))
@@ -1061,19 +1063,25 @@ impl gpui::Render for Shell {
         // data-members grid areas. (Channels as a top / bottom strip are not drawn yet: they stay left.)
         let chan_right = self.layout_text("channels", "left") == "right";
         let mem_left = self.layout_text("members", "right") == "left";
-        let side = div()
-            .relative()
-            .h_full()
-            .flex_none()
-            .flex()
-            .when(chan_right, |d| d.flex_row_reverse())
-            .child(self.render_rail(cx))
-            .child(if self.home { self.render_home_sidebar(window, cx).into_any_element() } else { self.render_sidebar(window, cx).into_any_element() })
-            .child(self.render_footer(window, cx))
-            .child(self.render_footer_menu(cx))
-            .children(self.render_status_menu(cx))
-            .children(self.render_device_menu(cx))
-            .into_any_element();
+        let strip = self.strip_side();
+        let side = if strip.is_empty() {
+            div()
+                .relative()
+                .h_full()
+                .flex_none()
+                .flex()
+                .when(chan_right, |d| d.flex_row_reverse())
+                .child(self.render_rail(cx))
+                .child(if self.home { self.render_home_sidebar(window, cx).into_any_element() } else { self.render_sidebar(window, cx).into_any_element() })
+                .child(self.render_footer(window, cx))
+                .child(self.render_footer_menu(cx))
+                .children(self.render_status_menu(cx))
+                .children(self.render_device_menu(cx))
+                .into_any_element()
+        } else {
+            // Channels as a strip: the rail stays down the left, the strip rides over or under the rest.
+            div().h_full().flex_none().child(self.render_rail(cx)).into_any_element()
+        };
         let main = if self.home && self.channel_id.is_none() {
             // The friends view sits in the same flush panel as a conversation.
             div()
@@ -1105,6 +1113,21 @@ impl gpui::Render for Shell {
             let mut parts = centre.into_iter().collect::<Vec<_>>();
             let _ = &mut parts;
             panels = self.retro_panels(skin, window, cx, parts, members, side);
+        } else if !strip.is_empty() {
+            // Channels as a strip: the rail down the left, then the strip over or under the panels.
+            let mut row: Vec<AnyElement> = Vec::new();
+            if mem_left {
+                row.extend(members);
+                row.extend(centre);
+            } else {
+                row.extend(centre);
+                row.extend(members);
+            }
+            let body = div().flex_1().min_h_0().w_full().flex().children(row);
+            let bar = self.render_channel_strip(window, cx);
+            let (bar_top, bar_bottom) = if strip == "top" { (Some(bar), None) } else { (None, Some(bar)) };
+            panels.push(side);
+            panels.push(div().flex_1().min_w_0().h_full().flex().flex_col().children(bar_top).child(body).children(bar_bottom).into_any_element());
         } else {
         match (chan_right, mem_left) {
             (false, false) => { panels.push(side); panels.extend(centre); panels.extend(members); }

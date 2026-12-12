@@ -304,7 +304,7 @@ impl Shell {
         let online = self.server_id.as_ref().and_then(|id| self.members.get(id)).map(|m| m.iter().filter(|m| self.presence_of(&m.id) != "offline").count()).unwrap_or(0);
         let total = self.server_id.as_ref().and_then(|id| self.members.get(id)).map(|m| m.len()).unwrap_or(0);
         let voice = self.retro_voice_room().unwrap_or_else(|| t("retro.ts.notConnected"));
-        let row = |k: String, v: String| div().flex().gap(px(10.)).child(div().flex_none().w(px(66.)).font_weight(FontWeight::BOLD).child(k)).child(div().min_w_0().whitespace_nowrap().overflow_hidden().child(v));
+        let row = |k: String, v: String| div().flex().h(px(15.)).flex_none().line_height(px(15.)).gap(px(10.)).child(div().flex_none().w(px(66.)).font_weight(FontWeight::BOLD).child(k)).child(div().min_w_0().whitespace_nowrap().overflow_hidden().child(v));
         div()
             .h(px(128.))
             .flex_none()
@@ -446,6 +446,11 @@ impl Shell {
     }
 
     fn msn_panels(&self, cx: &mut Context<Self>, centre: Vec<AnyElement>, members: Option<AnyElement>, side: AnyElement) -> Vec<AnyElement> {
+        // HOFFLE_DEV_MSN_TODAY=1: opens MSN Today at start.
+        static DEV_TODAY: AtomicBool = AtomicBool::new(false);
+        if std::env::var_os("HOFFLE_DEV_MSN_TODAY").is_some() && !DEV_TODAY.swap(true, Ordering::Relaxed) {
+            msn_today::open();
+        }
         let body = div().flex_1().min_h_0().w_full().flex().child(side).children(centre).children(members);
         vec![div()
             .relative()
@@ -509,7 +514,7 @@ impl Shell {
             .border_b_1()
             .border_color(rgb(0x10101a))
             .child(ridge())
-            .child(div().flex_none().font_family("Menlo").text_size(px(8.)).text_color(rgb(0xe8e2c6)).child(label.to_string()))
+            .child(div().flex_none().font_family(WA_TITLE_FONT).text_size(px(8.)).line_height(px(14.)).text_color(rgb(0xe8e2c6)).child(label.to_string()))
             .child(ridge())
             .child(div().flex().gap(px(2.)).children((0..3).map(|_| div().size(px(8.)).bg(rgb(0x8c8ca0)).border_1().border_color(rgb(0x12121a)))))
     }
@@ -532,23 +537,56 @@ impl Shell {
             .child(body)
     }
 
-    fn wa_clock(&self) -> String {
-        use chrono::Timelike;
-        let n = chrono::Local::now();
-        format!("{:02}:{:02}", n.hour(), n.minute())
+    /// The room whose music the player shows: the call's room, else a voice room here that plays.
+    fn wa_room(&self) -> Option<crate::shell::music_player::Room> {
+        let id = self.call.as_ref().map(|c| c.channel_id.clone()).or_else(|| {
+            self.server().and_then(|s| s.channels.iter().find(|c| c.kind == "voice" && self.players.get(&c.id).is_some_and(|p| !p["track"].is_null())).map(|c| c.id.clone()))
+        })?;
+        self.room_player(&id)
+    }
+
+    /// Re-renders once a second while a Winamp or TeamSpeak window is up (its clocks).
+    fn retro_tick(&self, cx: &mut Context<Self>) {
+        if TICK.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(1000)).await;
+            this.update(cx, |_, cx| {
+                TICK.store(false, Ordering::Relaxed);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn wa_main(&self, cx: &mut Context<Self>) -> gpui::Div {
+        use gpui::{Animation, AnimationExt};
         let in_voice = self.retro_in_voice();
-        let live = in_voice && !self.muted;
+        let room = self.wa_room();
+        let track = room.as_ref().and_then(|r| r.track.as_ref());
+        let playing = room.as_ref().is_some_and(|r| r.track.is_some() && !r.paused);
+        let live = playing || (in_voice && !self.muted);
         let channel = self.channel();
-        let marquee = match (self.retro_voice_room(), channel) {
-            (Some(room), _) => format!("{} - {} (live)", self.server().map(|s| s.name.clone()).unwrap_or_else(|| "Hoffle".into()), room),
-            (None, Some(c)) => {
-                let n = self.server().map(|s| s.channels.iter().filter(|c| c.kind == "text").position(|x| x.id == c.id).map(|i| i + 1).unwrap_or(1)).unwrap_or(1);
-                format!("{}. #{}{}", n, c.name, if c.topic.is_empty() { String::new() } else { format!(" - {}", c.topic) })
+        let n = self.server().map(|s| channel.and_then(|c| s.channels.iter().filter(|c| c.kind == "text").position(|x| x.id == c.id)).map(|i| i + 1).unwrap_or(1)).unwrap_or(1);
+        let mmss = |s: f64| format!("{:02}:{:02}", (s / 60.) as u32, (s % 60.) as u32);
+        let marquee = if let Some(t) = track {
+            format!("{}. {}{}{}", n, if t.artist.is_empty() { String::new() } else { format!("{} - ", t.artist) }, t.title, t.duration.map(|d| format!(" ({})", mmss(d))).unwrap_or_default())
+        } else {
+            match (self.retro_voice_room(), channel) {
+                (Some(room), _) => format!("{} - {} (live)", self.server().map(|s| s.name.clone()).unwrap_or_else(|| "Hoffle".into()), room),
+                (None, Some(c)) => format!("{}. #{}{}", n, c.name, if c.topic.is_empty() { String::new() } else { format!(" - {}", c.topic) }),
+                _ => format!("Hoffle{}", self.server().map(|s| format!(" - {}", s.name)).unwrap_or_default()),
             }
-            _ => format!("Hoffle{}", self.server().map(|s| format!(" - {}", s.name)).unwrap_or_default()),
+        };
+        let (elapsed, progress) = match (&room, track) {
+            (Some(r), Some(t)) => (mmss(r.position_ms / 1000.), t.duration.map(|d| (r.position_ms / 1000. / d).clamp(0., 1.)).unwrap_or(0.)),
+            _ => {
+                use chrono::Timelike;
+                let n = chrono::Local::now();
+                (format!("{:02}:{:02}", n.hour(), n.minute()), 0.)
+            }
         };
         let (online, total) = self.server_id.as_ref().and_then(|id| self.members.get(id)).map(|m| (m.iter().filter(|m| self.presence_of(&m.id) != "offline").count(), m.len())).unwrap_or((0, 0));
         let metal = |id: &'static str, label: &'static str, tip: String, on: bool, act: Act| {
@@ -565,67 +603,83 @@ impl Shell {
                 .border_1()
                 .border_color(rgb(WA_EDGE))
                 .text_size(px(9.))
-                .font_family("Menlo")
-                .text_color(if on { rgb(0x1a1a24) } else { rgb(0x2a2a36) })
+                .font_family(WA_TITLE_FONT)
+                .text_color(if on { rgb(0x007000) } else { rgb(0x2a2a36) })
                 .tooltip(crate::ui::tooltip(tip))
                 .cursor_pointer()
                 .child(label)
                 .on_click(cx.listener(move |this, _, window, cx| this.retro_act(act, window, cx)))
         };
+        // The analyser: sixteen rows from green to red; pretend bars while the room plays.
+        let bars = div().absolute().left(px(4.)).right(px(4.)).bottom(px(3.)).h(px(16.)).flex().items_end().gap(px(1.)).children((0..19usize).map(|i| {
+            let bar = div().flex_1().bg(linear_gradient(0., linear_color_stop(rgb(0x18a018), 0.), linear_color_stop(rgb(0xe8e800), 0.75)));
+            if playing {
+                let phase = (i * 173 % 700) as f32 / 700.;
+                bar.h(px(2.))
+                    .with_animation(("wa-bar", i), Animation::new(std::time::Duration::from_millis(420 + (i as u64 * 97) % 300)).repeat(), move |b, d| b.h(px(2. + 14. * ((d + phase) * std::f32::consts::PI).sin().abs())))
+                    .into_any_element()
+            } else {
+                bar.h(px(1.)).into_any_element()
+            }
+        }));
         let lcd = div()
+            .relative()
             .w(px(96.))
-            .h(px(38.))
+            .h(px(44.))
             .flex_none()
             .bg(gpui::black())
             .border_1()
-            .border_color(rgb(WA_LO))
-            .p(px(3.))
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.))
-                    .child(div().text_size(px(8.)).text_color(if live { rgb(WA_INK) } else { rgb(WA_DIM) }).child(if live { "▶" } else if in_voice { "❚❚" } else { "■" }))
-                    .child(div().font_family("Courier New").font_weight(FontWeight::BOLD).text_size(px(24.)).line_height(px(24.)).text_color(rgb(WA_INK)).child(self.wa_clock())),
-            )
-            .child(div().flex_1().flex().items_end().gap(px(1.)).children((0..19).map(|i| div().w(px(3.)).h(px(2. + ((i * 7) % 3) as f32)).bg(rgb(0x39b510)))));
+            .border_color(rgb(WA_EDGE))
+            .overflow_hidden()
+            .child(div().absolute().left(px(5.)).top(px(4.)).text_size(px(9.)).text_color(if live { rgb(WA_INK) } else { rgb(0x2a4a2a) }).child(if live { "▶" } else if in_voice { "❚❚" } else { "■" }))
+            .child(div().absolute().right(px(6.)).top(px(-3.)).font_family(WA_LCD_FONT).text_size(px(26.)).line_height(px(26.)).text_color(rgb(WA_INK)).child(elapsed))
+            .child(bars);
+        let marquee_box = div().h(px(16.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)).overflow_hidden().whitespace_nowrap().pl(px(4.)).font_family(WA_LCD_FONT).text_size(px(16.)).line_height(px(15.)).text_color(rgb(WA_INK)).child(format!("{marquee} *** {marquee} ***"));
         let info = div()
             .flex_1()
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(3.))
-            .child(div().h(px(14.)).bg(gpui::black()).border_1().border_color(rgb(WA_LO)).px(px(3.)).overflow_hidden().whitespace_nowrap().font_family("Courier New").text_size(px(11.)).text_color(rgb(WA_INK)).child(marquee))
+            .gap(px(4.))
+            .child(marquee_box)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(3.))
-                    .font_family("Menlo")
+                    .font_family(WA_TITLE_FONT)
                     .text_size(px(7.))
                     .text_color(rgb(WA_INK))
-                    .child(div().px(px(3.)).bg(gpui::black()).border_1().border_color(rgb(WA_LO)).child(online.to_string()))
+                    .child(div().px(px(3.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)).child(online.to_string()))
                     .child("kbps")
-                    .child(div().px(px(3.)).bg(gpui::black()).border_1().border_color(rgb(WA_LO)).child(total.to_string()))
+                    .child(div().px(px(3.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)).child(total.to_string()))
                     .child("khz")
-                    .child(div().text_color(if in_voice { rgb(WA_DIM) } else { rgb(WA_INK) }).child("mono"))
-                    .child(div().text_color(if in_voice { rgb(WA_INK) } else { rgb(WA_DIM) }).child("stereo")),
+                    .child(div().text_color(if in_voice { rgb(0x2a4a2a) } else { rgb(WA_INK) }).child("mono"))
+                    .child(div().text_color(if in_voice { rgb(WA_INK) } else { rgb(0x2a4a2a) }).child("stereo")),
             )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .child(div().flex_1().h(px(8.)).bg(gpui::black()).border_1().border_color(rgb(WA_LO)))
-                    .child(div().w(px(24.)).h(px(8.)).bg(gpui::black()).border_1().border_color(rgb(WA_LO)))
+                    .child(div().flex_1().h(px(8.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)))
+                    .child(div().w(px(24.)).h(px(8.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)))
                     .child(metal("wa-eq", "EQ", t("retro.winamp.eqTitle"), EQ_OPEN.load(Ordering::Relaxed), Act::Noop).on_click(cx.listener(|_, _, _, cx| {
                         EQ_OPEN.store(!EQ_OPEN.load(Ordering::Relaxed), Ordering::Relaxed);
                         cx.notify();
                     })))
                     .child(metal("wa-pl", "PL", t("retro.winamp.plTitle"), self.members_open, Act::Members)),
             );
+        let seek = div()
+            .h(px(10.))
+            .flex_none()
+            .bg(rgb(0x2a2a38))
+            .border_1()
+            .border_color(rgb(WA_EDGE))
+            .flex()
+            .items_center()
+            .child(div().w(gpui::relative(progress as f32 * 0.9)).flex_none())
+            .child(div().w(px(28.)).h(px(8.)).flex_none().bg(linear_gradient(180., linear_color_stop(rgb(0xd4d4de), 0.), linear_color_stop(rgb(0x8a8a9c), 1.))).border_1().border_color(rgb(WA_EDGE)));
         let transport = div()
             .flex()
             .items_center()
@@ -636,27 +690,41 @@ impl Shell {
             .child(metal("wa-stop", "■", t("retro.winamp.stopLeave"), false, Act::Leave))
             .child(metal("wa-next", "⏭", t("retro.winamp.nextChan"), false, Act::Next))
             .child(metal("wa-eject", "⏏", t("retro.ts.menu.settings"), false, Act::Settings))
-            .child(div().ml(px(4.)).font_family("Menlo").text_size(px(7.)).text_color(rgb(0xc8c8d8)).child("SHUFFLE"))
+            .child(div().ml(px(4.)).font_family(WA_TITLE_FONT).text_size(px(7.)).text_color(rgb(0xc8c8d8)).child("SHUFFLE"))
             .child(div().flex_1())
             .child(metal("wa-deaf", if self.deafened { "🔇" } else { "🎧" }, if self.deafened { t("retro.winamp.undeafen") } else { t("retro.winamp.deafen") }, self.deafened, Act::Deafen));
-        self.wa_window(
-            "WINAMP",
-            div()
-                .p(px(6.))
-                .flex()
-                .flex_col()
-                .gap(px(4.))
-                .child(div().flex().gap(px(6.)).child(lcd).child(info))
-                .child(div().h(px(8.)).bg(rgb(0x2a2a38)).border_1().border_color(rgb(WA_LO)))
-                .child(transport),
-        )
-        .h(px(102.))
-        .flex_none()
+        self.wa_window("WINAMP", div().p(px(6.)).flex().flex_col().gap(px(4.)).child(div().flex().gap(px(6.)).child(lcd).child(info)).child(seek).child(transport)).h(px(110.)).flex_none()
     }
 
-    fn wa_eq(&self) -> gpui::Div {
-        let labels = ["60", "170", "310", "600", "1K", "3K", "6K", "12K", "14K", "16K"];
-        let slider = |label: &str, pre: bool| {
+    fn wa_eq(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let eq = EQ.lock().unwrap();
+        let (on, preamp, bands, preset, menu) = (eq.on, eq.preamp, eq.bands, eq.preset, eq.menu);
+        drop(eq);
+        const H: f32 = 46.;
+        // 25 one-dB cells per slider: pressing or dragging over a cell sets that level.
+        let slider = |ix: usize, label: &str| {
+            let value = if ix == 0 { preamp } else { bands[ix - 1] };
+            let knob_top = (12. - value) / 24. * (H - 8.);
+            let mut cells = div().absolute().top_0().left(px(-4.)).w(px(16.)).h_full().flex().flex_col();
+            for c in 0..25usize {
+                let db = 12. - c as f32;
+                cells = cells.child(
+                    div()
+                        .id(("wa-cell", ix * 100 + c))
+                        .w_full()
+                        .flex_1()
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                            eq_set(ix, db);
+                            cx.notify();
+                        }))
+                        .on_mouse_move(cx.listener(move |_, e: &gpui::MouseMoveEvent, _, cx| {
+                            if e.pressed_button == Some(gpui::MouseButton::Left) {
+                                eq_set(ix, db);
+                                cx.notify();
+                            }
+                        })),
+                );
+            }
             div()
                 .flex()
                 .flex_col()
@@ -666,15 +734,33 @@ impl Shell {
                     div()
                         .relative()
                         .w(px(8.))
-                        .h(px(46.))
-                        .bg(linear_gradient(180., linear_color_stop(rgb(0x29ce10), 0.), linear_color_stop(rgb(0xce2910), 1.)))
+                        .h(px(H))
+                        .bg(linear_gradient(180., linear_color_stop(if on { rgb(0x29ce10) } else { rgb(0x3a5a3a) }, 0.), linear_color_stop(if on { rgb(0xce2910) } else { rgb(0x5a3a3a) }, 1.)))
                         .border_1()
                         .border_color(rgb(WA_EDGE))
-                        .child(div().absolute().top(px(18.)).left(px(-3.)).w(px(12.)).h(px(8.)).bg(rgb(0xb4b4c8)).border_1().border_color(rgb(WA_EDGE))),
+                        .child(div().absolute().top(px(knob_top)).left(px(-3.)).w(px(12.)).h(px(8.)).bg(rgb(0xb4b4c8)).border_1().border_color(rgb(WA_EDGE)))
+                        .child(cells),
                 )
-                .child(div().font_family("Menlo").text_size(px(6.)).text_color(rgb(0xc8c8d8)).child(if pre { "PREAMP".to_string() } else { label.to_string() }))
+                .child(div().font_family(WA_TITLE_FONT).text_size(px(6.)).text_color(rgb(0xc8c8d8)).child(label.to_string()))
         };
-        let mini = |label: &'static str, on: bool| div().h(px(12.)).px(px(4.)).flex().items_center().bg(linear_gradient(180., linear_color_stop(rgb(0xd4d4de), 0.), linear_color_stop(rgb(0x8a8a9c), 1.))).border_1().border_color(rgb(WA_EDGE)).font_family("Menlo").text_size(px(7.)).text_color(if on { rgb(0x00a000) } else { rgb(0x2a2a36) }).child(label);
+        let mini = |id: &'static str, label: &'static str, lit: bool| {
+            div().id(id).h(px(12.)).px(px(4.)).flex().items_center().bg(linear_gradient(180., linear_color_stop(rgb(0xd4d4de), 0.), linear_color_stop(rgb(0x8a8a9c), 1.))).border_1().border_color(rgb(WA_EDGE)).font_family(WA_TITLE_FONT).text_size(px(7.)).text_color(if lit { rgb(0x007000) } else { rgb(0x2a2a36) }).cursor_pointer().child(label)
+        };
+        // The curve: a line between the ten levels.
+        let graph = div().relative().flex_1().h(px(14.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)).overflow_hidden().child(div().absolute().left_0().right_0().top(px(6.)).h(px(1.)).bg(rgb(0x2a4a2a))).children(bands.iter().enumerate().map(|(i, b)| div().absolute().left(px(4. + i as f32 * 11.)).top(px(6. - b / 12. * 5.)).size(px(2.)).bg(rgb(WA_INK))));
+        let mut presets = div().absolute().top(px(14.)).right_0().w(px(170.)).max_h(px(190.)).overflow_hidden().bg(gpui::white()).border_1().border_color(rgb(TS_SHADOW)).flex().flex_col().font_family("Tahoma").text_size(px(11.)).text_color(gpui::black()).occlude();
+        if menu {
+            presets = presets.child(div().id("wa-flat").px(px(6.)).h(px(18.)).flex().items_center().hover(|s| s.bg(rgb(0x316ac5)).text_color(gpui::white())).child(t("retro.winamp.resetFlat")).on_click(cx.listener(|_, _, _, cx| {
+                eq_flat();
+                cx.notify();
+            })));
+            for (k, (name, _)) in EQ_PRESETS.iter().enumerate() {
+                presets = presets.child(div().id(("wa-preset", k)).px(px(6.)).h(px(18.)).flex().items_center().hover(|s| s.bg(rgb(0x316ac5)).text_color(gpui::white())).child(format!("{}{}", if preset == Some(*name) { "✓ " } else { "   " }, name)).on_click(cx.listener(move |_, _, _, cx| {
+                    eq_preset(k);
+                    cx.notify();
+                })));
+            }
+        }
         self.wa_window(
             "WINAMP EQUALIZER",
             div()
@@ -682,14 +768,34 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(div().flex().items_center().gap(px(4.)).child(mini("ON", true)).child(mini("AUTO", false)).child(div().flex_1().h(px(14.)).bg(gpui::black()).border_1().border_color(rgb(WA_LO))).child(mini("PRESETS", false)))
-                .child(div().flex().gap(px(6.)).justify_center().child(slider("", true)).children(labels.iter().map(|l| slider(l, false)))),
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(mini("wa-on", "ON", on).on_click(cx.listener(|_, _, _, cx| {
+                            let mut e = EQ.lock().unwrap();
+                            e.on = !e.on;
+                            cx.notify();
+                        })))
+                        .child(mini("wa-auto", "AUTO", false))
+                        .child(graph)
+                        .child(mini("wa-presets", "PRESETS", menu).on_click(cx.listener(|_, _, _, cx| {
+                            let mut e = EQ.lock().unwrap();
+                            e.menu = !e.menu;
+                            cx.notify();
+                        })))
+                        .children(menu.then(|| gpui::deferred(presets).with_priority(8))),
+                )
+                .child(div().flex().gap(px(6.)).justify_center().child(slider(0, "PREAMP")).children(EQ_LABELS.iter().enumerate().map(|(i, l)| slider(i + 1, l)))),
         )
         .h(px(122.))
         .flex_none()
     }
 
     fn winamp_panels(&self, window: &Window, cx: &mut Context<Self>, centre: Vec<AnyElement>, members: Option<AnyElement>) -> Vec<AnyElement> {
+        self.retro_tick(cx);
         let sidebar = if self.home { self.render_home_sidebar(window, cx).into_any_element() } else { self.render_sidebar(window, cx).into_any_element() };
         let playlist = self.wa_window("WINAMP PLAYLIST", div().flex_1().min_h_0().child(sidebar)).flex_1().min_h_0();
         let left = div()
@@ -700,7 +806,7 @@ impl Shell {
             .flex()
             .bg(rgb(0x0d0d14))
             .child(self.render_rail(cx))
-            .child(div().w(px(240.)).h_full().flex().flex_col().child(self.wa_main(cx)).when(EQ_OPEN.load(Ordering::Relaxed), |d| d.child(self.wa_eq())).child(playlist))
+            .child(div().w(px(240.)).h_full().flex().flex_col().child(self.wa_main(cx)).when(EQ_OPEN.load(Ordering::Relaxed), |d| d.child(self.wa_eq(cx))).child(playlist))
             .child(self.render_footer(window, cx))
             .child(self.render_footer_menu(cx))
             .children(self.render_status_menu(cx))
@@ -718,6 +824,77 @@ impl Shell {
         }
         row
     }
+}
+
+static TICK: AtomicBool = AtomicBool::new(false);
+
+const WA_TITLE_FONT: &str = "Silkscreen";
+const WA_LCD_FONT: &str = "VT323";
+const EQ_LABELS: [&str; 10] = ["60", "170", "310", "600", "1K", "3K", "6K", "12K", "14K", "16K"];
+
+struct EqState {
+    on: bool,
+    preamp: f32,
+    bands: [f32; 10],
+    preset: Option<&'static str>,
+    menu: bool,
+}
+
+/// This computer's own equalizer setting (winamp-eq-store.ts). Only the sliders are native so far:
+/// nothing filters the music yet.
+static EQ: std::sync::Mutex<EqState> = std::sync::Mutex::new(EqState { on: true, preamp: 0., bands: [0.; 10], preset: None, menu: false });
+
+/// Winamp's own presets (lib/winamp-eq.ts): slider steps 1..64, 33 the middle.
+const EQ_PRESETS: [(&str, [u8; 10]); 17] = [
+    ("Classical", [33, 33, 33, 33, 33, 33, 20, 20, 20, 16]),
+    ("Club", [33, 33, 38, 42, 42, 42, 38, 33, 33, 33]),
+    ("Dance", [48, 44, 36, 32, 32, 22, 20, 20, 32, 32]),
+    ("Full Bass", [48, 48, 48, 42, 35, 25, 18, 15, 14, 14]),
+    ("Full Bass & Treble", [44, 42, 33, 20, 24, 35, 46, 50, 52, 52]),
+    ("Full Treble", [16, 16, 16, 25, 37, 50, 58, 58, 58, 60]),
+    ("Laptop Speakers / Headphone", [40, 50, 41, 26, 28, 35, 40, 48, 53, 56]),
+    ("Large Hall", [49, 49, 42, 42, 33, 24, 24, 24, 33, 33]),
+    ("Live", [24, 33, 39, 41, 42, 42, 39, 37, 37, 36]),
+    ("Party", [44, 44, 33, 33, 33, 33, 33, 33, 44, 44]),
+    ("Pop", [29, 40, 44, 45, 41, 30, 28, 28, 29, 29]),
+    ("Reggae", [33, 33, 31, 22, 33, 43, 43, 33, 33, 33]),
+    ("Rock", [45, 40, 23, 19, 26, 39, 47, 50, 50, 50]),
+    ("Ska", [28, 24, 25, 31, 39, 42, 47, 48, 50, 48]),
+    ("Soft", [40, 35, 30, 28, 30, 39, 46, 48, 50, 52]),
+    ("Soft Rock", [39, 39, 36, 31, 25, 23, 26, 31, 37, 47]),
+    ("Techno", [45, 42, 33, 23, 24, 33, 45, 48, 48, 47]),
+];
+
+/// A slider set by hand (ix 0 = the preamp), with Winamp's little detent in the middle.
+fn eq_set(ix: usize, db: f32) {
+    let mut e = EQ.lock().unwrap();
+    let db = if db.abs() < 0.75 { 0. } else { db };
+    if ix == 0 {
+        e.preamp = db;
+    } else {
+        e.bands[ix - 1] = db;
+    }
+    e.preset = None;
+}
+
+fn eq_flat() {
+    let mut e = EQ.lock().unwrap();
+    e.preamp = 0.;
+    e.bands = [0.; 10];
+    e.preset = None;
+    e.menu = false;
+}
+
+fn eq_preset(k: usize) {
+    let mut e = EQ.lock().unwrap();
+    let (name, steps) = EQ_PRESETS[k];
+    e.on = true;
+    e.preamp = 0.;
+    for (b, s) in e.bands.iter_mut().zip(steps) {
+        *b = ((s as f32 - 33.) * 12. / 31. * 10.).round() / 10.;
+    }
+    e.preset = Some(name);
+    e.menu = false;
 }
 
 type SharedStr = gpui::SharedString;

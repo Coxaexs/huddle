@@ -97,11 +97,39 @@ impl Shell {
         let messages = self.watch.view.as_ref().map(|v| v.messages()).unwrap_or_default();
         for raw in messages {
             let Ok(m) = serde_json::from_str::<Value>(&raw) else { continue };
+            crate::trace(format!("watch page said {}", m["t"]));
             match m["t"].as_str().unwrap_or("") {
                 "ready" => {
                     let init = json!({ "roomId": self.watch.room, "theme": crate::theme::active_theme(), "locale": crate::i18n::locale() });
                     if let Some(view) = &self.watch.view {
                         view.eval(&format!("window.__init({init})"));
+                    }
+                    // HOFFLE_DEV_WATCH_EVAL=<js>;;<seconds>;;<probe js>;;<png path> (tests): run js in the page after
+                    // the wait, then probe it every 5 s into the trace and take its picture.
+                    if let Ok(spec) = std::env::var("HOFFLE_DEV_WATCH_EVAL") {
+                        let parts: Vec<String> = spec.split(";;").map(String::from).collect();
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor().timer(std::time::Duration::from_secs(parts[1].parse().unwrap_or(8))).await;
+                            this.update(cx, |this, _| {
+                                if let Some(view) = &this.watch.view {
+                                    view.eval(&parts[0]);
+                                }
+                            })
+                            .ok();
+                            for round in 0..6 {
+                                cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+                                let probe = parts[2].clone();
+                                let path = parts[3].clone();
+                                this.update(cx, |this, _| {
+                                    if let Some(view) = &this.watch.view {
+                                        view.eval_with(&probe, |text| crate::trace(format!("watch probe {text}")));
+                                        view.snapshot(&path.replace(".png", &format!("{round}.png")));
+                                    }
+                                })
+                                .ok();
+                            }
+                        })
+                        .detach();
                     }
                     self.watch.ready = true;
                     self.watch.sent = None;

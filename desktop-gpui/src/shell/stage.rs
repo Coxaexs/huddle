@@ -954,38 +954,57 @@ impl Shell {
         ));
         items.push((
             "camera",
-            button("sb-camera", if self.share.camera { "video-off" } else { "video" })
-                .tooltip(ui::tooltip(t(if self.share.camera { "voiceStage.turnCameraOff" } else { "voiceStage.turnCameraOn" })))
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx)))
-                .child(
-                    div()
-                        .absolute()
-                        .top(px(-5.))
-                        .right(px(-5.))
-                        .size(px(20.))
-                        .rounded(px(8.))
-                        .bg(Theme::paper())
-                        .border_1()
-                        .border_color(rgba(0xffffff12))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(ui::icon("sparkles", 11., Theme::muted())),
-                )
-                .into_any_element(),
+            {
+                let locked = self.video_locked();
+                let cam = self.share.camera;
+                let blocked = locked && !cam;
+                let tip = if cam { "voiceStage.turnCameraOff" } else if locked { "voiceStage.cameraStageOnly" } else { "voiceStage.turnCameraOn" };
+                div()
+                    .relative()
+                    .child(
+                        button("sb-camera", if cam { "video-off" } else { "video" })
+                            .when(blocked, |d| d.opacity(0.5).cursor_default())
+                            .tooltip(ui::tooltip(t(tip)))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_camera(cx))),
+                    )
+                    .child(self.render_camera_fx_button(cx))
+                    .children(self.render_camera_fx(cx))
+                    .into_any_element()
+            },
         ));
         // The screen: stops a share, else the quality popover opens above it.
         items.push((
             "screen",
-            div()
-                .relative()
-                .child(
-                    button("sb-screen", "monitor")
-                        .tooltip(ui::tooltip(t(if self.share.screen { "voiceStage.stopSharingScreen" } else { "voiceStage.startScreenShare" })))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_screen(true, cx))),
-                )
-                .children(self.render_share_setup(cx))
-                .into_any_element(),
+            {
+                let locked = self.video_locked();
+                let sharing = self.share.screen;
+                let blocked = locked && !sharing;
+                let tip = if sharing { "voiceStage.stopSharingScreen" } else if locked { "voiceStage.screenStageOnly" } else { "voiceStage.startScreenShare" };
+                let muted = self.share.audio_muted;
+                div()
+                    .relative()
+                    .flex()
+                    .items_center()
+                    .child(
+                        button("sb-screen", "monitor")
+                            .when(blocked, |d| d.opacity(0.5).cursor_default())
+                            .tooltip(ui::tooltip(t(tip)))
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_screen(true, cx))),
+                    )
+                    // While you stream, its sound can be muted right here in the dock.
+                    .when(sharing, |d| {
+                        d.child(
+                            div().ml(px(4.)).child(
+                                button("sb-stream-audio", if muted { "volume-x" } else { "volume-2" })
+                                    .when(muted, |d| d.bg(rgba(0xf59e0b1a)))
+                                    .tooltip(ui::tooltip(t(if muted { "voiceStage.unmuteStreamAudio" } else { "voiceStage.muteStreamAudio" })))
+                                    .on_click(cx.listener(|this, _, _, cx| this.toggle_screen_audio(cx))),
+                            ),
+                        )
+                    })
+                    .children(self.render_share_setup(cx))
+                    .into_any_element()
+            },
         ));
         items.push(("sep2", divider().into_any_element()));
         // Focus the first stream, or back to the grid.
@@ -1332,7 +1351,8 @@ impl Shell {
     /// MiniVoiceBar: the joined room, its connection, and quick controls (above the user card).
     pub(super) fn render_mini_voice_bar(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let call = self.call.as_ref()?;
-        let name = self.channel_by_id(&call.channel_id).map(|c| c.name.clone()).unwrap_or_default();
+        // A DM call is named after the other person (a group, after its name).
+        let name = self.channel_by_id(&call.channel_id).map(|c| c.name.clone()).or_else(|| self.dm(&call.channel_id).map(|d| d.group.as_ref().map(|g| g.name.clone()).unwrap_or_else(|| d.user.name().to_string()))).unwrap_or_default();
         let status = match call.state {
             CallState::Connected => match call.region.as_deref() {
                 Some(region) => tv("voiceStage.connectedRegion", &[("region", if region == "de" { "Germany" } else { "Netherlands" })]),
@@ -1420,7 +1440,7 @@ impl Shell {
                                             ),
                                         )
                                         // 152px beside the dot, cut with "…" like the web's.
-                                        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().child(ui::fit(window, &status, FontWeight::MEDIUM, 11.5, px(if simple { 188. } else { 152. })))),
+                                        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().child(ui::fit(window, &status, FontWeight::MEDIUM, 11.5, px(if simple { 188. } else { 147. })))),
                                 )
                                 .on_click(cx.listener(move |this, _, window, cx| this.open_stage(room.clone(), window, cx))),
                         ),

@@ -267,6 +267,16 @@ impl Shell {
                 this.toggle_captions(cx);
             })),
         );
+        // Caption my voice: macOS's speech recognizer, while you are in the room (and unmuted).
+        {
+            let on = self.captions.sharing;
+            menu = menu.child(
+                item("more-captions-me", "captions", if on { Theme::mint() } else { Theme::muted() }, crate::i18n::t(if on { "voiceStage.stopCaptioning" } else { "voiceStage.captionMyVoice" })).on_click(cx.listener(|this, _, _, cx| {
+                    this.soundboard.more = false;
+                    this.toggle_captions_sharing(cx);
+                })),
+            );
+        }
         // Voice Table: the table view, or back to the grid.
         menu = menu.child(item("more-table", "volume-1", Theme::mint(), crate::i18n::t("voiceStage.voiceTable")).on_click(cx.listener(|this, _, _, cx| {
             this.soundboard.more = false;
