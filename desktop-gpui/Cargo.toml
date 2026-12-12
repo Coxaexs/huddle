@@ -38,8 +38,9 @@ rand_core = { version = "0.6", features = ["getrandom"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 # Dock badge, notifications and the menu-bar item (src/desktop.rs); both already come with gpui.
 cocoa = "0.26"
-objc = "0.2.7"
+objc = { version = "0.2.7", features = ["exception"] }
 block = "0.1.6"
+objc_exception = "0.1.2"
 
 [profile.dev]
 debug = 0
@@ -51,7 +52,8 @@ debug = 0
 
 [profile.release]
 debug = 0
-strip = true
+# Keep the symbol table so crash reports and backtraces name the functions.
+strip = "debuginfo"
 lto = "thin"
 
 # Per-person playback volume: libwebrtc's AudioTrackInterface::SetVolume reaches Rust through these two

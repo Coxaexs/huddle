@@ -509,6 +509,8 @@ pub fn ui_font() -> &'static str {
         "star-wars" => "News Cycle",
         "cyberpunk" => "Rajdhani",
         "minecraft" => "Pixelify Sans",
+        // --ts-font / --msn-font: Tahoma (Segoe UI is not on a Mac).
+        "teamspeak" | "msn" | "msn-dark" => "Tahoma",
         _ => "Instrument Sans",
     }
 }

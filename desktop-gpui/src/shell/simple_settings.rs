@@ -219,7 +219,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(14.))
-                    .child(div().flex_none().size(px(64.)).child(gpui::img("images/hoffy-happy-wave.svg").size(px(64.))))
+                    .child(div().flex_none().size(px(64.)).child(self.hoffy("simple-home", "happy", "wave", 64., super::hoffy_motion::Motion::Wave, cx)))
                     .child(
                         div()
                             .flex()

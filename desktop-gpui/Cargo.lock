@@ -2943,6 +2943,7 @@ dependencies = [
  "image",
  "livekit",
  "objc",
+ "objc_exception",
  "p256",
  "pbkdf2",
  "qrcodegen",

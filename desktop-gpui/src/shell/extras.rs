@@ -84,6 +84,7 @@ impl Conn {
 pub(super) struct Extras {
     pub(super) dmove: Option<super::dmove::DMove>,
     dmove_dev: bool,
+    pub(super) conn: super::conn_modal::ConnModal,
     mic: Option<crate::mic_test::MicTest>,
     mic_level: f32,
     mic_error: String,
@@ -125,6 +126,7 @@ impl Extras {
         Self {
             dmove: None,
             dmove_dev: false,
+            conn: Default::default(),
             mic: None,
             mic_level: -80.,
             mic_error: String::new(),

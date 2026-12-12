@@ -1,7 +1,7 @@
 //! Settings -> Voice & Video -> Mic test (voice-input.tsx): hear the microphone straight back and
 //! watch its level. An AVAudioEngine plays the input to an output; a tap on its input node meters it.
-//! On macOS one engine has one device for both directions, so the chosen microphone is used and the
-//! sound comes out of that device's speakers when it has any (a headset), else the system's output.
+//! On macOS one engine drives one device for both directions, so a second engine plays the sound on
+//! the system output (or the chosen speaker) while the first listens on the chosen microphone.
 #![allow(unexpected_cfgs)]
 
 use std::ffi::c_void;
@@ -78,7 +78,8 @@ pub fn find_device(id_or_name: &str, input: bool) -> Option<u32> {
             if AudioObjectGetPropertyDataSize(device, &streams, 0, std::ptr::null(), &mut stream_size) != 0 || stream_size == 0 {
                 continue;
             }
-            if string_property(device, four(b"uid ")) == id_or_name || string_property(device, four(b"lnam")) == id_or_name {
+            // audio.json keeps libwebrtc's id for macOS, the numeric AudioObjectID ("117").
+            if id_or_name.parse::<u32>().ok() == Some(device) || string_property(device, four(b"uid ")) == id_or_name || string_property(device, four(b"lnam")) == id_or_name {
                 return Some(device);
             }
         }
@@ -88,6 +89,9 @@ pub fn find_device(id_or_name: &str, input: bool) -> Option<u32> {
 
 pub struct MicTest {
     engine: id,
+    out_engine: id,
+    player: id,
+    format: id,
     level: Arc<AtomicU32>,
 }
 
@@ -106,15 +110,24 @@ impl MicTest {
             _ => return Err("Microphone access was blocked.".into()),
         }
         let level = Arc::new(AtomicU32::new((-80f32).to_bits()));
-        // SAFETY: plain AVAudioEngine calls on objects made here; the engine is released in Drop.
+        // On macOS one AVAudioEngine drives a single device for both directions, so a microphone
+        // with no speaker side (the MacBook's own) can't start an engine that also plays. Two
+        // engines instead: one listens on the chosen microphone and meters it, the other plays
+        // what it hears on the system output. Every AVAudioEngine call that can raise an
+        // Objective-C exception (format clashes, e.g. AirPods dropping into 24 kHz call mode) is
+        // caught, since an exception crossing Rust would abort the whole app.
+        // SAFETY: plain AVAudioEngine calls on objects made here; both engines are released in Drop.
         unsafe {
-            let engine: id = msg_send![class!(AVAudioEngine), new];
-            let input_node: id = msg_send![engine, inputNode];
-            let mixer: id = msg_send![engine, mainMixerNode];
-            // The chosen microphone; else, when only a speaker is chosen, that device.
+            let failed = |engines: &[id]| {
+                for e in engines {
+                    let _: () = msg_send![*e, stop];
+                    let _: () = msg_send![*e, release];
+                }
+            };
+            let in_engine: id = msg_send![class!(AVAudioEngine), new];
+            let input_node: id = msg_send![in_engine, inputNode];
             let device = input
-                .and_then(|(id, name)| find_device(&id, true).or_else(|| find_device(&name, true)))
-                .or_else(|| output.and_then(|(id, name)| find_device(&id, false).or_else(|| find_device(&name, false))));
+                .and_then(|(id, name)| find_device(&id, true).or_else(|| find_device(&name, true)));
             if let Some(device) = device {
                 let unit: *mut c_void = msg_send![input_node, audioUnit];
                 if !unit.is_null() {
@@ -123,33 +136,107 @@ impl MicTest {
                     crate::trace(format!("mic test: device {device}, status {status}"));
                 }
             }
-            let format: id = msg_send![input_node, outputFormatForBus: 0usize];
-            let _: () = msg_send![engine, connect: input_node to: mixer format: format];
-            // The level: RMS of each buffer the input node hands over.
+            let format: id = match objc_exception::r#try(|| {
+                let f: id = msg_send![input_node, outputFormatForBus: 0usize];
+                f
+            }) {
+                Ok(f) if f != nil => f,
+                _ => {
+                    failed(&[in_engine]);
+                    return Err("Couldn't open this microphone. Pick another one, or try again.".into());
+                }
+            };
+            let rate: f64 = msg_send![format, sampleRate];
+            let channels: u32 = msg_send![format, channelCount];
+            if rate <= 0. || channels == 0 {
+                failed(&[in_engine]);
+                return Err("Couldn't open this microphone. Pick another one, or try again.".into());
+            }
+            let _: id = msg_send![format, retain];
+
+            // The playback engine on the system output (or the chosen speaker when it is one).
+            let out_engine: id = msg_send![class!(AVAudioEngine), new];
+            let player: id = msg_send![class!(AVAudioPlayerNode), new];
+            if let Some(device) = output.and_then(|(id, name)| find_device(&id, false).or_else(|| find_device(&name, false))) {
+                let out_node: id = msg_send![out_engine, outputNode];
+                let unit: *mut c_void = msg_send![out_node, audioUnit];
+                if !unit.is_null() {
+                    let _ = AudioUnitSetProperty(unit, 2000, 0, 0, &device as *const u32 as *const c_void, 4);
+                }
+            }
+            let playing = objc_exception::r#try(|| {
+                let mixer: id = msg_send![out_engine, mainMixerNode];
+                let _: () = msg_send![out_engine, attachNode: player];
+                let _: () = msg_send![out_engine, connect: player to: mixer format: format];
+                let mut error: id = nil;
+                let ok: bool = msg_send![out_engine, startAndReturnError: &mut error];
+                if ok {
+                    let _: () = msg_send![player, play];
+                }
+                ok
+            })
+            .unwrap_or(false);
+            crate::trace(format!("mic test: {rate} Hz x{channels}, playback {playing}"));
+
+            // The level, and a copy of each buffer for the player.
             let meter = level.clone();
+            let player_for_tap = if playing { player as usize } else { 0 };
+            let format_for_tap = format as usize;
             let tap = block::ConcreteBlock::new(move |buffer: id, _when: id| {
                 let frames: u32 = msg_send![buffer, frameLength];
-                let channels: *const *const f32 = msg_send![buffer, floatChannelData];
-                if channels.is_null() || frames == 0 {
+                let data: *const *const f32 = msg_send![buffer, floatChannelData];
+                if data.is_null() || frames == 0 {
                     return;
                 }
-                let samples = std::slice::from_raw_parts(*channels, frames as usize);
+                let samples = std::slice::from_raw_parts(*data, frames as usize);
                 let rms = (samples.iter().map(|s| s * s).sum::<f32>() / frames as f32).sqrt();
                 // The web's meter: dBFS from -80 up to 0 (voice-input.tsx meterPercent).
                 let db = if rms > 0. { 20. * rms.log10() } else { -80. };
                 meter.store(db.clamp(-80., 0.).to_bits(), Ordering::Relaxed);
+                if player_for_tap == 0 {
+                    return;
+                }
+                // Only buffers in the format the player was wired for (the device can change).
+                let buffer_format: id = msg_send![buffer, format];
+                let same: bool = msg_send![buffer_format, isEqual: format_for_tap as id];
+                if !same {
+                    return;
+                }
+                let copy: id = msg_send![class!(AVAudioPCMBuffer), alloc];
+                let copy: id = msg_send![copy, initWithPCMFormat: format_for_tap as id frameCapacity: frames];
+                if copy == nil {
+                    return;
+                }
+                let _: () = msg_send![copy, setFrameLength: frames];
+                let target: *const *mut f32 = msg_send![copy, floatChannelData];
+                if !target.is_null() {
+                    for c in 0..channels as usize {
+                        std::ptr::copy_nonoverlapping(*data.add(c), *target.add(c), frames as usize);
+                    }
+                    let _ = objc_exception::r#try(|| {
+                        let _: () = msg_send![player_for_tap as id, scheduleBuffer: copy completionHandler: nil];
+                    });
+                }
+                let _: () = msg_send![copy, release];
             })
             .copy();
-            let _: () = msg_send![input_node, installTapOnBus: 0usize bufferSize: 1024u32 format: format block: &*tap];
-            std::mem::forget(tap);
             let mut error: id = nil;
-            let started: bool = msg_send![engine, startAndReturnError: &mut error];
+            let started = objc_exception::r#try(|| {
+                let _: () = msg_send![input_node, installTapOnBus: 0usize bufferSize: 1024u32 format: format block: &*tap];
+                let ok: bool = msg_send![in_engine, startAndReturnError: &mut error];
+                ok
+            })
+            .unwrap_or(false);
+            std::mem::forget(tap);
             if !started {
-                let _: () = msg_send![input_node, removeTapOnBus: 0usize];
-                let _: () = msg_send![engine, release];
+                let _ = objc_exception::r#try(|| {
+                    let _: () = msg_send![input_node, removeTapOnBus: 0usize];
+                });
+                let _: () = msg_send![player, release];
+                failed(&[in_engine, out_engine]);
                 return Err("Couldn't start the microphone. Check that one is connected and on.".into());
             }
-            Ok(Self { engine, level })
+            Ok(Self { engine: in_engine, out_engine, player, format, level })
         }
     }
 
@@ -164,9 +251,85 @@ impl Drop for MicTest {
         // SAFETY: balances `new` in start().
         unsafe {
             let input_node: id = msg_send![self.engine, inputNode];
-            let _: () = msg_send![input_node, removeTapOnBus: 0usize];
+            let _ = objc_exception::r#try(|| {
+                let _: () = msg_send![input_node, removeTapOnBus: 0usize];
+            });
             let _: () = msg_send![self.engine, stop];
             let _: () = msg_send![self.engine, release];
+            let _: () = msg_send![self.player, stop];
+            let _: () = msg_send![self.out_engine, stop];
+            let _: () = msg_send![self.player, release];
+            let _: () = msg_send![self.out_engine, release];
+            let _: () = msg_send![self.format, release];
         }
     }
+}
+
+/// Every CoreAudio device: (id, uid, name, nominal rate, has input, has output), for logs.
+pub fn describe_devices() -> Vec<(u32, String, String, f64, bool, bool)> {
+    let list = Address { selector: four(b"dev#"), scope: four(b"glob"), element: 0 };
+    let mut size = 0u32;
+    let mut out = Vec::new();
+    // SAFETY: standard CoreAudio property reads.
+    unsafe {
+        if AudioObjectGetPropertyDataSize(1, &list, 0, std::ptr::null(), &mut size) != 0 {
+            return out;
+        }
+        let mut devices = vec![0u32; size as usize / 4];
+        if AudioObjectGetPropertyData(1, &list, 0, std::ptr::null(), &mut size, devices.as_mut_ptr() as *mut c_void) != 0 {
+            return out;
+        }
+        for d in devices {
+            let has = |scope: &[u8; 4]| {
+                let a = Address { selector: four(b"stm#"), scope: four(scope), element: 0 };
+                let mut s = 0u32;
+                AudioObjectGetPropertyDataSize(d, &a, 0, std::ptr::null(), &mut s) == 0 && s > 0
+            };
+            let rate_addr = Address { selector: four(b"nsrt"), scope: four(b"glob"), element: 0 };
+            let mut rate = 0f64;
+            let mut rs = 8u32;
+            AudioObjectGetPropertyData(d, &rate_addr, 0, std::ptr::null(), &mut rs, &mut rate as *mut f64 as *mut c_void);
+            out.push((d, string_property(d, four(b"uid ")), string_property(d, four(b"lnam")), rate, has(b"inpt"), has(b"outp")));
+        }
+        for (what, sel) in [("default input", four(b"dIn ")), ("default output", four(b"dOut"))] {
+            let a = Address { selector: sel, scope: four(b"glob"), element: 0 };
+            let mut id = 0u32;
+            let mut s = 4u32;
+            AudioObjectGetPropertyData(1, &a, 0, std::ptr::null(), &mut s, &mut id as *mut u32 as *mut c_void);
+            eprintln!("coreaudio {what}: {id}");
+        }
+    }
+    out
+}
+
+/// A CoreAudio device's nominal sample rate (0 when unknown). Bluetooth headsets drop to 16 or 24 kHz
+/// once their microphone opens (the hands-free profile) and come back to 48 kHz after.
+pub fn nominal_rate(device: u32) -> f64 {
+    let a = Address { selector: four(b"nsrt"), scope: four(b"glob"), element: 0 };
+    let mut rate = 0f64;
+    let mut size = 8u32;
+    // SAFETY: a plain property read into an f64.
+    unsafe {
+        AudioObjectGetPropertyData(device, &a, 0, std::ptr::null(), &mut size, &mut rate as *mut f64 as *mut c_void);
+    }
+    rate
+}
+
+/// The system's default input or output device.
+pub fn default_device(input: bool) -> Option<u32> {
+    let a = Address { selector: four(if input { b"dIn " } else { b"dOut" }), scope: four(b"glob"), element: 0 };
+    let mut id = 0u32;
+    let mut size = 4u32;
+    // SAFETY: a plain property read into a u32.
+    let status = unsafe { AudioObjectGetPropertyData(1, &a, 0, std::ptr::null(), &mut size, &mut id as *mut u32 as *mut c_void) };
+    (status == 0 && id != 0).then_some(id)
+}
+
+/// The sample rates of the devices the call is really using: the chosen (else default) microphone
+/// and speaker. A change means a Bluetooth headset switched profile.
+pub fn call_rates(input: Option<&str>, output: Option<&str>) -> (u32, u32) {
+    let pick = |chosen: Option<&str>, is_input: bool| {
+        chosen.filter(|c| !c.is_empty()).and_then(|c| find_device(c, is_input)).or_else(|| default_device(is_input)).map(|d| nominal_rate(d) as u32).unwrap_or(0)
+    };
+    (pick(input, true), pick(output, false))
 }

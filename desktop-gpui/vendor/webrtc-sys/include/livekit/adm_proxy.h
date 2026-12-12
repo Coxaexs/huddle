@@ -17,7 +17,9 @@
 #pragma once
 
 #include <optional>
+#include <optional>
 #include <utility>
+#include <vector>
 #include <variant>
 
 #include "api/environment/environment.h"
@@ -30,6 +32,37 @@
 #include "rtc_base/thread_annotations.h"
 
 namespace livekit_ffi {
+
+/// Hoffle: sits between the platform ADM and WebRTC's audio transport. Without a hook set it
+/// forwards untouched (the original pointer, no copy). With one, the captured 16-bit samples are
+/// copied, handed to the hook to change in place, and forwarded. The capture runs before WebRTC's
+/// own echo cancellation and noise suppression (which live inside the transport).
+class CaptureFilter : public webrtc::AudioTransport {
+ public:
+  webrtc::AudioTransport* inner = nullptr;
+  int32_t RecordedDataIsAvailable(const void* audioSamples, size_t nSamples,
+                                  size_t nBytesPerSample, size_t nChannels,
+                                  uint32_t samplesPerSec, uint32_t totalDelayMS,
+                                  int32_t clockDrift, uint32_t currentMicLevel,
+                                  bool keyPressed, uint32_t& newMicLevel) override;
+  int32_t RecordedDataIsAvailable(const void* audioSamples, size_t nSamples,
+                                  size_t nBytesPerSample, size_t nChannels,
+                                  uint32_t samplesPerSec, uint32_t totalDelayMS,
+                                  int32_t clockDrift, uint32_t currentMicLevel,
+                                  bool keyPressed, uint32_t& newMicLevel,
+                                  std::optional<int64_t> estimatedCaptureTimeNS) override;
+  int32_t NeedMorePlayData(size_t nSamples, size_t nBytesPerSample,
+                           size_t nChannels, uint32_t samplesPerSec,
+                           void* audioSamples, size_t& nSamplesOut,
+                           int64_t* elapsed_time_ms, int64_t* ntp_time_ms) override;
+  void PullRenderData(int bits_per_sample, int sample_rate,
+                      size_t number_of_channels, size_t number_of_frames,
+                      void* audio_data, int64_t* elapsed_time_ms,
+                      int64_t* ntp_time_ms) override;
+
+ private:
+  std::vector<int16_t> scratch_;
+};
 
 /// ADM Proxy that manages synthetic and platform audio modes.
 ///
@@ -294,6 +327,8 @@ class AdmProxy : public webrtc::AudioDeviceModule {
 
   // Reference count for Platform ADM users (PlatformAudio instances)
   int platform_adm_ref_count_ RTC_GUARDED_BY(worker_thread_) = 0;
+
+  CaptureFilter capture_filter_;
 
   // Audio transport callback (registered by WebRTC)
   webrtc::AudioTransport* audio_transport_ RTC_GUARDED_BY(worker_thread_) =

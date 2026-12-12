@@ -180,6 +180,7 @@ impl Shell {
     /// `.custom-dialog-backdrop` with the `.forward-dialog-card guest-save-card` form inside.
     fn guest_card(&self, form: &Form, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let accent: Hsla = rgb(0xa78bfa).into();
+        let hoffy = self.hoffy("guest", "happy", "wave", 64., crate::shell::hoffy_motion::Motion::Wave, cx);
         let ready = !form.busy && !form.username.read(cx).text().trim().is_empty() && form.password.read(cx).text().chars().count() >= 8;
 
         let boxed = |input: &Entity<TextInput>| {
@@ -246,7 +247,7 @@ impl Shell {
             .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.45), offset: gpui::point(px(0.), px(20.)), blur_radius: px(40.), spread_radius: px(0.) }])
             .text_color(rgb(0xe8e3f5))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(div().flex().justify_center().child(gpui::img("images/hoffy-happy-wave.svg").size(px(64.))))
+            .child(div().flex().justify_center().child(hoffy))
             .child(div().text_size(px(16.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(rgb(0xffffff)).child(t("guest.saveTitle")))
             .child(div().text_size(px(12.)).line_height(px(18.)).text_color(rgb(0xa19bb6)).child(t("guest.saveLead")))
             .child(group(t("gate.label.username"), &form.username))

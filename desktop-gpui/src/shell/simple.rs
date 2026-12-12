@@ -324,7 +324,7 @@ impl Shell {
                 .flex()
                 .items_start()
                 .gap(px(10.))
-                .child(div().flex_none().size(px(44.)).child(gpui::img("images/hoffy-happy-point.svg").size(px(44.))))
+                .child(div().flex_none().size(px(44.)).child(self.hoffy("simple-tip", "happy", "point", 44., super::hoffy_motion::Motion::Idle, cx)))
                 .child(
                     div()
                         .flex_1()

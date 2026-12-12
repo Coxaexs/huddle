@@ -337,7 +337,27 @@ impl Shell {
 
     fn render_channel(&self, channel: &Channel, window: &gpui::Window, cx: &mut Context<Self>) -> AnyElement {
         if channel.is_voice() {
-            return self.render_voice_room(channel, window, cx);
+            let room = self.render_voice_room(channel, window, cx);
+            if !self.can_move_voice_members() {
+                return room;
+            }
+            // A moderator drops a seat from another room here (onDragOver/onDrop in chat-shell-renderers.tsx):
+            // not onto the room they are already in.
+            let target = channel.id.clone();
+            let here: Vec<String> = self.rooms.get(&channel.id).map(|v| v.iter().map(|p| p.id.clone()).collect()).unwrap_or_default();
+            let ok = {
+                let here = here.clone();
+                move |d: &DraggedVoiceMember| !here.contains(&d.id)
+            };
+            return div()
+                .drag_over::<DraggedVoiceMember>(move |s, d, _, _| if ok(d) { s.bg(gpui::Hsla::from(Theme::lavender()).opacity(0.14)).rounded(px(12.)) } else { s })
+                .on_drop(cx.listener(move |this, d: &DraggedVoiceMember, _, cx| {
+                    if !here.contains(&d.id) {
+                        this.move_member(d.id.clone(), target.clone(), cx);
+                    }
+                }))
+                .child(room)
+                .into_any_element();
         }
         // Under a voice room's stage no text channel is the one open.
         let selected = self.channel_id.as_deref() == Some(&channel.id) && self.stage.is_none();
@@ -584,8 +604,12 @@ impl Shell {
         let elapsed = ((self.hub_now() - person.joined_at) / 1000.).max(0.) as u64;
         let picture = self.picture(&person.avatar_url);
         let person_id = person.id.clone();
+        let draggable = self.can_move_voice_members() && !person.id.starts_with("bot:");
+        let dragged = DraggedVoiceMember { id: person.id.clone(), name: person.name().to_string() };
         div()
             .id(SharedString::from(format!("seat-{}", person.connection_id)))
+            // `.voice-member.draggable-member`: a moderator can drag a person onto another voice room.
+            .when(draggable, |d| d.cursor(gpui::CursorStyle::OpenHand).on_drag(dragged, |d, _, _, cx| cx.new(|_| d.clone())))
             // Right click: the music bot's own menu, anyone else's user menu.
             .on_mouse_down(gpui::MouseButton::Right, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
                 cx.stop_propagation();
@@ -671,6 +695,11 @@ impl Shell {
                 .hover(|s| s.bg(Theme::hover()))
                 .child(icon(name, 18., if off { Theme::badge() } else { Theme::muted() }))
         };
+        // Built before the closures below borrow `cx`.
+        let footer_name = match crate::names::NameStyle::from_profile(self.me.profile_style.as_ref()) {
+            Some(style) => crate::names::styled_name(self.me.name(), Some(&style), 13., FontWeight::EXTRA_BOLD, Theme::ink().into(), window, cx),
+            None => ui::fit(window, self.me.name(), FontWeight::EXTRA_BOLD, 13., px(if self.simple() { 170. } else { 96. })).into_any_element(),
+        };
         // `.user-footer-chevron`: its own button beside the mic / headphones one.
         let chevron = |id: &'static str, which: &'static str, label: &'static str| {
             div()
@@ -723,11 +752,13 @@ impl Shell {
                     .hover(|s| s.bg(if crate::theme::active_base() == "light" { gpui::hsla(0., 0., 0., 0.05) } else { gpui::Hsla::from(Theme::lavender()).opacity(0.08) }))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_status_menu(cx)))
+                    // `title`: the name and what it says under it.
+                    .tooltip(ui::tooltip(format!("{} · {}", self.me.name(), status)))
                     .child(
                 div()
                     .relative()
                     .ml(px(6.))
-                    .child(ui::avatar(self.picture(&self.me.avatar_url), &self.me.avatar, &self.me.color, self.me.name(), 32.))
+                    .child(crate::cosmetics::decorate(ui::avatar(self.picture(&self.me.avatar_url), &self.me.avatar, &self.me.color, self.me.name(), 32.), if self.me.disabled_modules.iter().any(|m| m == "cosmetics") { "" } else { self.me.avatar_frame.as_str() }, 32.))
                     .child(
                         div()
                             .absolute()
@@ -751,7 +782,7 @@ impl Shell {
                             .line_height(px(15.6))
                             .font_weight(FontWeight::EXTRA_BOLD)
                             .text_color(Theme::ink())
-                            .child(ui::fit(window, self.me.name(), FontWeight::EXTRA_BOLD, 13., px(if self.simple() { 170. } else { 96. }))),
+                            .child(footer_name),
                     )
                     // `.streamer-badge` (StreamerModeBadge): its own row while Streamer Mode is on.
                     .when(super::settings::streamer_active(), |d| {
@@ -941,6 +972,25 @@ pub(super) fn duration(secs: u64) -> String {
 
 /// A channel being dragged to a new place (channelDragProps): its preview is the row, faded as the
 /// browser draws a dragged element.
+#[derive(Clone)]
+pub(super) struct DraggedVoiceMember {
+    id: String,
+    name: String,
+}
+
+impl gpui::Render for DraggedVoiceMember {
+    fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px(px(10.)).py(px(4.)).rounded(px(8.)).bg(Theme::hover()).opacity(0.85).text_size(px(12.)).text_color(Theme::ink()).child(self.name.clone())
+    }
+}
+
+impl Shell {
+    /// canModerate: moving someone between voice rooms (menus.tsx moveMember needs MODERATE).
+    fn can_move_voice_members(&self) -> bool {
+        !self.home && self.my_permissions() & super::member_actions::bits::MODERATE != 0
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct DraggedChannel {
     id: String,

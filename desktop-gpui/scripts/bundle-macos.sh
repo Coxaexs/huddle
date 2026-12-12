@@ -36,5 +36,8 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-codesign --force --deep --sign - "$app"
+# Ad-hoc signatures change with every build, and macOS ties privacy permissions
+# (microphone, camera, screen, speech, input monitoring) to the signature. An
+# explicit requirement on the bundle id keeps them across rebuilds.
+codesign --force --deep --sign - -r='designated => identifier "online.hoffle.gpui"' "$app"
 echo "$app"

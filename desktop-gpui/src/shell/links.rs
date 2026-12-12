@@ -26,7 +26,9 @@ pub struct Preview {
 /// youtubeId: watch, youtu.be, shorts, embed and live links.
 pub fn youtube_id(raw: &str) -> Option<String> {
     let url = url::Url::parse(raw).ok()?;
-    let host = url.host_str()?.trim_start_matches("www.").trim_start_matches("m.").trim_start_matches("music.");
+    // replace(/^(www\.|m\.|music\.)/, ""): one prefix only.
+    let host = url.host_str()?;
+    let host = ["www.", "m.", "music."].iter().find_map(|p| host.strip_prefix(p)).unwrap_or(host);
     let id = if host == "youtu.be" {
         url.path().trim_start_matches('/').split('/').next().map(str::to_string)
     } else if host == "youtube.com" || host == "youtube-nocookie.com" {

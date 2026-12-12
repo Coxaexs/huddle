@@ -303,6 +303,10 @@ impl Shell {
             || self.invite.is_some()
             || self.poll_dialog.is_some()
             || self.music_player.is_some()
+            || self.prompts.edit.is_some()
+            || self.prompts.follow.is_some()
+            || self.prompts.email.is_some()
+            || self.e2ee_dialog_open()
     }
 
     pub(super) fn players_tick(&self, window: &mut Window) {

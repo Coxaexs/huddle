@@ -189,6 +189,29 @@ struct Session {
 /// few seconds while in a call: TeamSpeak's status bar shows it (shell/retro.rs).
 pub static PING_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+/// Incoming audio's jitter (ms x 10) and packet loss (% x 10), from the same stats (voice-connection-modal).
+pub static JITTER_X10: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub static LOSS_X10: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+async fn measure_quality(room: &Room) {
+    use livekit::webrtc::stats::RtcStats;
+    let Ok(stats) = room.get_stats().await else { return };
+    let (mut jitter, mut n, mut lost, mut got) = (0f64, 0u32, 0i64, 0u64);
+    for s in stats.subscriber_stats.iter() {
+        if let RtcStats::InboundRtp(r) = s {
+            if r.stream.kind == "audio" {
+                jitter += r.received.jitter * 1000.;
+                n += 1;
+                lost += r.received.packets_lost.max(0);
+                got += r.received.packets_received;
+            }
+        }
+    }
+    let loss = if got + lost as u64 > 0 { lost as f64 / (got + lost as u64) as f64 * 100. } else { 0. };
+    JITTER_X10.store(if n > 0 { (jitter / n as f64 * 10.).round() as u32 } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+    LOSS_X10.store((loss * 10.).round() as u32, std::sync::atomic::Ordering::Relaxed);
+}
+
 async fn measure_ping(room: &Room) -> u32 {
     use livekit::webrtc::stats::RtcStats;
     let Ok(stats) = room.get_stats().await else { return 0 };
@@ -204,10 +227,31 @@ async fn measure_ping(room: &Room) -> u32 {
         .unwrap_or(0)
 }
 
+/// Bluetooth headsets (AirPods) switch to the hands-free profile (16 or 24 kHz, mono) when their
+/// microphone opens and back after; libwebrtc keeps the rate it first saw and plays everyone slow and
+/// deep. Stopping and starting recording and playout on the same devices makes it read the new rate.
+fn restart_audio(audio: &PlatformAudio, prefs: &AudioPrefs) {
+    use livekit::{PlayoutDeviceId, RecordingDeviceId};
+    let id = |chosen: &Option<String>, input: bool| chosen.clone().filter(|c| !c.is_empty()).or_else(|| crate::mic_test::default_device(input).map(|d| d.to_string()));
+    if let Some(i) = id(&prefs.input, true) {
+        if let Err(e) = audio.switch_recording_device(&RecordingDeviceId::from_unchecked_guid(&i)) {
+            log_err(format!("restart recording ({i}): {e}"));
+        }
+    }
+    if let Some(o) = id(&prefs.output, false) {
+        if let Err(e) = audio.switch_playout_device(&PlayoutDeviceId::from_unchecked_guid(&o)) {
+            log_err(format!("restart playout ({o}): {e}"));
+        }
+    }
+}
+
 async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<VoiceEvent>) {
     let mut session: Option<Session> = None;
     let mut prefs = load_prefs();
     let mut ping_tick = tokio::time::interval(std::time::Duration::from_secs(3));
+    // The rates of the devices in use, watched once a second while in a call.
+    let mut rate_tick = tokio::time::interval(std::time::Duration::from_secs(1));
+    let mut rates: Option<(u32, u32)> = None;
     loop {
         let room_event = async {
             match session.as_mut() {
@@ -216,7 +260,24 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
             }
         };
         tokio::select! {
+            _ = rate_tick.tick() => {
+                match session.as_ref() {
+                    Some(s) => {
+                        let now = crate::mic_test::call_rates(prefs.input.as_deref(), prefs.output.as_deref());
+                        if rates != Some(now) {
+                            crate::trace(format!("audio rates (in, out) {rates:?} -> {now:?}: restarting audio"));
+                            restart_audio(&s.audio, &prefs);
+                            // The restart itself can settle the headset; read again next time.
+                            rates = Some(crate::mic_test::call_rates(prefs.input.as_deref(), prefs.output.as_deref()));
+                        }
+                    }
+                    None => rates = None,
+                }
+            }
             _ = ping_tick.tick() => {
+                if let Some(s) = session.as_ref() {
+                    measure_quality(&s.room).await;
+                }
                 let ms = match session.as_ref() {
                     Some(s) => measure_ping(&s.room).await,
                     None => 0,
@@ -323,6 +384,7 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                             apply_prefs(&s.audio, &next, true);
                         }
                         prefs = next;
+                        rates = None;
                     }
                 }
             }
@@ -379,7 +441,7 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
 
 async fn join(url: &str, token: &str, bitrate: u64, muted: bool, deafened: bool, prefs: &AudioPrefs) -> Result<Session, String> {
     let audio = PlatformAudio::new().map_err(|e| format!("No microphone or speakers found ({e})."))?;
-    apply_prefs(&audio, prefs, false);
+    apply_prefs(&audio, prefs, true);
     let (room, room_events) = Room::connect(url, token, RoomOptions::default())
         .await
         .map_err(|e| format!("Could not reach the voice server: {e}"))?;

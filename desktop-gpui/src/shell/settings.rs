@@ -976,6 +976,8 @@ impl Shell {
                 .id("settings-overlay")
                 .absolute()
                 .inset_0()
+                // Hides the chat beneath from hover: without it a card's tooltip (bounds-checked) kept showing over Settings.
+                .occlude()
                 .bg(rgba(0x000000c7))
                 .flex()
                 .items_center()
@@ -3604,6 +3606,8 @@ pub struct MicPrefs {
     pub auto_sensitivity: bool,
     /// The manual gate threshold in dB (SENSITIVITY_RANGE -80..-10), when Automatic is off.
     pub sensitivity: i32,
+    /// The character voice's race (voice-effects.ts CHARACTER_RACES).
+    pub character_race: String,
     /// "off", "browser", "rnnoise" or "voice".
     pub suppression: String,
     pub clarity: bool,
@@ -3623,6 +3627,7 @@ impl Default for MicPrefs {
             input_mode: "voice".into(),
             auto_sensitivity: true,
             sensitivity: -50,
+            character_race: "human".into(),
             suppression: "browser".into(),
             clarity: true,
             voice_effect: "none".into(),
@@ -3656,6 +3661,21 @@ pub fn load_mic() -> MicPrefs {
         prefs.input_mode = mode;
     }
     prefs
+}
+
+/// Gives the capture hook (mic_chain) the saved gate, clarity, effect and delay; nothing on = no hook.
+pub(super) fn apply_mic_chain(m: &MicPrefs) {
+    if std::env::var_os("GPUI_SNAPSHOT").is_some() {
+        return;
+    }
+    crate::mic_chain::apply(crate::mic_chain::Settings {
+        gate: m.input_mode == "voice",
+        sensitivity: (!m.auto_sensitivity).then_some(m.sensitivity as f32),
+        clarity: m.clarity,
+        effect: m.voice_effect.clone(),
+        race: m.character_race.clone(),
+        delay_ms: m.delay_ms,
+    });
 }
 
 pub(super) fn save_mic(prefs: &MicPrefs) {
@@ -3714,6 +3734,7 @@ impl Shell {
         let Some(s) = self.settings.as_mut() else { return };
         change(&mut s.mic);
         save_mic(&s.mic);
+        apply_mic_chain(&s.mic);
         if std::env::var_os("GPUI_SNAPSHOT").is_none() {
             crate::desktop::set_ptt_key((s.mic.input_mode == "ptt").then_some(s.mic.ptt_key.as_str()));
         }
@@ -4073,12 +4094,10 @@ impl Shell {
                             .child(self.select_box(
                                 "effect",
                                 s.mic.voice_effect.clone(),
-                                [("none", "Yok", "None"), ("singer", "Şarkı", "Singing voice"), ("vampire", "Vampir", "Vampire"), ("gramophone", "Gramofon", "Gramophone")].iter().map(|(v, _, l)| (v.to_string(), tt(&format!("settings.voice.effects.{v}.label"), l))).collect(),
+                                [("none", "Yok", "None"), ("singer", "Şarkı", "Singing voice"), ("vampire", "Vampir", "Vampire"), ("gramophone", "Gramofon", "Gramophone"), ("character", "Karakter", "Character voice")].iter().map(|(v, _, l)| (v.to_string(), tt(&format!("settings.voice.effects.{v}.label"), l))).collect(),
                                 119.,
                                 std::rc::Rc::new(|this, v, cx| {
-                                    if v != "none" {
-                                        this.settings_note("Voice effects are not in this app yet.", cx);
-                                    }
+                                    this.change_mic(|m| m.voice_effect = v.clone(), cx);
                                 }),
                                 cx,
                             )),

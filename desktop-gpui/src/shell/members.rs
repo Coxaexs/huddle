@@ -14,7 +14,7 @@ use crate::ui;
 mod backdrop_fx;
 // The retro skins: MSN, TeamSpeak 2 and Winamp (src/shell/retro.rs).
 #[path = "retro.rs"]
-mod retro;
+pub(super) mod retro;
 
 impl Shell {
     fn render_members(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1212,6 +1212,7 @@ impl gpui::Render for Shell {
             .children(self.render_forward(window, cx))
             .children(self.render_theme_preview(cx))
             .children(self.render_prompts(window, cx))
+            .children(self.render_stage_full(window, cx))
             .children(self.render_group_dialog(window, cx))
             .children(self.render_invite(window, cx))
             .children(self.render_server_settings(window, cx))
@@ -1253,6 +1254,10 @@ impl gpui::Render for Shell {
                 this.note_input(cx);
                 let k = &event.keystroke;
                 if k.key == "escape" && this.prompts_escape(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
+                if k.key == "escape" && this.stage_escape(cx) {
                     cx.stop_propagation();
                     return;
                 }

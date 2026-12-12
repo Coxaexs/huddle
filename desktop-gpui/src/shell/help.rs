@@ -226,7 +226,7 @@ fn answer(text: &str, sources: &[Source]) -> gpui::Div {
     for raw in text.replace('\r', "").split('\n') {
         let line = raw.trim();
         let bullet = ["- ", "* ", "• "].iter().find_map(|p| line.strip_prefix(p));
-        let numbered = line.find(|c: char| !c.is_ascii_digit()).filter(|&i| i > 0 && matches!(&line[i..i + 1], "." | ")") && line[i + 1..].starts_with(' ')).map(|i| line[i + 2..].trim_start());
+        let numbered = line.find(|c: char| !c.is_ascii_digit()).filter(|&i| i > 0 && matches!(line.get(i..i + 1), Some("." | ")")) && line[i + 1..].starts_with(' ')).map(|i| line[i + 2..].trim_start());
         if let Some(item) = bullet.or(numbered) {
             let ordered = numbered.is_some();
             if list.as_ref().is_some_and(|(o, _)| *o != ordered) {

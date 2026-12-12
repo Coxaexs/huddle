@@ -15,15 +15,16 @@ mkdir -p ${out:h}
 ssh -o ClearAllForwardings=yes home 'mkdir -p ~/.cache/fx-bundle && cat > ~/.cache/fx-bundle/watch-entry.tsx <<"JS"
 import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { Eye, Maximize2, Monitor, Pause, Play, Square, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Activity, Eye, Maximize2, Minimize2, Monitor, Users, Pause, Play, Square, Volume1, Volume2, VolumeX } from "lucide-react";
 import { TileVideo, type WatchPlayback } from "/home/coxaexs/huddle/app/components/voice-stage/tiles";
 import { SubtitlePicker } from "/home/coxaexs/huddle/app/components/watch-subtitles";
+import { VoiceConnectionModal } from "/home/coxaexs/huddle/app/components/chat/voice-connection-modal";
 import { I18nProvider } from "/home/coxaexs/huddle/app/lib/i18n-context";
 import { subscribeTuneIn, tuneInChanged, tuneInVersion, tunedWatch, watchingParty } from "/home/coxaexs/huddle/app/lib/tune-in";
 import { watchPosition, type WatchState } from "/home/coxaexs/huddle/lib/lounge-shared";
 
 type Init = { roomId: string; theme: string; locale: string };
-type Shared = { watch: WatchState | null; clockOffset: number; deafened: boolean; mode?: "tile" | "focus"; viewers?: string[] };
+type Shared = { watch: WatchState | null; clockOffset: number; deafened: boolean; mode?: "tile" | "focus"; viewers?: string[]; latency?: { rttMs: number; jitterMs: number; packetLoss: number; quality: "excellent" | "good" | "poor" }; theater?: boolean; full?: boolean; delayMs?: number };
 const post = (message: Record<string, unknown>) => {
   try {
     (window as any).webkit?.messageHandlers?.hoffle?.postMessage(JSON.stringify(message));
@@ -32,16 +33,13 @@ const post = (message: Record<string, unknown>) => {
   }
 };
 const api: Record<string, (...args: any[]) => void> = {};
-const toggleFullscreen = () => {
-  if (document.fullscreenElement) void document.exitFullscreen();
-  else void document.querySelector(".voice-focus-main")?.requestFullscreen?.();
-};
 
 function Bridge() {
   const [init, setInit] = useState<Init | null>(null);
   const [shared, setShared] = useState<Shared>({ watch: null, clockOffset: 0, deafened: false });
   const [volume, setVolume] = useState(100);
   const [muted, setMuted] = useState(false);
+  const [latencyOpen, setLatencyOpen] = useState(false);
   const version = useSyncExternalStore(subscribeTuneIn, tuneInVersion, () => 0);
   api.init = (value: Init) => {
     try { localStorage.setItem("hoffle_locale", value.locale); } catch { /* session only */ }
@@ -117,11 +115,29 @@ function Bridge() {
               className: "w-16 accent-[var(--lavender)] h-1 cursor-pointer", title: `Stream volume: ${muted ? "Muted" : `${volume}%`}`,
             }),
             h("span", { className: "text-[10px] font-mono w-7 text-right select-none text-white/90" }, muted ? "0%" : `${volume}%`)),
+          h("div", { className: "relative", onClick: (e: any) => e.stopPropagation() },
+            h("button", {
+              type: "button",
+              className: `voice-focus-full flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 hover:bg-black/75 border border-white/10 text-white transition-all text-xs font-mono font-medium cursor-pointer ${latencyOpen ? "bg-white/20" : ""}`,
+              onClick: (e: any) => { e.stopPropagation(); setLatencyOpen(!latencyOpen); },
+              title: "Stream Connection & Latency",
+            },
+              h(Activity, { size: 13, className: shared.latency?.quality === "poor" ? "text-rose-400" : shared.latency?.quality === "good" ? "text-amber-400" : "text-emerald-400" }),
+              h("span", null, shared.latency?.rttMs ? `${Math.round(shared.latency.rttMs)}ms` : "—")),
+            latencyOpen && h(VoiceConnectionModal, {
+              onClose: () => setLatencyOpen(false), latency: shared.latency, micSettings: { delayMs: shared.delayMs ?? 0 },
+              serverNodeName: "c-ams08-f0224067", isSfu: true, defaultTab: "voice", className: "absolute top-full mt-2 right-0 z-50 shadow-2xl",
+            })),
+          !shared.full && h("button", {
+            type: "button", className: `voice-focus-full ${shared.theater ? "active" : ""}`,
+            onClick: (e: any) => { e.stopPropagation(); post({ t: "theater" }); },
+            "aria-label": shared.theater ? "Show people" : "Hide people", title: shared.theater ? "Show people" : "Hide people",
+          }, h(Users, { size: 15 })),
           h("button", {
             type: "button", className: "voice-focus-full",
-            onClick: (e: any) => { e.stopPropagation(); toggleFullscreen(); },
-            "aria-label": "Fullscreen",
-          }, h(Maximize2, { size: 15 }))))));
+            onClick: (e: any) => { e.stopPropagation(); post({ t: "full" }); },
+            "aria-label": shared.full ? "Exit fullscreen" : "Fullscreen",
+          }, shared.full ? h(Minimize2, { size: 15 }) : h(Maximize2, { size: 15 }))))));
 }
 
 const styles = fetch("/hangout/", { credentials: "include" })

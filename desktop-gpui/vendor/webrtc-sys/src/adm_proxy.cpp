@@ -16,6 +16,8 @@
 
 #include "livekit/adm_proxy.h"
 
+#include <atomic>
+
 #include "api/audio/audio_device.h"
 #include "api/audio/create_audio_device_module.h"
 #include "api/make_ref_counted.h"
@@ -27,6 +29,71 @@
 #include "sdk/android/native_api/audio_device_module/audio_device_android.h"
 #include "sdk/android/native_api/base/init.h"
 #endif
+
+namespace livekit_ffi {
+
+namespace {
+using CaptureHookFn = void (*)(int16_t* samples, size_t frames, size_t channels, uint32_t rate);
+std::atomic<CaptureHookFn> g_capture_hook{nullptr};
+}  // namespace
+
+int32_t CaptureFilter::RecordedDataIsAvailable(
+    const void* audioSamples, size_t nSamples, size_t nBytesPerSample,
+    size_t nChannels, uint32_t samplesPerSec, uint32_t totalDelayMS,
+    int32_t clockDrift, uint32_t currentMicLevel, bool keyPressed,
+    uint32_t& newMicLevel) {
+  return RecordedDataIsAvailable(audioSamples, nSamples, nBytesPerSample, nChannels,
+                                 samplesPerSec, totalDelayMS, clockDrift, currentMicLevel,
+                                 keyPressed, newMicLevel, std::nullopt);
+}
+
+int32_t CaptureFilter::RecordedDataIsAvailable(
+    const void* audioSamples, size_t nSamples, size_t nBytesPerSample,
+    size_t nChannels, uint32_t samplesPerSec, uint32_t totalDelayMS,
+    int32_t clockDrift, uint32_t currentMicLevel, bool keyPressed,
+    uint32_t& newMicLevel, std::optional<int64_t> estimatedCaptureTimeNS) {
+  if (!inner) return 0;
+  CaptureHookFn hook = g_capture_hook.load(std::memory_order_acquire);
+  if (hook && nBytesPerSample == nChannels * sizeof(int16_t)) {
+    scratch_.assign(static_cast<const int16_t*>(audioSamples),
+                    static_cast<const int16_t*>(audioSamples) + nSamples * nChannels);
+    hook(scratch_.data(), nSamples, nChannels, samplesPerSec);
+    audioSamples = scratch_.data();
+  }
+  return inner->RecordedDataIsAvailable(audioSamples, nSamples, nBytesPerSample, nChannels,
+                                        samplesPerSec, totalDelayMS, clockDrift,
+                                        currentMicLevel, keyPressed, newMicLevel,
+                                        estimatedCaptureTimeNS);
+}
+
+int32_t CaptureFilter::NeedMorePlayData(size_t nSamples, size_t nBytesPerSample,
+                                        size_t nChannels, uint32_t samplesPerSec,
+                                        void* audioSamples, size_t& nSamplesOut,
+                                        int64_t* elapsed_time_ms, int64_t* ntp_time_ms) {
+  if (!inner) {
+    nSamplesOut = 0;
+    return 0;
+  }
+  return inner->NeedMorePlayData(nSamples, nBytesPerSample, nChannels, samplesPerSec,
+                                 audioSamples, nSamplesOut, elapsed_time_ms, ntp_time_ms);
+}
+
+void CaptureFilter::PullRenderData(int bits_per_sample, int sample_rate,
+                                   size_t number_of_channels, size_t number_of_frames,
+                                   void* audio_data, int64_t* elapsed_time_ms,
+                                   int64_t* ntp_time_ms) {
+  if (inner) {
+    inner->PullRenderData(bits_per_sample, sample_rate, number_of_channels,
+                          number_of_frames, audio_data, elapsed_time_ms, ntp_time_ms);
+  }
+}
+
+}  // namespace livekit_ffi
+
+// Hoffle: Rust sets or clears (null) the capture hook. Cleared = nothing is copied or changed.
+extern "C" void hoffle_set_capture_hook(void (*hook)(int16_t*, size_t, size_t, uint32_t)) {
+  livekit_ffi::g_capture_hook.store(hook, std::memory_order_release);
+}
 
 namespace livekit_ffi {
 
@@ -137,7 +204,8 @@ bool AdmProxy::EnsurePlatformAdmCreated() {
   // WebRTC registered its audio transport before the ADM existed,
   // pass it along so recorded audio actually reaches the pipeline
   if (audio_transport_) {
-    platform_adm_->RegisterAudioCallback(audio_transport_);
+    capture_filter_.inner = audio_transport_;
+    platform_adm_->RegisterAudioCallback(&capture_filter_);
   }
 
   // Re-apply any device selection made before the ADM existed
@@ -344,7 +412,8 @@ int32_t AdmProxy::RegisterAudioCallback(webrtc::AudioTransport* transport) {
       synthetic_adm_->RegisterAudioCallback(transport);
     }
     if (platform_adm_) {
-      platform_adm_->RegisterAudioCallback(transport);
+      capture_filter_.inner = transport;
+      platform_adm_->RegisterAudioCallback(transport ? &capture_filter_ : nullptr);
     }
     return 0;
   });

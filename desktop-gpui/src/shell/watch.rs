@@ -159,6 +159,8 @@ impl Shell {
                         self.hub.send(json!({ "t": "lounge-set", "key": "queue", "value": { "op": "next", "from": m["url"] } }));
                     }
                 }
+                "theater" => self.toggle_theater(cx),
+                "full" => self.toggle_stage_full(cx),
                 "focus" | "unfocus" => {
                     let on = m["t"].as_str() == Some("focus");
                     if let Some(stage) = self.stage.as_mut() {
@@ -183,7 +185,16 @@ impl Shell {
         if self.watch.ready {
             let film = if spot.is_some() { self.watch_film().cloned().unwrap_or(Value::Null) } else { Value::Null };
             let mode = if spot.is_some_and(|f| f.4) { "focus" } else { "tile" };
-            let text = json!({ "watch": film, "mode": mode, "viewers": viewers, "clockOffset": (self.hub_now() - chrono::Utc::now().timestamp_millis() as f64).round(), "deafened": self.deafened }).to_string();
+            let ping = crate::voice::PING_MS.load(std::sync::atomic::Ordering::Relaxed);
+            let loss = crate::voice::LOSS_X10.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10.;
+            let latency = json!({
+                "rttMs": ping,
+                "jitterMs": crate::voice::JITTER_X10.load(std::sync::atomic::Ordering::Relaxed) as f64 / 10.,
+                "packetLoss": loss,
+                "quality": if ping > 250 || loss > 10. { "poor" } else if ping > 100 || loss > 3. { "good" } else { "excellent" },
+            });
+            let (theater, full) = self.stage.as_ref().map(|s| (s.theater, s.full)).unwrap_or_default();
+            let text = json!({ "watch": film, "mode": mode, "viewers": viewers, "latency": latency, "theater": theater, "full": full, "delayMs": super::settings::load_mic().delay_ms, "clockOffset": (self.hub_now() - chrono::Utc::now().timestamp_millis() as f64).round(), "deafened": self.deafened }).to_string();
             if self.watch.sent.as_ref() != Some(&text)
                 && let Some(view) = &self.watch.view
             {
@@ -264,7 +275,7 @@ impl Shell {
     }
 
     /// The focused film: the picture's box (`.voice-focus-main`) the page fills.
-    pub(super) fn render_watch_focus(&self, w: f32, h: f32) -> AnyElement {
+    pub(super) fn render_watch_focus(&self, w: f32, h: f32, _full: bool) -> AnyElement {
         self.watch_box(w, h, true)
     }
 

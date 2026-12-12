@@ -181,7 +181,6 @@ impl Captioner {
             let engine: id = msg_send![class!(AVAudioEngine), alloc];
             let engine: id = msg_send![engine, init];
             let input: id = msg_send![engine, inputNode];
-            let format: id = msg_send![input, outputFormatForBus: 0usize];
             let feed = shared.clone();
             let tap = block::ConcreteBlock::new(move |buffer: id, _when: id| {
                 let request = *feed.request.lock().unwrap();
@@ -190,10 +189,16 @@ impl Captioner {
                 }
             })
             .copy();
-            let _: () = msg_send![input, installTapOnBus: 0usize bufferSize: 1024u32 format: format block: &*tap];
-            let _: () = msg_send![engine, prepare];
+            // A format clash (AirPods switching to call mode as the mic opens) raises an
+            // Objective-C exception that would abort the app; treat it as "would not start".
             let mut error: id = nil;
-            let started: bool = msg_send![engine, startAndReturnError: &mut error];
+            let started = objc_exception::r#try(|| {
+                let _: () = msg_send![input, installTapOnBus: 0usize bufferSize: 1024u32 format: nil block: &*tap];
+                let _: () = msg_send![engine, prepare];
+                let ok: bool = msg_send![engine, startAndReturnError: &mut error];
+                ok
+            })
+            .unwrap_or(false);
             if !started {
                 crate::trace("speech: the audio engine would not start".to_string());
                 let _: () = msg_send![input, removeTapOnBus: 0usize];

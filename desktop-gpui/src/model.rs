@@ -28,6 +28,10 @@ pub struct User {
     pub lastfm_username: Option<String>,
     /// Features hidden on this account (Appearance → Extras → Features).
     pub disabled_modules: Vec<String>,
+    /// Your own cosmetics (nameplate, avatar frame, name style): shown on your footer card.
+    pub nameplate: String,
+    pub avatar_frame: String,
+    pub profile_style: Option<serde_json::Value>,
     /// "simple" or "full" (users.ui_mode): which interface this account uses.
     pub ui_mode: Option<String>,
     /// The site lets this account make invites wherever it is (user.canInvite).

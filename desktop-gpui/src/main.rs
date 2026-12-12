@@ -3,6 +3,7 @@
 mod voice_clip;
 mod video_clip;
 mod recorder;
+mod mic_chain;
 mod mic_test;
 mod speech;
 mod e2ee;
@@ -194,6 +195,22 @@ impl Render for Root {
 }
 
 fn main() {
+    // A panic inside an AppKit callback aborts with no message; keep the reason and backtrace in
+    // ~/Library/Logs/Hoffle GPUI/crash.log so a crash on the owner's Mac can be read afterwards.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if let Some(dir) = dirs::home_dir().map(|h| h.join("Library/Logs/Hoffle GPUI")) {
+            let _ = std::fs::create_dir_all(&dir);
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let trace = std::backtrace::Backtrace::force_capture();
+            let line = format!("--- {at}\n{info}\n{trace}\n");
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("crash.log")) {
+                let _ = f.write_all(line.as_bytes());
+            }
+        }
+        default_hook(info);
+    }));
     let app = Application::new().with_assets(assets::Assets).with_http_client(std::sync::Arc::new(images::Fetcher::new()));
     // Clicking the dock icon of a hidden Hoffle brings it back (Electron's "activate").
     app.on_reopen(|cx| cx.activate(true));
@@ -256,6 +273,16 @@ fn main() {
                 }
             })
             .ok();
+        if std::env::var_os("HOFFLE_DEV_AUDIO_PROBE").is_some() {
+            for (id, uid, name, rate, i, o) in mic_test::describe_devices() {
+                eprintln!("coreaudio {id} uid={uid} name={name} rate={rate} in={i} out={o}");
+            }
+            let (ins, outs) = voice::list_devices();
+            eprintln!("libwebrtc inputs: {ins:?}");
+            eprintln!("libwebrtc outputs: {outs:?}");
+            eprintln!("saved: {:?}", voice::load_prefs());
+            std::process::exit(0);
+        }
         if std::env::var_os("HOFFLE_DEV_DESKTOP_PROBE").is_some() {
             desktop::probe();
         }

@@ -9,7 +9,7 @@ use crate::theme::Theme;
 use crate::ui;
 
 /// The winkies an MSN-themed message can carry (msn-chrome.tsx MSN_WINKS): id, name, emoji.
-const WINKS: [(&str, &str, &str); 39] = [
+pub(super) const WINKS: [(&str, &str, &str); 39] = [
     ("kiss", "Kiss", "💋"), ("heart", "Heart", "💗"), ("laugh", "Laughing Face", "😆"), ("laughing-girl", "Laughing Girl", "🤣"),
     ("guitar-smash", "Guitar Smash", "🎸"), ("frog", "Frog", "🐸"), ("bow", "Bow", "🙇"), ("knock", "Knock", "✊"),
     ("dancing-pig", "Dancing Pig", "🐷"), ("love-letter", "Love Letter", "💌"), ("birthday", "Birthday Cake", "🎂"),

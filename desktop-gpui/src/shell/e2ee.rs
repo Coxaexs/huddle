@@ -183,6 +183,11 @@ impl Shell {
         cx.notify();
     }
 
+    /// The dialog is up (link players, which sit above GPUI's drawing, hide meanwhile).
+    pub(super) fn e2ee_dialog_open(&self) -> bool {
+        self.prompts.e2ee.as_ref().is_some_and(|e| e.open.is_some())
+    }
+
     pub(super) fn e2ee_escape(&mut self, cx: &mut Context<Self>) -> bool {
         if let Some(state) = self.prompts.e2ee.as_mut()
             && state.open.take().is_some()
@@ -231,7 +236,7 @@ impl Shell {
         let key = if bundle.ready { "header.e2eeActive" } else { "header.e2eePending" };
         let weight = if bundle.ready { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
         let dot = if self.prompts.e2ee.as_ref().and_then(|e| e.status.as_ref()).is_some_and(|s| s.has_backup && !s.matches_this_device) { 10. } else { 0. };
-        px(14. + 2. + 16. + 11. + 4. + dot) + ui::text_width(window, &t(key), weight, 11.)
+        px(8. + 2. + 16. + 11. + 4. + dot) + ui::text_width(window, &t(key), weight, 11.)
     }
 
     fn e2ee_input(&self, at: Where) -> Option<Entity<TextInput>> {

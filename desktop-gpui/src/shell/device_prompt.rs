@@ -48,9 +48,14 @@ fn device_name(label: &str) -> String {
     label.to_string()
 }
 
-/// The real devices: not the "default" alias.
+/// The real devices: not the "default" alias, and not the private aggregates macOS makes on its own
+/// while an audio engine runs (CADefaultDeviceAggregate-…, voice-processing ones), which come and go
+/// without anyone plugging anything in.
 fn real(list: Devices) -> Devices {
-    list.into_iter().filter(|(id, _)| id != "default" && id != "communications" && !id.is_empty()).collect()
+    list.into_iter()
+        .filter(|(id, _)| id != "default" && id != "communications" && !id.is_empty())
+        .filter(|(_, name)| !name.starts_with("CADefaultDeviceAggregate") && !name.starts_with("VPAUAggregateAudioDevice") && !name.contains("Aggregate-"))
+        .collect()
 }
 
 impl Shell {

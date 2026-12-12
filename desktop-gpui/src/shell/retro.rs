@@ -15,6 +15,9 @@ use crate::ui::icon;
 
 #[path = "msn_today.rs"]
 mod msn_today;
+#[path = "msn_extras.rs"]
+mod msn_extras;
+pub(in crate::shell) use msn_extras::square_picture;
 
 /// Which menu of the bar is open (0 = none, n = the nth).
 static MENU: AtomicUsize = AtomicUsize::new(0);
@@ -48,6 +51,8 @@ enum Act {
     SignOut,
     Next,
     Prev,
+    Nudge,
+    Sounds,
     Noop,
 }
 
@@ -100,6 +105,36 @@ impl Shell {
                 let to = if act == Act::Next { (at + 1) % n } else { (at + n - 1) % n };
                 self.open_channel(text[to].clone(), cx);
             }
+            Act::Nudge => {
+                // sendNudge: a message carrying {nudge:true}, at most once every 10 seconds.
+                static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+                let Some(channel) = self.channel_id.clone() else { return };
+                {
+                    let mut last = LAST.lock().unwrap();
+                    if last.is_some_and(|at| at.elapsed().as_secs() < 10) {
+                        return;
+                    }
+                    *last = Some(std::time::Instant::now());
+                }
+                let client = self.client.clone();
+                cx.spawn(async move |this, cx| {
+                    let result = cx.background_executor().spawn(async move { client.send_payload(&channel, "sent a nudge!", serde_json::json!({ "nudge": true })) }).await;
+                    this.update(cx, |this, cx| {
+                        match result {
+                            Ok(message) => {
+                                crate::sounds::msn("nudge");
+                                Shell::retro_shake(cx);
+                                this.add_message(message, cx);
+                            }
+                            Err(err) => this.status = Some(format!("Not sent: {err}").into()),
+                        }
+                        cx.notify();
+                    })
+                    .ok();
+                })
+                .detach();
+            }
+            Act::Sounds => msn_extras::SOUNDS_OPEN.store(true, Ordering::Relaxed),
             Act::Noop => {}
         }
         cx.notify();
@@ -167,10 +202,10 @@ impl Shell {
         let voice = self.retro_in_voice();
         if skin == "msn" {
             vec![
-                (t("retro.msn.menu.file"), vec![item(t("retro.msn.myPicture"), Act::Noop, false, None), item(t("msnToday.title"), Act::Today, true, None), sep(), item(t("retro.msn.signOut"), Act::SignOut, true, None)]),
+                (t("retro.msn.menu.file"), vec![item(t("retro.msn.myPicture"), Act::Settings, true, None), item(t("msnToday.title"), Act::Today, true, None), sep(), item(t("retro.msn.signOut"), Act::SignOut, true, None)]),
                 (t("retro.msn.menu.contacts"), vec![item(t("retro.msn.searchContact"), Act::Search, true, None), item(t("retro.msn.showContactList"), Act::Members, true, Some(self.members_open))]),
-                (t("retro.msn.menu.actions"), vec![item(t("retro.msn.sendNudge"), Act::Noop, false, None), sep(), item(t("retro.msn.muteMic"), Act::Mute, voice, Some(self.muted)), item(t("retro.msn.leaveCall"), Act::Leave, voice, None)]),
-                (t("retro.msn.menu.tools"), vec![item(t("retro.msn.sounds"), Act::Noop, false, None), item(t("retro.msn.options"), Act::Settings, true, None)]),
+                (t("retro.msn.menu.actions"), vec![item(t("retro.msn.sendNudge"), Act::Nudge, self.channel_id.is_some(), None), sep(), item(t("retro.msn.muteMic"), Act::Mute, voice, Some(self.muted)), item(t("retro.msn.leaveCall"), Act::Leave, voice, None)]),
+                (t("retro.msn.menu.tools"), vec![item(t("retro.msn.sounds"), Act::Sounds, true, None), item(t("retro.msn.options"), Act::Settings, true, None)]),
                 (t("retro.msn.menu.help"), vec![item(t("retro.msn.shortcuts"), Act::Shortcuts, true, None)]),
             ]
         } else {
@@ -497,8 +532,11 @@ impl Shell {
         // The contact list gets Messenger's "What's New" box and the banner strip under it.
         let members = members.map(|m| div().w(px(250.)).h_full().flex_none().flex().flex_col().child(div().flex_1().min_h_0().flex().child(m)).child(self.msn_whats_new()).child(self.msn_ad(cx)).into_any_element());
         let body = div().flex_1().min_h_0().w_full().flex().child(side).children(centre).children(members);
+        let (dx, dy) = Self::shake_offset();
         vec![div()
             .relative()
+            .left(px(dx))
+            .top(px(dy))
             .flex_1()
             .min_w_0()
             .h_full()
@@ -508,6 +546,8 @@ impl Shell {
             .child(self.retro_menubar("msn", cx))
             .child(body)
             .children(self.menu_scrim(cx))
+            .children(self.msn_toasts(cx))
+            .children(self.msn_sounds_dialog(cx))
             .children(msn_today::render(&self.retro_today(), cx))
             .into_any_element()]
     }

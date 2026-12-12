@@ -26,6 +26,7 @@ mod games;
 mod listen_along;
 mod play_together;
 mod blahaj;
+mod hoffy_motion;
 mod now_playing;
 mod rota;
 mod voice_card;
@@ -94,6 +95,7 @@ mod simple_settings;
 mod switcher;
 mod help;
 mod role_picker;
+mod conn_modal;
 mod dmove;
 mod extras;
 mod settings_invites;
@@ -550,6 +552,7 @@ pub struct Shell {
     prompt_sub: Option<gpui::Subscription>,
     dev_invite_done: bool,
     dev_np_room: Option<String>,
+    hoffies: std::cell::RefCell<HashMap<String, Entity<hoffy_motion::HoffyView>>>,
     thread: Option<thread::Thread>,
     /// Thread replies already counted on their root (the hub and the send both report them).
     counted_replies: HashSet<String>,
@@ -586,6 +589,13 @@ impl EventEmitter<ShellEvent> for Shell {}
 const TYPING_SHOWN_FOR: Duration = Duration::from_secs(6);
 
 impl Shell {
+    /// `<Hoffy motion=…>`: one animated mascot per place (`key`), created on first use.
+    pub(super) fn hoffy(&self, key: &str, face: &str, pose: &str, size: f32, motion: hoffy_motion::Motion, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let id = format!("{key}|{face}|{pose}|{size}");
+        let view = self.hoffies.borrow_mut().entry(id).or_insert_with(|| cx.new(|cx| hoffy_motion::HoffyView::new(face, pose, size, motion, cx))).clone();
+        view.into_any_element()
+    }
+
     pub fn new(client: Client, me: User, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::e2ee::init(&me.id);
         { let c = client.clone(); std::thread::spawn(move || crate::e2ee::ensure_registered(&c)); }
@@ -919,6 +929,7 @@ impl Shell {
             prompt_sub: None,
             dev_invite_done: false,
             dev_np_room: None,
+            hoffies: Default::default(),
             thread: None,
             counted_replies: HashSet::new(),
             viewer_spot: profile_card::spot(),
@@ -1600,8 +1611,12 @@ impl Shell {
                 match result {
                     // The hub echoes the message to every tab, this one included; add it now in case
                     // the socket is down, and the echo is dropped as a duplicate.
-                    Ok(message) => this.add_message(message, cx),
+                    Ok(message) => {
+                        crate::sounds::msn("send");
+                        this.add_message(message, cx)
+                    }
                     Err(err) => {
+                        crate::sounds::msn("error");
                         this.status = Some(format!("Not sent: {err}").into());
                         this.composer.update(cx, |input, cx| input.set_value(text, cx));
                     }
@@ -1638,6 +1653,14 @@ impl Shell {
         };
         if list.iter().any(|m| m.id == message.id) {
             return;
+        }
+        // MSN skin: its message / nudge sounds for what others send (msn-sounds.ts).
+        if crate::theme::retro_skin() == Some("msn") && message.user_id.as_deref() != Some(self.me.id.as_str()) {
+            let nudge = message.payload.as_ref().and_then(|p| p.get("nudge")).and_then(Value::as_bool) == Some(true);
+            crate::sounds::msn(if nudge { "nudge" } else { "message" });
+            if nudge {
+                Self::retro_shake(cx);
+            }
         }
         if let Some(user) = &message.user_id
             && let Some(typing) = self.typing.get_mut(&channel)
@@ -1700,6 +1723,8 @@ impl Shell {
                     self.join_voice(room, cx);
                 }
                 self.online = strings(value.get("online"));
+                let online = self.online.clone();
+                self.msn_presence(&online, cx);
                 self.set_all_session_notes(value.get("sessionNotes"));
                 self.set_room_watches(value.get("watching"));
                 self.forced_mutes = strings(value.get("forcedMutes"));
@@ -1721,7 +1746,11 @@ impl Shell {
                     self.fetch_messages(open, None, cx);
                 }
             }
-            "presence" => self.online = strings(value.get("online")),
+            "presence" => {
+                let online = strings(value.get("online"));
+                self.msn_presence(&online, cx);
+                self.online = online;
+            }
             "play" => self.on_play_event(&value, cx),
             "room-watch" => self.watch_room(&value),
             "session-notes" => self.set_session_notes(channel.as_deref().unwrap_or_default(), value.get("state").cloned()),
@@ -2039,6 +2068,7 @@ impl Shell {
     /// The central mic gate (use-voice.ts): with push to talk the mic is live only while its key
     /// is held, otherwise while not muted.
     pub(super) fn apply_mic(&mut self) {
+        settings::apply_mic_chain(&settings::load_mic());
         if self.call.is_none() {
             return;
         }

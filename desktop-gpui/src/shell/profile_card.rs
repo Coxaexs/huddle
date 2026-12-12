@@ -882,7 +882,9 @@ impl Shell {
                 .when(!pride.is_empty(), |d| d.child(div().pt(px(4.)).flex().flex_wrap().gap(px(6.)).children(pride)))
         });
         // `.profile-achievements-shelf`: their pinned achievements, each opening their board.
-        let defs: Vec<super::achievements::Def> = m.achievement_showcase.iter().filter_map(|id| super::achievements::find_def(id)).collect();
+        // `useModuleOn("achievements")`: nothing while the module is off.
+        let achievements_on = !self.me.disabled_modules.iter().any(|d| d == "achievements");
+        let defs: Vec<super::achievements::Def> = if achievements_on { m.achievement_showcase.iter().filter_map(|id| super::achievements::find_def(id)).collect() } else { Vec::new() };
         let achievements = (!defs.is_empty()).then(|| {
             let target = (m.id.clone(), m.display_name_or_name());
             let open_board = |target: (String, String)| cx.listener(move |this, _, _, cx| {

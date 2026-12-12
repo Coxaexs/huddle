@@ -231,7 +231,7 @@ impl Shell {
             );
         }
         if live && !lines.is_empty() {
-            let sbtn = |id: String, label: String, tip: String| div().id(SharedString::from(id)).px(px(8.)).py(px(2.)).rounded(px(6.)).border_1().border_color(Theme::ink()).cursor_pointer().tooltip(ui::tooltip(tip)).child(label);
+            let sbtn = |id: String, label: String, tip: String| div().id(SharedString::from(id)).flex_none().whitespace_nowrap().px(px(8.)).py(px(2.)).rounded(px(6.)).border_1().border_color(Theme::ink()).cursor_pointer().tooltip(ui::tooltip(tip)).child(label);
             let mid = message.id.clone();
             let nudge = |id: String, label: &'static str, tip: String, delta: f64, key: String, cx: &mut Context<Self>| {
                 sbtn(id, label.to_string(), tip).on_click(cx.listener(move |this, _, _, cx| {
@@ -248,7 +248,7 @@ impl Shell {
                 .line_height(px(18.))
                 .text_color(Hsla::from(Theme::ink()).opacity(0.9))
                 .child(nudge(format!("lyr-later-{mid}"), "\u{2212}1s", t("music.lyrics.laterTitle"), -1., key.clone(), cx))
-                .child(div().min_w(px(52.)).flex().justify_center().child(if offset != 0. { format!("{}{}s", if offset > 0. { "+" } else { "" }, offset) } else { t("music.lyrics.inSync") }))
+                .child(div().min_w(px(52.)).flex_none().whitespace_nowrap().flex().justify_center().child(if offset != 0. { format!("{}{}s", if offset > 0. { "+" } else { "" }, offset) } else { t("music.lyrics.inSync") }))
                 .child(nudge(format!("lyr-earlier-{mid}"), "+1s", t("music.lyrics.earlierTitle"), 1., key.clone(), cx));
             if offset != 0. {
                 bar = bar.child(nudge(format!("lyr-reset-{mid}"), "", t("music.lyrics.resetTitle"), 0., key.clone(), cx).child(t("music.lyrics.reset")));

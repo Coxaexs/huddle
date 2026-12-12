@@ -246,6 +246,20 @@ impl TextArea {
         self.scroll_y = px(0.);
     }
 
+    /// A range kept inside the text and on character boundaries: a stale selection (the text changed
+    /// under it, or a masked field's dots were counted) must never slice a multi-byte letter in two.
+    fn valid_range(&self, range: Range<usize>) -> Range<usize> {
+        let fix = |mut i: usize| {
+            i = i.min(self.content.len());
+            while !self.content.is_char_boundary(i) {
+                i -= 1;
+            }
+            i
+        };
+        let (start, end) = (fix(range.start), fix(range.end));
+        start..end.max(start)
+    }
+
     fn cursor(&self) -> usize {
         if self.selection_reversed { self.selected_range.start } else { self.selected_range.end }
     }
@@ -361,11 +375,11 @@ impl TextArea {
         cx.notify();
     }
     fn line_start(&mut self, _: &LineStart, _: &mut Window, cx: &mut Context<Self>) {
-        let start = self.content[..self.cursor()].rfind('\n').map_or(0, |i| i + 1);
+        let start = self.content[..self.valid_range(self.cursor()..self.cursor()).start].rfind('\n').map_or(0, |i| i + 1);
         self.move_to(start, cx);
     }
     fn line_end(&mut self, _: &LineEnd, _: &mut Window, cx: &mut Context<Self>) {
-        let from = self.cursor();
+        let from = self.valid_range(self.cursor()..self.cursor()).start;
         let end = self.content[from..].find('\n').map_or(self.content.len(), |i| from + i);
         self.move_to(end, cx);
     }
@@ -520,6 +534,7 @@ impl EntityInputHandler for TextArea {
     }
     fn replace_text_in_range(&mut self, range_utf16: Option<Range<usize>>, new_text: &str, _: &mut Window, cx: &mut Context<Self>) {
         let range = range_utf16.as_ref().map(|r| self.range_from_utf16(r)).or(self.marked_range.clone()).unwrap_or(self.selected_range.clone());
+        let range = self.valid_range(range);
         self.content = (self.content[..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         let at = range.start + new_text.len();
         self.selected_range = at..at;
@@ -531,6 +546,7 @@ impl EntityInputHandler for TextArea {
     }
     fn replace_and_mark_text_in_range(&mut self, range_utf16: Option<Range<usize>>, new_text: &str, new_selected: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
         let range = range_utf16.as_ref().map(|r| self.range_from_utf16(r)).or(self.marked_range.clone()).unwrap_or(self.selected_range.clone());
+        let range = self.valid_range(range);
         self.content = (self.content[..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         self.marked_range = (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
         self.selected_range = new_selected

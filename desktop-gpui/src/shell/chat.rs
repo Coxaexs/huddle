@@ -89,6 +89,11 @@ impl Shell {
                 None if self.is_forum() => d.child(self.render_forum_board(window, cx))
                     .children(self.render_notice(cx))
                     .child(self.render_composer(window, cx)),
+                None if crate::theme::retro_skin() == Some("msn") && self.channel_id.is_some() => d
+                    .child(div().flex_1().min_h_0().flex().flex_col().mr(px(118.)).child(self.render_messages(window, cx)))
+                    .children(self.render_notice(cx))
+                    .child(self.render_composer(window, cx))
+                    .children(self.msn_dp_column(cx)),
                 None => d.child(self.render_messages(window, cx))
                     .children(self.render_notice(cx))
                     .children(self.render_simple_tip(f32::from(self.chat_panel_width(window)) - 2., cx))
@@ -337,7 +342,8 @@ impl Shell {
         } else if let Some(g) = &group {
             crate::i18n::tc("header.dmGroupMembers", g.members.len() as i64, &[])
         } else {
-            tv("header.dmJustYouAnd", &[("name", dm.user.name())])
+            // The web's heading shows no topic for a 1:1 DM (chat-header.tsx: only a group or your notes have one).
+            String::new()
         };
         // In the call: Call View. A call going on without you: Join Call. Otherwise the two starts.
         let in_call = self.dm_call_here(&dm.channel_id);
@@ -380,7 +386,7 @@ impl Shell {
         let gaps = px(8. * labels.len().saturating_sub(1) as f32);
         let calls_natural = natural.iter().fold(px(0.), |a, b| a + *b) + gaps;
         let calls_least = least.iter().fold(px(0.), |a, b| a + *b) + gaps;
-        let heading = name_natural + px(if name.is_empty() { 0. } else { 14. }) + topic_w + self.e2ee_badge_width(window, &dm.channel_id);
+        let heading = name_natural + px(if name.is_empty() || subtitle.is_empty() { 0. } else { 14. }) + topic_w + self.e2ee_badge_width(window, &dm.channel_id);
         let content = self.chat_panel_width(window) - px(2.) - px(16.) - px(12.);
         let room = (content - px(22.) - px(11.) - heading - px(11.)).max(px(0.));
         // 2nd Screen, Mentions, Pins, Saved, Achievements (module on), the member list (not in your
@@ -540,8 +546,8 @@ impl Shell {
                     .when(!name.is_empty(), |d| {
                         d.child(div().flex_none().whitespace_nowrap().font_family(DISPLAY_FONT).text_size(px(16.)).line_height(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::ink()).child(name.clone()))
                     })
-                    .child(div().flex_none().whitespace_nowrap().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(subtitle))
-                    .children(self.render_e2ee_badge(&dm.channel_id, cx)),
+                    .when(!subtitle.is_empty(), |d| d.child(div().flex_none().whitespace_nowrap().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(subtitle.clone())))
+                    .children(self.render_e2ee_badge(&dm.channel_id, cx).map(|b| div().ml(px(if subtitle.is_empty() { -6. } else { 0. })).child(b))),
             )
             .child(right)
     }
@@ -619,7 +625,7 @@ impl Shell {
                 // start of the history is loaded).
                 let empty = self.channel_id.as_ref().and_then(|c| self.messages.get(c)).is_some_and(|l| l.is_empty());
                 match self.channel_id.clone().filter(|_| empty) {
-                    Some(channel_id) => d.child(div().flex_1().child(self.render_intro(&channel_id, self.row_left(window)))),
+                    Some(channel_id) => d.child(div().flex_1().child(self.render_intro(&channel_id, self.row_left(window), cx))),
                     None => d.child(list(self.list.current(), cx.processor(|this, ix: usize, window, cx| this.render_message(ix, window, cx))).flex_1()),
                 }
             })
@@ -983,8 +989,11 @@ impl Shell {
         }
         body = body.children(self.render_thread_link(message, cx));
 
+        // teamspeak.css: 20px avatars with 2px corners; winamp.css: square ones.
+        let skin = crate::theme::retro_skin();
+        let av = if skin == Some("teamspeak") { 20. } else { 36. };
         let gutter: AnyElement = if continuation {
-            div().w(px(36.)).flex_none().into_any_element()
+            div().w(px(av)).flex_none().into_any_element()
         } else {
             let picture = author
                 .and_then(|a| a.picture())
@@ -1010,7 +1019,10 @@ impl Shell {
                 let glyph = author.map(|a| a.avatar.clone()).or(dm_author.as_ref().map(|u| u.avatar.clone())).unwrap_or(message.avatar.clone());
                 let color = author.map(|a| a.color.clone()).or(dm_author.as_ref().map(|u| u.color.clone())).unwrap_or(message.color.clone());
                 let frame = message.user_id.as_ref().map(|id| self.avatar_frame(id)).unwrap_or_default();
-                crate::cosmetics::decorate(ui::avatar(picture.map(|p| self.client.absolute(&p)), &glyph, &color, &message.author, 36.), &frame, 36.)
+                match skin {
+                    Some(s @ ("winamp" | "teamspeak")) => crate::cosmetics::decorate(super::members::retro::square_picture(picture.map(|p| self.client.absolute(&p)), &glyph, &color, &message.author, av, if s == "winamp" { 14. } else { 10. }, if s == "winamp" { 0. } else { 2. }), &frame, av),
+                    _ => crate::cosmetics::decorate(ui::avatar(picture.map(|p| self.client.absolute(&p)), &glyph, &color, &message.author, 36.), &frame, 36.),
+                }
             };
             // The avatar opens their card too.
             match message.user_id.clone().filter(|id| author.is_some() || dm_author.is_some() || *id == self.me.id) {
@@ -1098,7 +1110,7 @@ impl Shell {
         let channel_id = self.channel_id.clone().unwrap_or_default();
         let has_more = self.has_more.get(&channel_id).copied().unwrap_or(true);
         if ix == 0 && !has_more {
-            column = column.child(self.render_intro(&channel_id, row_left));
+            column = column.child(self.render_intro(&channel_id, row_left, cx));
             // With no day line under it, the first message's card starts 32px under the pill.
             if day.is_none() {
                 column = column.child(gap(25.));
@@ -1399,7 +1411,7 @@ impl Shell {
     }
 
     /// `.channel-intro`: Hoffy waving, then the pill that says where the conversation begins.
-    fn render_intro(&self, channel_id: &str, row_left: f32) -> impl IntoElement {
+    fn render_intro(&self, channel_id: &str, row_left: f32, cx: &mut Context<Self>) -> impl IntoElement {
         let (glyph, text) = match self.dm(channel_id) {
             Some(dm) if dm.user.id == self.me.id => ("sticky-note", t("intro.selfDmBanner")),
             Some(dm) if dm.group.is_some() => ("at-sign", tv("intro.groupDmBanner", &[("name", &dm.group.as_ref().map(|g| g.name.clone()).unwrap_or_default())])),
@@ -1419,7 +1431,7 @@ impl Shell {
             .items_start()
             .child(div().flex_none().h(px(40.)))
             // A sized box, so the row's height is right before the picture has loaded.
-            .child(div().flex_none().size(px(64.)).child(gpui::img("images/hoffy-happy-wave.svg").size(px(64.))))
+            .child(div().flex_none().size(px(64.)).child(self.hoffy("intro", "happy", "wave", 64., super::hoffy_motion::Motion::Wave, cx)))
             .child(div().h(px(5.)))
             .child(
                 div()
@@ -1543,7 +1555,8 @@ impl Shell {
                 [a, b] => tv("composer.typingTwo", &[("name1", &(a.1).to_string()), ("name2", &(b.1).to_string())]),
                 _ => tv("composer.typingMany", &[("count", &l.len().to_string())]),
             });
-        let note = typing.or(self.status.as_ref().map(|s| s.to_string())).unwrap_or_default();
+        let msn = crate::theme::retro_skin() == Some("msn") && self.channel_id.is_some();
+        let note = typing.or(self.status.as_ref().map(|s| s.to_string())).unwrap_or_else(|| if msn { self.msn_last_received() } else { String::new() });
         // Simple has no voice-message button: the paper plane shows even when empty.
         let simple = self.simple();
         let empty = self.composer.read(cx).is_empty() && self.pending_files.is_empty() && !simple;
@@ -1675,6 +1688,7 @@ impl Shell {
         let column = simple && vw >= 1100.;
         div()
             .flex_none()
+            .when(msn, |d| d.mr(px(118.)))
             .when(column, |d| d.w_full().max_w(px(952.)).mx_auto())
             .pt(px(8.))
             .px(px(side))
@@ -1686,6 +1700,7 @@ impl Shell {
             .children(self.render_staged(cx))
             .children(self.render_slash(cx))
             .children(reply_bar)
+            .when(msn, |d| d.child(self.msn_format_bar(cx)))
             .child(
                 div()
                     .relative()

@@ -21,6 +21,12 @@ pub(super) struct Stage {
     pub view: &'static str,
     /// The video tile shown large (identity, screen), with the others in a strip under it.
     pub focused: Option<(String, bool)>,
+    /// Videos switched off to save data (Hide), by (identity, screen).
+    pub hidden: std::collections::HashSet<(String, bool)>,
+    /// Theater: the focused share gets the whole stage, no strip under it (`huddle-share-theater`).
+    pub theater: bool,
+    /// Fullscreen (`.voice-focus-main.window-full`): the focused picture over the whole window.
+    pub full: bool,
     composer: Entity<TextArea>,
     _sub: Subscription,
 }
@@ -72,7 +78,7 @@ impl Shell {
         if !self.messages.contains_key(&channel_id) {
             self.fetch_messages(channel_id.clone(), None, cx);
         }
-        self.stage = Some(Stage { channel_id, chat_open: true, view: "grid", focused: None, composer, _sub: sub });
+        self.stage = Some(Stage { channel_id, chat_open: true, view: "grid", focused: None, hidden: Default::default(), theater: theater_saved(), full: false, composer, _sub: sub });
         cx.notify();
     }
 
@@ -419,13 +425,17 @@ impl Shell {
                 }))
                 .into_any_element();
         }
+        let hidden = self.stage.as_ref().is_some_and(|s| s.hidden.contains(&key));
+        let hide_key = key.clone();
         div()
             .id(SharedString::from(format!("video-{identity}-{screen}")))
-            .cursor_pointer()
-            .tooltip(ui::tooltip("Click to focus"))
+            .group("video-tile")
+            .when(!hidden, |d| d.cursor_pointer().tooltip(ui::tooltip("Click to focus")))
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(stage) = this.stage.as_mut() {
-                    stage.focused = Some(key.clone());
+                    if !stage.hidden.contains(&key) {
+                        stage.focused = Some(key.clone());
+                    }
                     cx.notify();
                 }
             }))
@@ -447,8 +457,59 @@ impl Shell {
                     .rounded(px(14.))
                     .overflow_hidden()
                     .bg(gpui::black())
-                    .children(picture.map(|p| gpui::img(gpui::ImageSource::Render(p)).size_full().object_fit(gpui::ObjectFit::Contain))),
+                    .when(!hidden, |d| d.children(picture.map(|p| gpui::img(gpui::ImageSource::Render(p)).size_full().object_fit(gpui::ObjectFit::Contain))))
+                    // `.video-hidden-placeholder`: what is there once it is hidden.
+                    .when(hidden, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .bg(crate::theme::mix(Theme::panel(), 0.92, gpui::black()))
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(4.))
+                                .text_size(px(13.))
+                                .line_height(px(19.5))
+                                .text_color(Theme::muted())
+                                .child(ui::icon("eye-off", 22., Theme::muted()))
+                                .child(if screen { "Screen share hidden" } else { "Camera hidden" })
+                                .child(div().text_size(px(11.)).line_height(px(16.5)).opacity(0.8).child("Not using your data")),
+                        )
+                    }),
             )
+            // `.video-hide-btn`: top right, on hover (always while hidden).
+            .when(!mine, |d| {
+                d.child(
+                    div()
+                        .id(SharedString::from(format!("hide-{identity}-{screen}")))
+                        .absolute()
+                        .top(px(8.))
+                        .right(px(8.))
+                        .px(px(8.))
+                        .py(px(3.))
+                        .rounded_full()
+                        .bg(gpui::hsla(0., 0., 0., 0.55))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .text_size(px(11.))
+                        .line_height(px(16.5))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(gpui::white())
+                        .cursor_pointer()
+                        .opacity(if hidden { 1. } else { 0. })
+                        .group_hover("video-tile", |s| s.opacity(1.))
+                        .tooltip(ui::tooltip(if hidden { format!("Show this {} again", if screen { "screen share" } else { "camera" }) } else { format!("Stop receiving this {} (saves data)", if screen { "screen share" } else { "camera" }) }))
+                        .child(ui::icon(if hidden { "eye" } else { "eye-off" }, 14., gpui::white()))
+                        .child(if hidden { "Show" } else { "Hide" })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.hide_video(hide_key.clone(), !hidden, cx);
+                        })),
+                )
+            })
             .child(
                 div().absolute().left(px(10.)).bottom(px(10.)).child(
                     div()
@@ -481,94 +542,12 @@ impl Shell {
     /// with LIVE, whose it is, who is watching and full screen while the mouse is on it, the
     /// streamer's name at the bottom left, and the film strip of every tile under it.
     fn render_focus(&self, key: &(String, bool), videos: &[(String, bool, String)], people: &[VoiceParticipant], width: f32, height: f32, cx: &mut Context<Self>) -> AnyElement {
-        let picture = self.videos.get(key).cloned();
-        let connection = key.0.split('|').nth(1).unwrap_or("");
-        let person = people.iter().find(|p| p.connection_id == connection);
-        let name = person.map(|p| p.name().to_string()).unwrap_or_default();
         let white: Hsla = gpui::white().into();
         let red = rgb(0xed4245);
-        let main_h = height - 100. - 12.;
-        let small_button = |id: &'static str, glyph: &'static str| {
-            div()
-                .id(id)
-                .px(px(8.))
-                .py(px(4.))
-                .rounded(px(6.))
-                .bg(white.opacity(0.15))
-                .child(ui::icon(glyph, 15., gpui::white()))
-        };
-        let main = div()
-            .id("voice-focus-main")
-            .group("voice-focus-main")
-            .relative()
-            .flex_none()
-            .w(px(width))
-            .h(px(main_h))
-            .rounded(px(14.))
-            .bg(gpui::black())
-            .border_1()
-            .border_color(rgba(0xffffff12))
-            .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.45), offset: gpui::point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(0.) }])
-            .overflow_hidden()
-            .cursor_pointer()
-            .tooltip(ui::tooltip("Click to return to the grid"))
-            .on_click(cx.listener(|this, _, _, cx| {
-                if let Some(stage) = this.stage.as_mut() {
-                    stage.focused = None;
-                    cx.notify();
-                }
-            }))
-            .children(picture.map(|p| gpui::img(gpui::ImageSource::Render(p)).size_full().object_fit(gpui::ObjectFit::Contain)))
-            .child(
-                div()
-                    .absolute()
-                    .top(px(11.))
-                    .right(px(15.))
-                    .opacity(0.)
-                    .group_hover("voice-focus-main", |s| s.opacity(1.))
-                    .px(px(12.))
-                    .py(px(6.))
-                    .rounded_full()
-                    .bg(gpui::hsla(0., 0., 0., 0.65))
-                    .border_1()
-                    .border_color(white.opacity(0.1))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .line_height(px(18.))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(gpui::white())
-                    .child(div().px(px(6.)).py(px(2.)).rounded(px(4.)).bg(red).text_size(px(10.)).line_height(px(10.)).font_weight(FontWeight::BLACK).child(String::from("LIVE")))
-                    .child(div().max_w(px(200.)).truncate().child(tv("voiceStage.screenShare", &[("name", &(name).to_string())])))
-                    .child(small_button("focus-viewers", "users"))
-                    .child(small_button("focus-full", "maximize-2")),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .left(px(16.))
-                    .bottom(px(11.))
-                    .opacity(0.)
-                    .group_hover("voice-focus-main", |s| s.opacity(1.))
-                    .px(px(14.))
-                    .py(px(6.))
-                    .rounded(px(8.))
-                    .bg(gpui::hsla(0., 0., 0., 0.78))
-                    .border_1()
-                    .border_color(white.opacity(0.12))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(13.))
-                    .line_height(px(19.5))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(gpui::white())
-                    .child(ui::icon("monitor", 14., white.opacity(0.9)))
-                    .child(name.clone()),
-            );
+        let theater = self.stage.as_ref().is_some_and(|s| s.theater);
+        let main_h = if theater { height } else { height - 100. - 12. };
         let is_watch = key.0 == super::watch::WATCH_KEY;
-        let main = if is_watch { self.render_watch_focus(width, main_h) } else { main.into_any_element() };
+        let main = self.focus_main(key, people, width, main_h, false, cx);
         // `.voice-filmstrip`: 135x88 tiles, 10px apart.
         let mut strip = div().flex_none().mt(px(12.)).px(px(2.)).py(px(6.)).flex().gap(px(10.));
         for (identity, screen, _) in videos {
@@ -690,7 +669,165 @@ impl Shell {
                     .child(div().mt(px(6.)).text_size(px(11.)).line_height(px(16.5)).text_color(Theme::ink()).opacity(0.8).child(super::sidebar::duration(elapsed))),
             );
         }
-        div().w(px(width)).flex().flex_col().child(main).child(strip).into_any_element()
+        div().w(px(width)).flex().flex_col().child(main).when(!theater, |d| d.child(strip)).into_any_element()
+    }
+
+    /// The focused tile's picture, its bar and its name: in the stage, or over the whole window (full).
+    pub(super) fn focus_main(&self, key: &(String, bool), people: &[VoiceParticipant], width: f32, main_h: f32, full: bool, cx: &mut Context<Self>) -> AnyElement {
+        if key.0 == super::watch::WATCH_KEY {
+            return self.render_watch_focus(width, main_h, full);
+        }
+        let picture = self.videos.get(key).cloned();
+        let connection = key.0.split('|').nth(1).unwrap_or("");
+        let person = people.iter().find(|p| p.connection_id == connection);
+        let name = person.map(|p| p.name().to_string()).unwrap_or_default();
+        let white: Hsla = gpui::white().into();
+        let red = rgb(0xed4245);
+        let small_button = |id: &'static str, glyph: &'static str| {
+            div()
+                .id(id)
+                .px(px(8.))
+                .py(px(4.))
+                .rounded(px(6.))
+                .bg(white.opacity(0.15))
+                .child(ui::icon(glyph, 15., gpui::white()))
+        };
+        // The connection pill (`Activity` and the round trip, green / amber / rose) opens the connection card.
+        let ping = crate::voice::PING_MS.load(std::sync::atomic::Ordering::Relaxed);
+        let loss = crate::voice::LOSS_X10.load(std::sync::atomic::Ordering::Relaxed) as f32 / 10.;
+        let quality: Hsla = if ping > 250 || loss > 10. { rgb(0xfb7185).into() } else if ping > 100 || loss > 3. { rgb(0xfbbf24).into() } else { rgb(0x34d399).into() };
+        let conn_open = self.extras.conn.open && self.extras.conn.below;
+        let latency_pill = div()
+            .relative()
+            .child(
+                div()
+                    .id("focus-latency")
+                    .px(px(10.))
+                    .py(px(4.))
+                    .rounded_full()
+                    .bg(gpui::hsla(0., 0., 0., if conn_open { 0.75 } else { 0.5 }))
+                    .border_1()
+                    .border_color(white.opacity(0.1))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .font_family(crate::theme::MONO_FONT)
+                    .text_size(px(12.))
+                    .line_height(px(16.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(gpui::white())
+                    .cursor_pointer()
+                    .tooltip(ui::tooltip("Stream Connection & Latency"))
+                    .child(ui::icon("activity", 13., quality))
+                    .child(if ping > 0 { format!("{ping}ms") } else { "\u{2014}".to_string() })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.extras.conn.below = true;
+                        this.conn_modal_toggle(cx);
+                    })),
+            )
+            .children(self.render_conn_modal(true, cx));
+        // Stop receiving this video (a remote camera or screen share).
+        let mine = self.connection_id.as_deref().is_some_and(|c| key.0.ends_with(&format!("|{c}")));
+        let hide_key = key.clone();
+        let hide_button = (!mine).then(|| {
+            small_button("focus-hide", "eye-off").tooltip(ui::tooltip("Stop receiving this video (saves data)")).cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.hide_video(hide_key.clone(), true, cx);
+            }))
+        });
+        let theater_on = self.stage.as_ref().is_some_and(|s| s.theater);
+        let theater_button = (!full).then(|| {
+            small_button("focus-theater", "users")
+                .when(theater_on, |d| d.bg(white.opacity(0.34)))
+                .tooltip(ui::tooltip(if theater_on { "Show people" } else { "Hide people" }))
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_theater(cx);
+                }))
+        });
+        let full_button = small_button("focus-full", if full { "minimize-2" } else { "maximize-2" }).cursor_pointer().on_click(cx.listener(|this, _, _, cx| {
+            cx.stop_propagation();
+            this.toggle_stage_full(cx);
+        }));
+        let main = div()
+            .id("voice-focus-main")
+            .group("voice-focus-main")
+            .relative()
+            .flex_none()
+            .w(px(width))
+            .h(px(main_h))
+            .rounded(px(14.))
+            .bg(gpui::black())
+            .border_1()
+            .border_color(rgba(0xffffff12))
+            .shadow(vec![gpui::BoxShadow { color: gpui::hsla(0., 0., 0., 0.45), offset: gpui::point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(0.) }])
+            .overflow_hidden()
+            .cursor_pointer()
+            .tooltip(ui::tooltip("Click to return to the grid"))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(stage) = this.stage.as_mut() {
+                    if !stage.full {
+                        stage.focused = None;
+                    }
+                    cx.notify();
+                }
+            }))
+            .children(picture.map(|p| gpui::img(gpui::ImageSource::Render(p)).size_full().object_fit(gpui::ObjectFit::Contain)))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(11.))
+                    .right(px(15.))
+                    .opacity(0.)
+                    .group_hover("voice-focus-main", |s| s.opacity(1.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded_full()
+                    .bg(gpui::hsla(0., 0., 0., 0.65))
+                    .border_1()
+                    .border_color(white.opacity(0.1))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(12.))
+                    .line_height(px(18.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(gpui::white())
+                    .child(div().px(px(6.)).py(px(2.)).rounded(px(4.)).bg(red).text_size(px(10.)).line_height(px(10.)).font_weight(FontWeight::BLACK).child(String::from("LIVE")))
+                    .child(div().max_w(px(200.)).truncate().child(tv("voiceStage.screenShare", &[("name", &(name).to_string())])))
+                    .child(small_button("focus-viewers", "users"))
+                    .child(latency_pill)
+                    .children(hide_button)
+                    .children(theater_button)
+                    .child(full_button),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(16.))
+                    .bottom(px(11.))
+                    .opacity(0.)
+                    .group_hover("voice-focus-main", |s| s.opacity(1.))
+                    .px(px(14.))
+                    .py(px(6.))
+                    .rounded(px(8.))
+                    .bg(gpui::hsla(0., 0., 0., 0.78))
+                    .border_1()
+                    .border_color(white.opacity(0.12))
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .text_size(px(13.))
+                    .line_height(px(19.5))
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .text_color(gpui::white())
+                    .child(ui::icon("monitor", 14., white.opacity(0.9)))
+                    .child(name.clone()),
+            )
+            .into_any_element();
+        main
     }
 
     /// `.voice-table-scene`: everyone seated evenly round a table (stage-body.tsx, viewMode "table").
@@ -1113,7 +1250,18 @@ impl Shell {
                 .into_any_element(),
         ));
         items.push(("sep4", divider().into_any_element()));
-        items.push(("popout", button("sb-popout", "external-link").into_any_element()));
+        items.push((
+            "popout",
+            button("sb-popout", "external-link")
+                .tooltip(ui::tooltip(t("voiceStage.popout")))
+                // chat-main.tsx onPopout: leave the stage, the floating preview takes over.
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.close_stage();
+                    this.share.pip_dismissed = false;
+                    cx.notify();
+                }))
+                .into_any_element(),
+        ));
         items.push((
             "fullscreen",
             {
@@ -1450,6 +1598,8 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .gap(px(if simple { 2. } else { 6. }))
+                .relative()
+                .children(self.render_conn_modal(false, cx))
                 .child(
                     div()
                         .flex()
@@ -1457,6 +1607,12 @@ impl Shell {
                         .gap(px(8.))
                         .when(!simple, |d| d.child(
                             div()
+                                .id("mini-signal")
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.extras.conn.below = false;
+                                    this.conn_modal_toggle(cx)
+                                }))
                                 .size(px(28.))
                                 .flex_none()
                                 .rounded(px(6.))
@@ -1547,4 +1703,82 @@ fn day_label(at: &chrono::DateTime<chrono::Local>) -> String {
         _ => (chrono::Locale::en_US, "%B %-d, %Y"),
     };
     at.format_localized(pattern, loc).to_string()
+}
+
+/// Where the theater choice is kept (the web keeps `huddle-share-theater` per browser).
+fn theater_path() -> Option<std::path::PathBuf> {
+    Some(dirs::config_dir()?.join("Hoffle Lite").join("share-theater"))
+}
+
+fn theater_saved() -> bool {
+    theater_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|s| s.trim() == "on")
+}
+
+impl Shell {
+    /// toggleTheater: the focused share gets the whole stage, no people strip under it.
+    pub(super) fn toggle_theater(&mut self, cx: &mut Context<Self>) {
+        let Some(stage) = self.stage.as_mut() else { return };
+        stage.theater = !stage.theater;
+        if let Some(path) = theater_path() {
+            let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
+            let _ = std::fs::write(path, if stage.theater { "on" } else { "off" });
+        }
+        cx.notify();
+    }
+
+    /// toggleFullscreen: the focused picture over the whole window, and back.
+    pub(super) fn toggle_stage_full(&mut self, cx: &mut Context<Self>) {
+        if let Some(stage) = self.stage.as_mut() {
+            stage.full = !stage.full;
+            cx.notify();
+        }
+    }
+
+    /// Esc leaves fullscreen first, then the focused view (voice-stage.tsx). True when it did.
+    pub(super) fn stage_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(stage) = self.stage.as_mut() else { return false };
+        if stage.full {
+            stage.full = false;
+        } else if stage.focused.is_some() && self.call.is_some() {
+            stage.focused = None;
+        } else {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// hideTile: stop receiving a remote camera or screen share (saves data), or take it again.
+    pub(super) fn hide_video(&mut self, key: (String, bool), hidden: bool, cx: &mut Context<Self>) {
+        let Some(stage) = self.stage.as_mut() else { return };
+        if hidden {
+            stage.hidden.insert(key.clone());
+            // A hidden video has nothing to fill the big view with.
+            if stage.focused.as_ref() == Some(&key) {
+                stage.focused = None;
+            }
+            stage.full = false;
+        } else {
+            stage.hidden.remove(&key);
+        }
+        // Only a screen share can be switched off at the source; a camera is dropped from view.
+        if key.1 {
+            self.voice.send(crate::voice::VoiceCmd::Watch(key.0.clone(), !hidden));
+        }
+        cx.notify();
+    }
+
+    /// The focused picture over the whole window (`.voice-focus-main.window-full`).
+    pub(super) fn render_stage_full(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let stage = self.stage.as_ref().filter(|s| s.full)?;
+        let key = stage.focused.clone()?;
+        let watch_on = self.watch_on_stage();
+        if !(self.videos.contains_key(&key) || (key.0 == super::watch::WATCH_KEY && watch_on)) {
+            return None;
+        }
+        let people: Vec<VoiceParticipant> = self.rooms.get(&stage.channel_id).cloned().unwrap_or_default();
+        let size = window.viewport_size();
+        let (w, h) = (f32::from(size.width), f32::from(size.height));
+        Some(div().id("stage-full").absolute().top_0().left_0().size_full().bg(gpui::black()).occlude().child(self.focus_main(&key, &people, w, h, true, cx)).into_any_element())
+    }
 }

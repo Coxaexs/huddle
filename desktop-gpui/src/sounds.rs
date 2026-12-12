@@ -71,14 +71,45 @@ pub fn preview(id: &str) {
     if std::env::var_os("HOFFLE_DEV_MUTED").is_some() {
         return;
     }
-    let Some(bytes) = crate::assets::ASSETS.iter().find(|(p, _)| *p == format!("sounds/{id}.wav")).map(|(_, b)| *b) else { return };
-    let id = id.to_string();
+    // A retro skin re-voices every cue (themed-cues.ts: Winamp, TeamSpeak, and "retro" for MSN).
+    let skin = match crate::theme::retro_skin() {
+        Some("winamp") => Some("winamp"),
+        Some("teamspeak") => Some("teamspeak"),
+        Some("msn") => Some("retro"),
+        _ => None,
+    };
+    let themed = skin.map(|set| format!("sounds/skin-{set}-{id}.wav"));
+    let find = |path: &str| crate::assets::ASSETS.iter().find(|(p, _)| *p == path).map(|(_, b)| *b);
+    let (bytes, id) = match themed.as_deref().and_then(find) {
+        Some(bytes) => (bytes, format!("skin-{}-{id}", skin.unwrap_or_default())),
+        None => {
+            let Some(bytes) = find(&format!("sounds/{id}.wav")) else { return };
+            (bytes, id.to_string())
+        }
+    };
     std::thread::spawn(move || {
         let file = std::env::temp_dir().join(format!("hoffle-cue-{id}.wav"));
         if !file.exists() && std::fs::write(&file, bytes).is_err() {
             return;
         }
         let _ = std::process::Command::new("/usr/bin/afplay").arg(&file).status();
+    });
+}
+
+/// MSN Messenger's own sounds (msn-sounds.ts: message, send, signin, nudge, error, win...), only
+/// while the MSN skin is on. Rendered from the web's synthesis like the skin's voice cues.
+pub fn msn(event: &str) {
+    if crate::theme::retro_skin() != Some("msn") || std::env::var_os("HOFFLE_DEV_MUTED").is_some() {
+        return;
+    }
+    let name = format!("skin-msn-{event}");
+    let Some(bytes) = crate::assets::ASSETS.iter().find(|(p, _)| *p == format!("sounds/{name}.wav")).map(|(_, b)| *b) else { return };
+    std::thread::spawn(move || {
+        let file = std::env::temp_dir().join(format!("hoffle-cue-{name}.wav"));
+        if !file.exists() && std::fs::write(&file, bytes).is_err() {
+            return;
+        }
+        let _ = std::process::Command::new("/usr/bin/afplay").arg("-v").arg("0.6").arg(&file).status();
     });
 }
 

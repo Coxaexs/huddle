@@ -517,7 +517,7 @@ impl Shell {
                     .flex_col()
                     .items_center()
                     .text_color(Theme::muted())
-                    .child(img(format!("images/hoffy-{face}-{pose}.svg")).size(px(110.)))
+                    .child(self.hoffy("friends", face, pose, 110., if tab == Tab::Online || !none_at_all { super::hoffy_motion::Motion::Idle } else { super::hoffy_motion::Motion::Wave }, cx))
                     .child(div().h(px(8.)))
                     .child(div().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::MEDIUM).child(message))
                     .when(none_at_all, |d| {

@@ -200,9 +200,23 @@ impl TextInput {
         }
     }
 
+    /// A range kept inside the text and on character boundaries: a stale selection (the text changed
+    /// under it, or a masked field's dots were counted) must never slice a multi-byte letter in two.
+    fn valid_range(&self, range: Range<usize>) -> Range<usize> {
+        let fix = |mut i: usize| {
+            i = i.min(self.content.len());
+            while !self.content.is_char_boundary(i) {
+                i -= 1;
+            }
+            i
+        };
+        let (start, end) = (fix(range.start), fix(range.end));
+        start..end.max(start)
+    }
+
     fn display_offset(&self, offset: usize) -> usize {
         if self.masked {
-            self.content[..offset].chars().count() * "•".len()
+            self.content[..self.valid_range(offset..offset).start].chars().count() * "•".len()
         } else {
             offset
         }
@@ -489,6 +503,7 @@ impl EntityInputHandler for TextInput {
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let range = self.valid_range(range);
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
@@ -510,6 +525,7 @@ impl EntityInputHandler for TextInput {
             .map(|range_utf16| self.range_from_utf16(range_utf16))
             .or(self.marked_range.clone())
             .unwrap_or(self.selected_range.clone());
+        let range = self.valid_range(range);
         self.content =
             (self.content[0..range.start].to_owned() + new_text + &self.content[range.end..]).into();
         self.marked_range = (!new_text.is_empty()).then(|| range.start..range.start + new_text.len());
