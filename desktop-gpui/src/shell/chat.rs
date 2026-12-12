@@ -243,24 +243,29 @@ impl Shell {
                 right = right.child(self.render_header_more(cx));
             }
         }
+        // TeamSpeak 2: the channel name sits in a raised tab on a 26px grey strip (retro.rs).
+        let ts = crate::theme::retro_skin() == Some("teamspeak");
         div()
-            .h(px(48.))
+            .h(px(if ts { 26. } else { 48. }))
             .flex_none()
             .pl(px(16.))
             .pr(px(12.))
             .border_b_1()
             .border_color(Theme::line())
+            .when(ts, |d| d.pl(px(2.)).pr(px(4.)).bg(gpui::rgb(0xece9d8)).border_color(gpui::rgb(0x919b9c)))
             .flex()
             .items_center()
             .gap(px(11.))
             // `.big-hash`: #a39fa7 (#747f8d under light).
-            .child(icon(kind_icon, 20., if crate::theme::active_base() == "light" { gpui::rgb(0x747f8d) } else { gpui::rgb(0xa39fa7) }))
+            .when(!ts, |d| d.child(icon(kind_icon, 20., if crate::theme::active_base() == "light" { gpui::rgb(0x747f8d) } else { gpui::rgb(0xa39fa7) })))
             .child(
                 div()
+                    .relative()
                     .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(14.))
+                    .when(ts, |d| d.h(px(22.)).mt(px(4.)).px(px(10.)).bg(gpui::white()).border_1().border_b_0().border_color(gpui::rgb(0x919b9c)).rounded_t(px(3.)).child(div().absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).h(px(2.)).bg(gpui::rgb(0xffc83c))))
                     .child(
                         div()
                             .flex_none()
@@ -269,9 +274,10 @@ impl Shell {
                             .line_height(px(20.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(Theme::ink())
+                            .when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).font_weight(FontWeight::NORMAL).text_color(gpui::black()))
                             .child(name),
                     )
-                    .when(!topic.is_empty(), |d| d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).child(topic))),
+                    .when(!topic.is_empty(), |d| d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).text_color(gpui::rgb(0x555555))).child(topic))),
             )
             .child(right)
             .into_any_element()
@@ -374,7 +380,7 @@ impl Shell {
         let gaps = px(8. * labels.len().saturating_sub(1) as f32);
         let calls_natural = natural.iter().fold(px(0.), |a, b| a + *b) + gaps;
         let calls_least = least.iter().fold(px(0.), |a, b| a + *b) + gaps;
-        let heading = name_natural + px(if name.is_empty() { 0. } else { 14. }) + topic_w;
+        let heading = name_natural + px(if name.is_empty() { 0. } else { 14. }) + topic_w + self.e2ee_badge_width(window, &dm.channel_id);
         let content = self.chat_panel_width(window) - px(2.) - px(16.) - px(12.);
         let room = (content - px(22.) - px(11.) - heading - px(11.)).max(px(0.));
         // 2nd Screen, Mentions, Pins, Saved, Achievements (module on), the member list (not in your

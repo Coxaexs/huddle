@@ -53,3 +53,9 @@ debug = 0
 debug = 0
 strip = true
 lto = "thin"
+
+# Per-person playback volume: libwebrtc's AudioTrackInterface::SetVolume reaches Rust through these two
+# crates, vendored at the versions in Cargo.lock with a small `set_volume` added (see vendor/README).
+[patch.crates-io]
+webrtc-sys = { path = "vendor/webrtc-sys" }
+libwebrtc = { path = "vendor/libwebrtc" }

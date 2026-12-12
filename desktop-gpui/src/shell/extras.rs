@@ -82,6 +82,9 @@ impl Conn {
 }
 
 pub(super) struct Extras {
+    mic: Option<crate::mic_test::MicTest>,
+    mic_level: f32,
+    mic_error: String,
     pub(super) invites: super::settings_invites::Invites,
     // Discord account link.
     discord: Option<Value>,
@@ -118,6 +121,9 @@ impl Extras {
         })
         .detach();
         Self {
+            mic: None,
+            mic_level: 0.,
+            mic_error: String::new(),
             invites: super::settings_invites::Invites::new(cx),
             discord: None,
             discord_loading: false,
@@ -426,6 +432,61 @@ impl Shell {
                 .detach();
             }
         }
+    }
+
+    // ------------------------------------------------------------------ Mic test
+
+    pub(super) fn mic_checking(&self) -> bool {
+        self.extras.mic.is_some()
+    }
+
+    pub(super) fn mic_level(&self) -> f32 {
+        self.extras.mic_level
+    }
+
+    pub(super) fn mic_error(&self) -> &str {
+        &self.extras.mic_error
+    }
+
+    /// "Let's check" / "Stop checking": the microphone played back to you, with its level.
+    pub(super) fn toggle_mic_test(&mut self, cx: &mut Context<Self>) {
+        if self.extras.mic.take().is_some() {
+            self.extras.mic_level = 0.;
+            return cx.notify();
+        }
+        self.extras.mic_error.clear();
+        match crate::mic_test::MicTest::start() {
+            Ok(test) => {
+                self.extras.mic = Some(test);
+                cx.spawn(async move |this, cx| {
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(60)).await;
+                        let go = this
+                            .update(cx, |this, cx| {
+                                let level = this.extras.mic.as_mut().map(|m| m.level());
+                                if let Some(level) = level {
+                                    this.extras.mic_level = level;
+                                    cx.notify();
+                                }
+                                level.is_some()
+                            })
+                            .unwrap_or(false);
+                        if !go {
+                            break;
+                        }
+                    }
+                })
+                .detach();
+            }
+            Err(e) => self.extras.mic_error = e,
+        }
+        cx.notify();
+    }
+
+    /// The settings page closed: nothing keeps listening.
+    pub(super) fn stop_mic_test(&mut self) {
+        self.extras.mic = None;
+        self.extras.mic_level = 0.;
     }
 
     // ------------------------------------------------------------------ Discord account

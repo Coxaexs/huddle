@@ -189,6 +189,7 @@ impl Shell {
                     .items_center()
                     .justify_between()
                     .h(px(17.))
+                    .px(px(4.))
                     .cursor_pointer()
                     .text_size(px(13.))
                     .text_color(ink)
@@ -232,7 +233,7 @@ impl Shell {
         };
         out.push(
             div()
-                .mb(px(12.))
+                .mb(px(28.))
                 .flex()
                 .gap(px(12.))
                 .child(select("theme", t("settings.invites.defaultTheme"), theme_options, i.theme, cx))

@@ -686,6 +686,7 @@ impl Shell {
             .h(px(54.))
             // TeamSpeak 2: a raised grey strip across the foot of the channel tree (retro.rs).
             .when(crate::theme::retro_skin() == Some("teamspeak"), |d| d.left(px(3.)).bottom(px(2.)).w(px(264.)))
+            .when(crate::theme::retro_skin() == Some("winamp"), |d| d.left(px(44.)).bottom(px(6.)).w(px(268.)))
             .px(px(10.))
             .py(px(6.))
             .rounded(px(if crate::theme::retro_skin() == Some("teamspeak") { 0. } else { 16. }))
@@ -1021,7 +1022,8 @@ impl Shell {
 /// hairline along its top and left, against the rail's darker ground.
 pub(super) fn sidebar_frame() -> gpui::Div {
     div()
-        .w(px(240.))
+        // The retro skins give the channel list a wider window of its own (retro.rs).
+        .w(px(match crate::theme::retro_skin() { Some("winamp") => 274., Some("teamspeak") => 262., _ => 240. }))
         .h_full()
         .flex_none()
         .flex()

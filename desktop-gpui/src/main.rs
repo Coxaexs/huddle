@@ -3,6 +3,7 @@
 mod voice_clip;
 mod video_clip;
 mod recorder;
+mod mic_test;
 mod speech;
 mod e2ee;
 mod api;

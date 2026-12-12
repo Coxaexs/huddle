@@ -377,7 +377,10 @@ impl Shell {
                 .flex_1(),
             )
             .child(cell(self.server().map(|s| s.name.clone()).unwrap_or_else(|| "Hoffle".into())))
-            .child(cell("Ping: --".into()))
+            .child(cell({
+                let ms = crate::voice::PING_MS.load(Ordering::Relaxed);
+                if room.is_some() && ms > 0 { format!("Ping: {ms} ms") } else { "Ping: --".into() }
+            }))
             .child(cell(time))
     }
 
@@ -801,13 +804,13 @@ impl Shell {
         let playlist = self.wa_window("WINAMP PLAYLIST", div().flex_1().min_h_0().child(sidebar)).flex_1().min_h_0();
         let left = div()
             .relative()
-            .w(px(300.))
+            .w(px(316.))
             .h_full()
             .flex_none()
             .flex()
             .bg(rgb(0x0d0d14))
             .child(self.render_rail(cx))
-            .child(div().w(px(240.)).h_full().flex().flex_col().child(self.wa_main(cx)).when(EQ_OPEN.load(Ordering::Relaxed), |d| d.child(self.wa_eq(cx))).child(playlist))
+            .child(div().w(px(276.)).h_full().flex().flex_col().child(self.wa_main(cx)).when(EQ_OPEN.load(Ordering::Relaxed), |d| d.child(self.wa_eq(cx))).child(playlist))
             .child(self.render_footer(window, cx))
             .child(self.render_footer_menu(cx))
             .children(self.render_status_menu(cx))

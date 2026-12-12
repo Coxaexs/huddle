@@ -44,6 +44,11 @@ pub(super) struct ShareState {
     pip_drag: Option<((f32, f32), (f32, f32), bool)>,
     pip_viewers: bool,
     pip_muted: std::collections::HashSet<String>,
+    /// The preview speaker's volume slider: each stream's volume (percent, default 100), whether the
+    /// slider is showing, and where its track is.
+    pip_volume: std::collections::HashMap<String, u32>,
+    pip_vol_open: bool,
+    pip_vol_spot: super::profile_card::Spot,
     pip_last: Option<(String, bool)>,
 }
 
@@ -70,6 +75,9 @@ impl Default for ShareState {
             pip_drag: None,
             pip_viewers: false,
             pip_muted: Default::default(),
+            pip_volume: Default::default(),
+            pip_vol_open: false,
+            pip_vol_spot: super::profile_card::spot(),
             pip_last: None,
         }
     }
@@ -100,6 +108,8 @@ impl ShareState {
         self.fx_open = false;
         self.pip_dismissed = false;
         self.pip_muted.clear();
+        self.pip_volume.clear();
+        self.pip_vol_open = false;
     }
 }
 
@@ -1098,16 +1108,91 @@ impl Shell {
                             .gap(px(6.))
                             .when(!mine && screen, |d| {
                                 let identity = key.0.clone();
+                                let volume = self.share.pip_volume.get(&key.0).copied().unwrap_or(100);
+                                let open = self.share.pip_vol_open;
+                                let fill = volume as f32 / 200.;
+                                let id_slider = identity.clone();
+                                let spot = self.share.pip_vol_spot.clone();
+                                let glyph = if stream_muted || volume == 0 { "volume-x" } else if volume < 50 { "volume-1" } else { "volume-2" };
+                                let ink: Hsla = Theme::ink().into();
                                 d.child(
-                                    action("pip-speaker", if stream_muted { "volume-x" } else { "volume-2" }, 13.)
-                                        .when(stream_muted, |d| d.text_color(gpui::rgb(0xfb7185)))
-                                        .tooltip(ui::tooltip(if stream_muted { t("voice.floating.unmuteAudio") } else { crate::i18n::tv("voice.floating.muteAudio", &[("volume", "100")]) }))
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            let now = !this.share.pip_muted.contains(&identity);
-                                            if now { this.share.pip_muted.insert(identity.clone()) } else { this.share.pip_muted.remove(&identity) };
-                                            this.voice.send(VoiceCmd::StreamMuted(identity.clone(), now));
-                                            cx.notify();
-                                        })),
+                                    div()
+                                        .relative()
+                                        .child(
+                                            action("pip-speaker", glyph, 13.)
+                                                .when(stream_muted, |d| d.text_color(gpui::rgb(0xfb7185)))
+                                                .tooltip(ui::tooltip(if stream_muted { t("voice.floating.unmuteAudio") } else { crate::i18n::tv("voice.floating.muteAudio", &[("volume", &volume.to_string())]) }))
+                                                .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                                    if *hovered && !this.share.pip_vol_open {
+                                                        this.share.pip_vol_open = true;
+                                                        cx.notify();
+                                                    }
+                                                }))
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    let now = !this.share.pip_muted.contains(&identity);
+                                                    if now { this.share.pip_muted.insert(identity.clone()) } else { this.share.pip_muted.remove(&identity) };
+                                                    this.voice.send(VoiceCmd::StreamMuted(identity.clone(), now));
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .when(open, |d| {
+                                            d.child(
+                                                div()
+                                                    .id("pip-volume")
+                                                    .occlude()
+                                                    .absolute()
+                                                    .bottom(px(32.))
+                                                    .right_0()
+                                                    .w(px(144.))
+                                                    .p(px(10.))
+                                                    .rounded(px(12.))
+                                                    .bg(Theme::panel())
+                                                    .border_1()
+                                                    .border_color(Theme::line())
+                                                    .flex()
+                                                    .flex_col()
+                                                    .gap(px(6.))
+                                                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                                                        if !*hovered {
+                                                            this.share.pip_vol_open = false;
+                                                            cx.notify();
+                                                        }
+                                                    }))
+                                                    .child(
+                                                        div()
+                                                            .flex()
+                                                            .justify_between()
+                                                            .text_size(px(11.))
+                                                            .line_height(px(16.5))
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(ink)
+                                                            .child(t("voice.floating.volume"))
+                                                            .child(div().font_family(crate::theme::MONO_FONT).text_color(Theme::lavender()).child(if stream_muted { t("voice.floating.muted") } else { format!("{volume}%") })),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .id("pip-volume-track")
+                                                            .relative()
+                                                            .w_full()
+                                                            .h(px(14.))
+                                                            .cursor_pointer()
+                                                            .child(div().absolute().left_0().right_0().top(px(4.)).h(px(6.)).rounded_full().bg(ink.opacity(0.14)))
+                                                            .child(div().absolute().left_0().top(px(4.)).w(gpui::relative(fill)).h(px(6.)).rounded_full().bg(Theme::lavender()))
+                                                            .child(super::profile_card::track(&spot))
+                                                            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
+                                                                let b = spot.get();
+                                                                let share = (f32::from(e.position.x - b.origin.x) / f32::from(b.size.width)).clamp(0., 1.);
+                                                                let v = (share * 200.).round() as u32;
+                                                                this.share.pip_volume.insert(id_slider.clone(), v);
+                                                                // Moving it unmutes, as the web does.
+                                                                this.share.pip_muted.remove(&id_slider);
+                                                                this.voice.send(VoiceCmd::StreamMuted(id_slider.clone(), false));
+                                                                this.voice.send(VoiceCmd::StreamVolume(id_slider.clone(), v as f64 / 100.));
+                                                                cx.notify();
+                                                            })),
+                                                    ),
+                                            )
+                                        }),
                                 )
                             })
                             .child(action("pip-expand", "maximize-2", 13.).tooltip(ui::tooltip(t("voice.floating.expand"))).on_click(cx.listener(move |this, _, window, cx| go_b(this, window, cx))))

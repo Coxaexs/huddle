@@ -24,6 +24,11 @@ pub enum VoiceCmd {
     Deafen(bool),
     /// People this app should not play ("Mute for me"), by user id.
     MuteFor(std::collections::HashSet<String>),
+    /// Playback gain per person, by user id (1.0 as sent, 0–2 in the menu, a little over 1 for Speak
+    /// Important), through libwebrtc's per-track volume (vendor/).
+    Volumes(std::collections::HashMap<String, f64>),
+    /// Gain of one person's screen-share sound, by LiveKit identity (the floating preview's slider).
+    StreamVolume(String, f64),
     /// Settings → Voice & Video: devices and libwebrtc's processing, now and for later calls.
     Audio(AudioPrefs),
     /// Tune in to (or out of) someone's screen share, by LiveKit identity.
@@ -166,6 +171,8 @@ struct Session {
     mic: LocalAudioTrack,
     deafened: bool,
     muted_for: std::collections::HashSet<String>,
+    volumes: std::collections::HashMap<String, f64>,
+    stream_volumes: std::collections::HashMap<String, f64>,
     /// Screen-share sound muted for this app, by identity.
     streams_muted: std::collections::HashSet<String>,
     /// Screen shares in the call, by identity: kept off until tuned in.
@@ -178,9 +185,29 @@ struct Session {
     events: mpsc::UnboundedReceiver<RoomEvent>,
 }
 
+/// The round trip to the media server in ms (0 = none yet), read from the nominated ICE pair every
+/// few seconds while in a call: TeamSpeak's status bar shows it (shell/retro.rs).
+pub static PING_MS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+async fn measure_ping(room: &Room) -> u32 {
+    use livekit::webrtc::stats::RtcStats;
+    let Ok(stats) = room.get_stats().await else { return 0 };
+    stats
+        .publisher_stats
+        .iter()
+        .chain(stats.subscriber_stats.iter())
+        .filter_map(|s| match s {
+            RtcStats::CandidatePair(c) if c.candidate_pair.nominated && c.candidate_pair.current_round_trip_time > 0. => Some((c.candidate_pair.current_round_trip_time * 1000.).round() as u32),
+            _ => None,
+        })
+        .next()
+        .unwrap_or(0)
+}
+
 async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<VoiceEvent>) {
     let mut session: Option<Session> = None;
     let mut prefs = load_prefs();
+    let mut ping_tick = tokio::time::interval(std::time::Duration::from_secs(3));
     loop {
         let room_event = async {
             match session.as_mut() {
@@ -189,6 +216,13 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
             }
         };
         tokio::select! {
+            _ = ping_tick.tick() => {
+                let ms = match session.as_ref() {
+                    Some(s) => measure_ping(&s.room).await,
+                    None => 0,
+                };
+                PING_MS.store(ms, std::sync::atomic::Ordering::Relaxed);
+            }
             command = commands.recv() => {
                 let Some(command) = command else { break };
                 match command {
@@ -272,6 +306,18 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                             set_hearing(s);
                         }
                     }
+                    VoiceCmd::Volumes(map) => {
+                        if let Some(s) = session.as_mut() {
+                            s.volumes = map;
+                            set_volumes(s);
+                        }
+                    }
+                    VoiceCmd::StreamVolume(identity, volume) => {
+                        if let Some(s) = session.as_mut() {
+                            s.stream_volumes.insert(identity, volume);
+                            set_volumes(s);
+                        }
+                    }
                     VoiceCmd::Audio(next) => {
                         if let Some(s) = &session {
                             apply_prefs(&s.audio, &next, true);
@@ -305,6 +351,9 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                             }
                             tokio::spawn(watch_video(video, identity, screen, events.clone()));
                             continue;
+                        }
+                        if let Some(s) = session.as_ref() {
+                            set_volumes(s);
                         }
                         // Someone new while deafened (or muted for this app) stays unheard too.
                         if session.as_ref().is_some_and(|s| s.deafened || s.muted_for.contains(user_of(participant.identity().as_str()))) {
@@ -352,11 +401,27 @@ async fn join(url: &str, token: &str, bitrate: u64, muted: bool, deafened: bool,
     if let Err(err) = room.local_participant().publish_track(LocalTrack::Audio(mic.clone()), options).await {
         log_err(format!("microphone not published: {err}"));
     }
-    let session = Session { room, mic, deafened, muted_for: Default::default(), streams_muted: Default::default(), screens: Default::default(), camera: None, screen: None, audio, events: room_events };
+    let session = Session { room, mic, deafened, muted_for: Default::default(), volumes: Default::default(), stream_volumes: Default::default(), streams_muted: Default::default(), screens: Default::default(), camera: None, screen: None, audio, events: room_events };
     if deafened {
         set_hearing(&session);
     }
     Ok(session)
+}
+
+/// Sets each remote audio track's playback gain (libwebrtc's AudioTrackInterface::SetVolume, added in
+/// vendor/webrtc-sys): the person's volume, or for a screen share's sound its stream volume.
+fn set_volumes(s: &Session) {
+    for participant in s.room.remote_participants().values() {
+        let identity = participant.identity().to_string();
+        for publication in participant.track_publications().values() {
+            if publication.kind() != TrackKind::Audio {
+                continue;
+            }
+            let Some(RemoteTrack::Audio(track)) = publication.track() else { continue };
+            let gain = if publication.source() == TrackSource::ScreenshareAudio { s.stream_volumes.get(&identity).copied() } else { s.volumes.get(user_of(&identity)).copied() };
+            track.rtc_track().set_volume(gain.unwrap_or(1.0).clamp(0., 10.));
+        }
+    }
 }
 
 /// Plays everyone's audio unless deafened, except the people muted for this app.

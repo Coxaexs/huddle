@@ -115,6 +115,14 @@ impl Shell {
     pub(super) fn apply_voice_prefs(&self) {
         let muted = self.voice_prefs.iter().filter(|(_, p)| p.muted || p.volume == 0).map(|(id, _)| id.clone()).collect();
         self.voice.send(crate::voice::VoiceCmd::MuteFor(muted));
+        // Their volume (0–200%), and Speak Important's lift (the web's IMPORTANT_VOLUME_BOOST).
+        let mut gains: std::collections::HashMap<String, f64> = self.voice_prefs.iter().filter(|(_, p)| p.volume != 100).map(|(id, p)| (id.clone(), p.volume.min(200) as f64 / 100.)).collect();
+        if let Some(people) = self.call.as_ref().and_then(|c| self.rooms.get(&c.channel_id)) {
+            for p in people.iter().filter(|p| p.important) {
+                *gains.entry(p.id.clone()).or_insert(1.0) *= 1.08;
+            }
+        }
+        self.voice.send(crate::voice::VoiceCmd::Volumes(gains));
     }
 
     /// saveVoicePref: changed here at once, then saved to the account.

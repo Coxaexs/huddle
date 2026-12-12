@@ -13,6 +13,10 @@ use crate::input::{InputEvent, Look, TextInput};
 use crate::theme::Theme;
 use crate::ui;
 
+static DEV_SENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+static DEV_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Which box a backup action reads its secret from.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Where {
@@ -68,11 +72,14 @@ impl Shell {
                 }
             })];
             self.prompts.e2ee = Some(E2ee { dialog_input, settings_input, bundles: HashMap::new(), fetching: HashSet::new(), status: None, status_fetching: false, open: None, changing: false, busy: false, error: None, success: None, copied: false, editing_settings: false, _subs: subs });
-            if std::env::var("HOFFLE_DEV_E2EE").as_deref() == Ok("open")
-                && let Some(channel) = self.channel_id.clone()
-            {
-                self.open_e2ee_dialog(channel, cx);
-            }
+        }
+        // Development: HOFFLE_DEV_E2EE=open opens the dialog of the open DM once its keys are in.
+        if std::env::var("HOFFLE_DEV_E2EE").as_deref() == Ok("open")
+            && let Some(channel) = self.channel_id.clone()
+            && self.prompts.e2ee.as_ref().is_some_and(|e| e.bundles.contains_key(&channel) && e.status.is_some() && e.open.is_none())
+            && !DEV_OPENED.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            self.open_e2ee_dialog(channel, cx);
         }
         // The open DM's key bundle (the pill shows once it is known).
         if let Some(channel) = self.channel_id.clone()
@@ -104,11 +111,18 @@ impl Shell {
             })
             .detach();
         }
-        if self.settings.is_some() {
-            let want = self.prompts.e2ee.as_ref().is_some_and(|e| e.status.is_none() && !e.status_fetching);
-            if want {
-                self.e2ee_refresh_status(cx);
-            }
+        // Development: HOFFLE_DEV_E2EE_SEND=<text> sends it once into the open DM (test copies only).
+        if let Ok(text) = std::env::var("HOFFLE_DEV_E2EE_SEND")
+            && let Some(channel) = self.channel_id.clone()
+            && self.prompts.e2ee.as_ref().is_some_and(|e| e.bundles.contains_key(&channel))
+            && !DEV_SENT.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            let client = self.client.clone();
+            cx.background_executor().spawn(async move { client.send(&channel, &text, None) }).detach();
+        }
+        // The backup's state: for the pill's amber dot, the dialog and Settings.
+        if self.prompts.e2ee.as_ref().is_some_and(|e| e.status.is_none() && !e.status_fetching) {
+            self.e2ee_refresh_status(cx);
         }
     }
 
@@ -197,6 +211,15 @@ impl Shell {
             .when(needs_restore, |d| d.child(div().flex_none().size(px(6.)).rounded_full().bg(rgb(0xfbbf24))))
             .on_click(cx.listener(move |this, _, _, cx| this.open_e2ee_dialog(channel.clone(), cx)));
         Some(pill.into_any_element())
+    }
+
+    /// The pill's width in the header's heading (the gap before it, and itself).
+    pub(super) fn e2ee_badge_width(&self, window: &Window, channel: &str) -> gpui::Pixels {
+        let Some(bundle) = self.prompts.e2ee.as_ref().and_then(|e| e.bundles.get(channel)) else { return px(0.) };
+        let key = if bundle.ready { "header.e2eeActive" } else { "header.e2eePending" };
+        let weight = if bundle.ready { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM };
+        let dot = if self.prompts.e2ee.as_ref().and_then(|e| e.status.as_ref()).is_some_and(|s| s.has_backup && !s.matches_this_device) { 10. } else { 0. };
+        px(14. + 2. + 16. + 11. + 4. + dot) + ui::text_width(window, &t(key), weight, 11.)
     }
 
     fn e2ee_input(&self, at: Where) -> Option<Entity<TextInput>> {

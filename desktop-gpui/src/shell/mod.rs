@@ -1744,6 +1744,8 @@ impl Shell {
                         }
                     }
                     self.rooms.insert(channel, list);
+                    // Speak Important lifts that person's playback a little.
+                    self.apply_voice_prefs();
                     self.enforce_video_lock(cx);
                 }
             }

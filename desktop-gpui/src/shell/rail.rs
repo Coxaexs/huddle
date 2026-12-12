@@ -22,7 +22,7 @@ impl Shell {
 
         let mut rail = div()
             .id("rail")
-            .w(px(60.))
+            .w(px(rail_w()))
             .h_full()
             .flex_none()
             .flex()
@@ -44,8 +44,8 @@ impl Shell {
             div()
                 .id("brand")
                 .relative()
-                .size(px(44.))
-                .rounded(px(16.))
+                .size(px(tile()))
+                .rounded(px(if tile() < 44. { 0. } else { 16. }))
                 .bg(Theme::lavender_soft())
                 .border_1()
                 .border_color(gpui::rgba(0xa78bfa4d))
@@ -117,10 +117,10 @@ impl Shell {
                 div()
                     .id(SharedString::from(format!("dm-{}", dm.channel_id)))
                     .relative()
-                    .size(px(44.))
+                    .size(px(tile()))
                     .cursor_pointer()
                     .tooltip(ui::tooltip(title))
-                    .child(ui::avatar(self.picture(&dm.user.avatar_url), &dm.user.avatar, &dm.user.color, dm.user.name(), 44.))
+                    .child(ui::avatar(self.picture(&dm.user.avatar_url), &dm.user.avatar, &dm.user.color, dm.user.name(), tile()))
                     // A group has no presence of its own.
                     .when(!group, |d| d.child(div().absolute().right_0().bottom_0().child(ui::rail_presence_dot(&status, 10., rgb(0x0f0d18)))))
                     .when(in_call, |d| d.child(div().absolute().top_0().right_0().size(px(10.)).rounded_full().bg(Theme::mint())))
@@ -151,7 +151,7 @@ impl Shell {
             let picture = self.picture(&server.icon_url);
             let lettered = picture.is_none();
             let face: AnyElement = match picture {
-                Some(url) => img(crate::ui::square(url)).size(px(42.)).rounded(px(14.)).object_fit(ObjectFit::Cover).into_any_element(),
+                Some(url) => img(crate::ui::square(url)).size(px(tile() - 2.)).rounded(px(if tile() < 44. { 0. } else { 14. })).object_fit(ObjectFit::Cover).into_any_element(),
                 None => div()
                     .text_size(px(15.))
                     .font_weight(FontWeight::EXTRA_BOLD)
@@ -163,8 +163,8 @@ impl Shell {
             let mark = div()
                 .id(SharedString::from(format!("server-{}", server.id)))
                 .relative()
-                .size(px(44.))
-                .rounded(px(16.))
+                .size(px(tile()))
+                .rounded(px(if tile() < 44. { 0. } else { 16. }))
                 .border_1()
                 .flex()
                 .items_center()
@@ -255,7 +255,7 @@ impl Shell {
 fn rail_item(active: bool, unread: bool, child: AnyElement) -> impl IntoElement {
     div()
         .relative()
-        .w(px(60.))
+        .w(px(rail_w()))
         .flex()
         .justify_center()
         .flex_none()
@@ -274,6 +274,15 @@ fn rail_item(active: bool, unread: bool, child: AnyElement) -> impl IntoElement 
         .child(child)
 }
 
+/// Classic Winamp (retro.rs) narrows the rail to 40px and squares its 30px tiles.
+fn tile() -> f32 {
+    if crate::theme::retro_skin() == Some("winamp") { 30. } else { 44. }
+}
+
+fn rail_w() -> f32 {
+    if crate::theme::retro_skin() == Some("winamp") { 40. } else { 60. }
+}
+
 fn divider() -> impl IntoElement {
     div().w(px(32.)).h(px(1.)).flex_none().bg(Theme::divider())
 }
@@ -281,8 +290,8 @@ fn divider() -> impl IntoElement {
 fn square_button(id: &'static str, title: String) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
-        .size(px(44.))
-        .rounded(px(16.))
+        .size(px(tile()))
+        .rounded(px(if tile() < 44. { 0. } else { 16. }))
         .bg(Theme::ink_faint())
         .border_1()
         .border_color(gpui::transparent_black())

@@ -514,6 +514,7 @@ impl Shell {
 
     pub(super) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.take().is_some() {
+            self.stop_mic_test();
             window.focus(&gpui::Focusable::focus_handle(&self.composer, cx));
             cx.notify();
         }
@@ -3845,10 +3846,18 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(px(14.))
-                        .child(Self::discord_button("mic-check".into(), &t("settings.voice.letsCheck"), true).h(px(38.3)).min_w(px(128.)).justify_center().on_click(cx.listener(|this, _, _, cx| this.settings_note("The mic test is not in this app yet.", cx))))
-                        .child(div().flex_1().h(px(12.)).rounded_full().bg(rgba(0xffffff1a))),
+                        .child({
+                            let checking = self.mic_checking();
+                            let mut b = Self::discord_button("mic-check".into(), &t(if checking { "settings.voice.stopChecking" } else { "settings.voice.letsCheck" }), !checking).h(px(38.3)).min_w(px(128.)).justify_center().on_click(cx.listener(|this, _, _, cx| this.toggle_mic_test(cx)));
+                            if checking {
+                                b = b.bg(rgb(0xda373c)).text_color(gpui::white());
+                            }
+                            b
+                        })
+                        .child(div().flex_1().h(px(12.)).rounded_full().bg(rgba(0xffffff1a)).overflow_hidden().child(div().h_full().rounded_full().w(gpui::relative(self.mic_level().clamp(0., 1.))).bg(rgba(0xffffff40)))),
                 )
-                .child(Self::hint(t("settings.voice.micTestIdle")))
+                .child(Self::hint(if self.mic_checking() { format!("{}{}", t("settings.voice.micTestHearing"), t("settings.voice.micTestHeadphones")) } else { t("settings.voice.micTestIdle") }))
+                .when(!self.mic_error().is_empty(), |d| d.child(div().mt(px(6.)).text_size(px(12.)).text_color(rgb(0xff8f93)).child(self.mic_error().to_string())))
                 .into_any_element(),
         );
         // Input mode.
