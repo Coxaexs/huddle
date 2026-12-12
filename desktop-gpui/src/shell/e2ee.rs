@@ -555,7 +555,7 @@ impl Shell {
         let Some(state) = self.prompts.e2ee.as_ref() else { return Vec::new() };
         let Some(status) = state.status.clone() else { return Vec::new() };
         let ink: Hsla = Theme::ink().into();
-        let hint = |text: String| div().text_size(px(13.)).line_height(px(19.5)).text_color(rgb(0xaaaeba)).child(text);
+        let hint = |text: String| div().mb(px(12.)).text_size(px(13.)).line_height(px(19.5)).text_color(rgb(0xaaaeba)).child(text);
         let needs_restore = status.has_backup && !status.matches_this_device;
         let pin_mode = status.has_backup && status.mode == "pin";
         let typed = state.settings_input.read(cx).text();
@@ -586,7 +586,7 @@ impl Shell {
             .border_color(Theme::line())
             .flex()
             .flex_col()
-            .child(div().mb(px(8.)).text_size(px(18.)).line_height(px(24.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("header.e2eeBackupTitle")));
+            .child(div().mb(px(4.)).text_size(px(14.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(ink).child(t("header.e2eeBackupTitle").upper()));
         if needs_restore {
             let can = !state.busy && !typed.trim().is_empty();
             section = section

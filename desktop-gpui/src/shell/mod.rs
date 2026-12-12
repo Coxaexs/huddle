@@ -94,6 +94,7 @@ mod simple_settings;
 mod switcher;
 mod help;
 mod role_picker;
+mod dmove;
 mod extras;
 mod settings_invites;
 mod welcome_gate;
@@ -548,6 +549,7 @@ pub struct Shell {
     /// The open prompt's field events (Enter saves, Escape cancels).
     prompt_sub: Option<gpui::Subscription>,
     dev_invite_done: bool,
+    dev_np_room: Option<String>,
     thread: Option<thread::Thread>,
     /// Thread replies already counted on their root (the hub and the send both report them).
     counted_replies: HashSet<String>,
@@ -916,6 +918,7 @@ impl Shell {
             music_window_width: std::cell::Cell::new(px(1180.)),
             prompt_sub: None,
             dev_invite_done: false,
+            dev_np_room: None,
             thread: None,
             counted_replies: HashSet::new(),
             viewer_spot: profile_card::spot(),

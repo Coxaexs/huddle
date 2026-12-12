@@ -82,6 +82,8 @@ impl Conn {
 }
 
 pub(super) struct Extras {
+    pub(super) dmove: Option<super::dmove::DMove>,
+    dmove_dev: bool,
     mic: Option<crate::mic_test::MicTest>,
     mic_level: f32,
     mic_error: String,
@@ -121,6 +123,8 @@ impl Extras {
         })
         .detach();
         Self {
+            dmove: None,
+            dmove_dev: false,
             mic: None,
             mic_level: -80.,
             mic_error: String::new(),
@@ -319,6 +323,12 @@ impl Shell {
 
     /// Called every render: starts the loads these pieces need once, and the polls.
     pub(super) fn extras_tick(&mut self, cx: &mut Context<Self>) {
+        // Development: HOFFLE_DEV_DMOVE=1 opens the Discord-move dialog on made-up numbers.
+        if std::env::var_os("HOFFLE_DEV_DMOVE").is_some() && self.extras.dmove.is_none() && !self.servers.is_empty() && !self.extras.dmove_dev {
+            self.extras.dmove_dev = true;
+            let id = self.servers[0].id.clone();
+            self.show_discord_move(id, "The Hangout".into(), &json!({ "categories": 4, "channels": 12, "roles": 5, "privateChannels": ["mods", "staff"], "skipped": 2 }), cx);
+        }
         super::settings_invites::CAN_INVITE.store(self.me.is_admin || self.me.can_invite, std::sync::atomic::Ordering::Relaxed);
         // RemoteServersRail: asked once when the rail mounts.
         if !self.extras.remote_started {

@@ -4117,6 +4117,8 @@ impl Shell {
         let path = format!("/api/servers/{}/import-assets", url::form_urlencoded::byte_serialize(s.server_id.as_bytes()).collect::<String>());
         let body = json!({ "guildId": s.tpl_guild.read(cx).text().trim(), "botToken": s.tpl_token.read(cx).text().trim(), "includeEmojis": s.assets_emojis, "includeStickers": s.assets_stickers });
         let client = self.client.clone();
+        let server_id = s.server_id.clone();
+        let server_name = self.servers.iter().find(|x| x.id == server_id).map(|x| x.name.clone()).unwrap_or_default();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { client.settings_post(&path, body) }).await;
             this.update(cx, |this, cx| {
@@ -4172,6 +4174,8 @@ impl Shell {
             body["targetChannelId"] = json!(s.archive_channel);
         }
         let client = self.client.clone();
+        let server_id = s.server_id.clone();
+        let server_name = self.servers.iter().find(|x| x.id == server_id).map(|x| x.name.clone()).unwrap_or_default();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { client.settings_post(&path, body) }).await;
             this.update(cx, |this, cx| {
@@ -4197,6 +4201,8 @@ impl Shell {
         s.importing = true;
         let path = format!("/api/servers/{}/import", url::form_urlencoded::byte_serialize(s.server_id.as_bytes()).collect::<String>());
         let client = self.client.clone();
+        let server_id = s.server_id.clone();
+        let server_name = self.servers.iter().find(|x| x.id == server_id).map(|x| x.name.clone()).unwrap_or_default();
         cx.spawn(async move |this, cx| {
             let result = cx.background_executor().spawn(async move { client.settings_post(&path, body) }).await;
             this.update(cx, |this, cx| {
@@ -4206,10 +4212,8 @@ impl Shell {
                 match result {
                     Ok(v) => {
                         let i = &v["imported"];
-                        let private: Vec<String> = i["privateChannels"].as_array().map(|a| a.iter().filter_map(|c| c.as_str().map(|n| format!("#{n}"))).collect()).unwrap_or_default();
-                        let note = if private.is_empty() { String::new() } else { format!(" {}", tv("discordMove.private", &[("channels", &private.join(", "))])) };
                         this.load_servers(cx);
-                        this.server_notice(format!("Imported {} categories, {} channels, and {} roles!{note}", i["categories"].as_i64().unwrap_or(0), i["channels"].as_i64().unwrap_or(0), i["roles"].as_i64().unwrap_or(0)), cx);
+                        this.show_discord_move(server_id.clone(), server_name.clone(), i, cx);
                     }
                     Err(e) => this.server_notice(if e.to_string().is_empty() { "Import failed.".into() } else { e.to_string() }, cx),
                 }

@@ -626,6 +626,21 @@ impl gpui::Render for Shell {
                 d.dev_state(&state, window.scale_factor());
             }
         }
+        if let Some(room) = self.dev_np_room.clone()
+            && let Some(channel) = self.channel_id.clone()
+            && self.messages.get(&channel).is_some_and(|m| !m.is_empty() && !m.iter().any(|m| m.id == "dev-np"))
+        {
+            let at = chrono::Utc::now().to_rfc3339();
+            let lines: Vec<serde_json::Value> = (0..8).map(|n| serde_json::json!({ "at": n as f64 * 8., "line": format!("Line number {} of the song", n + 1), "active": false })).collect();
+            for (id, kind, payload) in [
+                ("dev-np", "nowplaying", serde_json::json!({ "voiceChannelId": room, "trackId": "qa1", "label": "Midnight City" })),
+                ("dev-ly", "lyricsnow", serde_json::json!({ "voiceChannelId": room, "trackId": "qa1", "track": "Midnight City", "artist": "M83", "lines": lines, "source": "lrclib" })),
+            ] {
+                if let Ok(m) = serde_json::from_value::<crate::model::Message>(serde_json::json!({ "id": id, "kind": kind, "author": "Music + Watch", "bot": true, "avatar": "m", "color": "#7c5cbf", "text": "", "createdAt": at, "channelId": channel, "payload": payload })) {
+                    self.messages.entry(channel.clone()).or_default().push(m);
+                }
+            }
+        }
         // Development: HOFFLE_DEV_PLAYER=mini|lyrics|queue|… puts a paused made-up song in the room
         // you are in (only here, nothing is sent) and opens the player on that view.
         if let Ok(view) = std::env::var("HOFFLE_DEV_PLAYER")
@@ -636,7 +651,10 @@ impl gpui::Render for Shell {
             let t = |id: &str, title: &str, artist: &str, dur: f64| serde_json::json!({ "id": id, "title": title, "artist": artist, "thumbnail": null, "duration": dur, "audioUrl": "", "pageUrl": null, "requestedBy": "claude-listener" });
             self.players.insert(room.clone(), serde_json::json!({ "channelId": room, "track": t("qa1", "Midnight City", "M83", 243.), "queue": [t("qa2", "Strobe", "deadmau5", 637.), t("qa3", "Intro", "The xx", 128.)], "history": [], "paused": true, "positionMs": 61000, "updatedAt": now, "volume": 100, "loop": "off" }));
             // HOFFLE_DEV_NP=1: a now-playing card and a lyrics card for that song at the end of the open channel.
-            if std::env::var_os("HOFFLE_DEV_NP").is_some()
+            if std::env::var_os("HOFFLE_DEV_NP").is_some() {
+                self.dev_np_room = Some(room.clone());
+            }
+            if false
                 && let Some(channel) = self.channel_id.clone()
             {
                 let at = chrono::Utc::now().to_rfc3339();
@@ -1208,6 +1226,7 @@ impl gpui::Render for Shell {
             .children(self.render_directory(window, cx))
             .children(self.render_eco_dice())
             .children(self.render_shortcuts(cx))
+            .children(self.render_dmove(cx))
             .children(self.render_switcher(cx))
             .children(self.render_tutorial(window, cx))
             .on_modifiers_changed(cx.listener(|this, e: &gpui::ModifiersChangedEvent, _, cx| {

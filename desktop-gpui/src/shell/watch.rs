@@ -234,6 +234,7 @@ impl Shell {
 
     /// Hub `room-watch` (a room's party started, changed film or ended) and `ready`'s `watching`.
     pub(super) fn watch_room(&mut self, value: &Value) {
+        crate::trace(format!("watch room-watch {value}"));
         let (Some(channel), Some(watch)) = (value["channelId"].as_str(), value.get("watch")) else { return };
         if watch.is_object() {
             self.watch.rooms.insert(channel.to_string(), watch.clone());
@@ -243,6 +244,7 @@ impl Shell {
     }
 
     pub(super) fn set_room_watches(&mut self, all: Option<&Value>) {
+        crate::trace(format!("watch ready watching {all:?}"));
         self.watch.rooms = all.and_then(Value::as_object).map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
     }
 
