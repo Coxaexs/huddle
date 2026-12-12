@@ -593,6 +593,14 @@ impl Shell {
         });
     }
 
+    /// The chosen microphone and speaker as (id, name), for the mic test.
+    pub(super) fn chosen_audio_devices(&self) -> (Option<(String, String)>, Option<(String, String)>) {
+        let Some(s) = self.settings.as_ref() else { return (None, None) };
+        let (inputs, outputs) = s.devices.clone().unwrap_or_default();
+        let pick = |id: &Option<String>, list: &[(String, String)]| id.as_ref().filter(|i| !i.is_empty()).map(|i| list.iter().find(|(d, _)| d == i).cloned().unwrap_or((i.clone(), String::new())));
+        (pick(&s.audio.input, &inputs), pick(&s.audio.output, &outputs))
+    }
+
     pub(super) fn settings_status(&mut self, text: Option<String>, cx: &mut Context<Self>) {
         if let Some(s) = self.settings.as_mut() {
             s.status = text;
@@ -737,7 +745,11 @@ impl Shell {
         let (current, next) = (Self::text_of(&s.current, cx), Self::text_of(&s.next, cx));
         self.settings_call(
             cx,
-            move |c| c.settings_post("/api/settings/password", json!({ "current": current, "next": next })),
+            move |c| {
+                let done = c.settings_post("/api/settings/password", json!({ "current": current, "next": next }))?;
+                crate::e2ee::rekey_password_backup(c, &next);
+                Ok(done)
+            },
             |this, result, cx| {
                 let Some(s) = this.settings.as_mut() else { return };
                 match result {
@@ -2894,7 +2906,7 @@ impl Shell {
         // The AGPL summaries, two to a row, each row as tall as its taller card.
         let cell_w = (730. - 10.) / 2.;
         let text_lines = |text: &str, size: f32, weight: FontWeight, w: f32| -> usize {
-            let mut face = gpui::font(crate::theme::UI_FONT);
+            let mut face = gpui::font(crate::theme::ui_font());
             face.weight = weight;
             let mut wrapper = window.text_system().line_wrapper(face, px(size));
             wrapper.wrap_line(&[gpui::LineFragment::text(text)], px(w)).count() + 1
@@ -3590,6 +3602,8 @@ pub struct MicPrefs {
     /// "voice", "ptt" or "always".
     pub input_mode: String,
     pub auto_sensitivity: bool,
+    /// The manual gate threshold in dB (SENSITIVITY_RANGE -80..-10), when Automatic is off.
+    pub sensitivity: i32,
     /// "off", "browser", "rnnoise" or "voice".
     pub suppression: String,
     pub clarity: bool,
@@ -3608,6 +3622,7 @@ impl Default for MicPrefs {
         Self {
             input_mode: "voice".into(),
             auto_sensitivity: true,
+            sensitivity: -50,
             suppression: "browser".into(),
             clarity: true,
             voice_effect: "none".into(),
@@ -3854,7 +3869,22 @@ impl Shell {
                             }
                             b
                         })
-                        .child(div().flex_1().h(px(12.)).rounded_full().bg(rgba(0xffffff1a)).overflow_hidden().child(div().h_full().rounded_full().w(gpui::relative(self.mic_level().clamp(0., 1.))).bg(rgba(0xffffff40)))),
+                        .child({
+                            // `.input-meter`: dBFS -80..0 as a bar; the gate's threshold as a red line (manual voice activity only).
+                            let db = self.mic_level();
+                            let pct = ((db + 80.) / 80.).clamp(0., 1.);
+                            let manual = s.mic.input_mode == "voice" && !s.mic.auto_sensitivity;
+                            let threshold = s.mic.sensitivity as f32;
+                            let open = self.mic_checking() && db > if manual { threshold } else { -50. };
+                            let fill = if open {
+                                div().h_full().rounded_full().w(gpui::relative(pct)).bg(gpui::linear_gradient(90., gpui::linear_color_stop(Theme::lavender(), 0.), gpui::linear_color_stop(Theme::mint(), 1.)))
+                            } else {
+                                div().h_full().rounded_full().w(gpui::relative(pct)).bg(rgba(0xffffff40))
+                            };
+                            div().flex_1().h(px(12.)).relative().rounded_full().bg(rgba(0xffffff1a)).overflow_hidden().child(fill).when(manual, |d| {
+                                d.child(div().absolute().top_0().bottom_0().w(px(2.)).left(gpui::relative(((threshold + 80.) / 80.).clamp(0., 1.))).bg(rgb(0xe14d4d)))
+                            })
+                        }),
                 )
                 .child(Self::hint(if self.mic_checking() { format!("{}{}", t("settings.voice.micTestHearing"), t("settings.voice.micTestHeadphones")) } else { t("settings.voice.micTestIdle") }))
                 .when(!self.mic_error().is_empty(), |d| d.child(div().mt(px(6.)).text_size(px(12.)).text_color(rgb(0xff8f93)).child(self.mic_error().to_string())))
@@ -3905,6 +3935,18 @@ impl Shell {
                             .on_click(cx.listener(|this, _, _, cx| this.change_mic(|m| m.auto_sensitivity = !m.auto_sensitivity, cx))),
                     )
                 })
+                .when(s.mic.input_mode == "voice" && !s.mic.auto_sensitivity, |d| {
+                    let v = s.mic.sensitivity;
+                    d.child(
+                        div()
+                            .mt(px(10.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(div().text_size(px(13.)).text_color(Theme::ink()).child(format!("{} ", t("settings.voice.sensitivity"))).child(small(tv("settings.voice.sensitivityHint", &[("db", &v.to_string())]).into())))
+                            .child(self.range("mic-sensitivity", (v as f32 + 80.) / 70., 772., std::rc::Rc::new(|this, share, cx| this.change_mic(|m| m.sensitivity = (-80. + share * 70.).round() as i32, cx)), cx)),
+                    )
+                })
                 .when(s.mic.input_mode == "ptt", |d| {
                     let listening = s.capturing_key == Some("ptt");
                     d.child(
@@ -3934,6 +3976,7 @@ impl Shell {
                             })),
                     )
                 })
+                .when(s.mic.input_mode == "ptt" && !crate::desktop::ptt_access(), |d| d.child(Self::hint("To use this key while a game or another app is in front, allow Hoffle in System Settings → Privacy & Security → Input Monitoring, then reopen Hoffle.").mt(px(8.))))
                 .when(s.mic.input_mode == "always", |d| d.child(Self::hint(t("settings.voice.alwaysOnHint")).mt(px(8.))))
                 .into_any_element(),
         );

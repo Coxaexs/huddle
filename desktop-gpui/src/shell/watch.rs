@@ -1,24 +1,24 @@
-//! The room's watch party on the voice stage (voice-stage/tiles.tsx TileVideo + WatchSurface, the focused
-//! tile's bar in voice-stage/stage-body.tsx, lib/watch-source.ts, lib/watch-sync.ts, watch-subtitles.tsx):
-//! the web's own player runs in a web view over the stage (resources/web/watch.html, built by
-//! tools/export-watch.sh). The film, its "Go Ahead" prompt, its play / pause / end buttons, its volume and
-//! the subtitle picker and overlay are the web's. The app keeps the room's shared watch state from the hub
-//! (`lounge-state` / `lounge-shared`), tells the page, and sends what it says (pause, end, next film).
-//!
-//! The web shows the film as a tile in the people grid, to focus; the app has one place for it: the
-//! stage body, as the focused tile. A click on the picture folds it to a small tile at the top, which
-//! brings it back.
+//! The room's watch party on the voice stage (voice-stage/tiles.tsx TileVideo + WatchSurface, the
+//! film tile in the people grid and the focused tile's bar in voice-stage/stage-body.tsx,
+//! lib/watch-source.ts, lib/watch-sync.ts, watch-subtitles.tsx): the web's own player runs in a web
+//! view over the stage (resources/web/watch.html, built by tools/export-watch.sh). The app keeps the
+//! room's shared watch state from the hub (`lounge-state` / `lounge-shared`), reserves the film's
+//! box where the web has it (a tile in the grid, or the focused tile with the strip under it),
+//! tells the page where that is and what to show, and sends what it says (pause, end, next film).
+//! The sidebar's "film" row under the voice room comes from the hub's `room-watch`.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui::{AnyElement, Context, FontWeight, Window, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 use serde_json::{Value, json};
 
 use super::Shell;
-use crate::theme::Theme;
-use crate::ui;
 use crate::webview::WebOverlay;
+
+/// The focused key of the film (stage.focused is (identity, screen) for the pictures).
+pub(super) const WATCH_KEY: &str = "watch";
 
 #[derive(Default)]
 pub(super) struct Watch {
@@ -28,13 +28,15 @@ pub(super) struct Watch {
     /// The room's shared `watch` and `queue` (lounge-shared.ts), as the hub last said.
     state: Option<Value>,
     queue: Value,
-    /// Folded to the small tile (a click on the picture).
-    folded: bool,
-    /// What was last told to the page, where its box was drawn, and whether it was placed.
+    /// What was last told to the page, and where its box was.
     sent: Option<String>,
     rect: Option<String>,
-    frame: Rc<Cell<Option<(f32, f32, f32, f32)>>>,
-    shown: bool,
+    /// Where the stage drew the film's box this frame (x, y, w, h, focused).
+    frame: Rc<Cell<Option<(f32, f32, f32, f32, bool)>>>,
+    /// The sidebar's view: each voice room's party, from `room-watch` (title, viewers, startedAt).
+    pub(super) rooms: HashMap<String, Value>,
+    /// "Watch Stream" from the sidebar: tune in once the player is up.
+    want_tune: bool,
     /// A player is showing the party (hub `watching`).
     party: bool,
     pub(super) party_sent: Option<bool>,
@@ -78,7 +80,8 @@ impl Shell {
             if let Some(view) = &self.watch.view {
                 view.set_hidden(true);
             }
-            self.watch = Watch { room: room.clone(), ..Default::default() };
+            let rooms = std::mem::take(&mut self.watch.rooms);
+            self.watch = Watch { room: room.clone(), rooms, ..Default::default() };
             if room.is_some() {
                 // A joiner asks for who is where and what is shared (the hub answers with lounge-state).
                 self.hub.send(json!({ "t": "lounge-sync" }));
@@ -156,21 +159,31 @@ impl Shell {
                         self.hub.send(json!({ "t": "lounge-set", "key": "queue", "value": { "op": "next", "from": m["url"] } }));
                     }
                 }
-                "unfocus" => {
-                    self.watch.folded = true;
+                "focus" | "unfocus" => {
+                    let on = m["t"].as_str() == Some("focus");
+                    if let Some(stage) = self.stage.as_mut() {
+                        stage.focused = on.then(|| (WATCH_KEY.to_string(), false));
+                    }
                     changed = true;
                 }
                 "error" => crate::trace(format!("watch page: {}", m["message"])),
                 _ => {}
             }
         }
-        // A new film keeps you tuned in and focused (one key per room); the party ending brings the tile back next time.
-        if url.is_none() && self.watch.folded {
-            self.watch.folded = false;
+        // The party ending while it is focused leaves nothing to focus.
+        if url.is_none() && self.stage.as_ref().is_some_and(|s| s.focused.as_ref().is_some_and(|k| k.0 == WATCH_KEY)) {
+            if let Some(stage) = self.stage.as_mut() {
+                stage.focused = None;
+            }
             changed = true;
         }
+        // Where the stage put the film's box (none: no player, as a compact copy in the strip has none).
+        let spot = self.watch.frame.take().filter(|_| !self.chat_covered());
+        let viewers = self.watch.room.as_ref().and_then(|r| self.watch.rooms.get(r)).map(|w| w["viewers"].clone()).unwrap_or(json!([]));
         if self.watch.ready {
-            let text = json!({ "watch": self.watch_film().cloned().unwrap_or(Value::Null), "clockOffset": (self.hub_now() - chrono::Utc::now().timestamp_millis() as f64).round(), "deafened": self.deafened }).to_string();
+            let film = if spot.is_some() { self.watch_film().cloned().unwrap_or(Value::Null) } else { Value::Null };
+            let mode = if spot.is_some_and(|f| f.4) { "focus" } else { "tile" };
+            let text = json!({ "watch": film, "mode": mode, "viewers": viewers, "clockOffset": (self.hub_now() - chrono::Utc::now().timestamp_millis() as f64).round(), "deafened": self.deafened }).to_string();
             if self.watch.sent.as_ref() != Some(&text)
                 && let Some(view) = &self.watch.view
             {
@@ -184,20 +197,23 @@ impl Shell {
             self.watch.party_sent = Some(party);
             self.send_watching();
         }
-        self.place_watch();
+        if self.watch.want_tune && spot.is_some() && self.watch.ready {
+            self.watch.want_tune = false;
+            if let Some(view) = &self.watch.view {
+                view.eval("window.__tune && window.__tune()");
+            }
+        }
+        self.place_watch(spot);
         if changed {
             cx.notify();
         }
     }
 
-    /// The view over the window, drawing only the stage's box; the page told where it is.
-    fn place_watch(&mut self) {
-        let spot = self.watch.frame.take();
-        let no_film = self.watch_film().is_none();
-        let shown = !no_film && !self.watch.folded && !self.chat_covered();
+    /// The view over the window, drawing only the film's box; the page told where it is.
+    fn place_watch(&mut self, spot: Option<(f32, f32, f32, f32, bool)>) {
         let Some(view) = self.watch.view.as_mut() else { return };
         match spot {
-            Some((x, y, w, h)) if shown => {
+            Some((x, y, w, h, _)) => {
                 let (ww, wh) = view.parent_size();
                 view.set_frame(0., 0., ww, wh);
                 view.set_region(x, y, w, h);
@@ -207,19 +223,68 @@ impl Shell {
                     self.watch.rect = Some(rect);
                 }
                 view.set_hidden(false);
-                self.watch.shown = true;
             }
-            _ => {
+            None => {
                 view.set_region(0., 0., 0., 0.);
-                // A folded film keeps playing (as a tile in the grid does); only its box goes.
-                view.eval("window.__setRect(0, 0, 0, 0)");
+                view.set_hidden(true);
                 self.watch.rect = None;
-                self.watch.shown = false;
-                if no_film {
-                    view.set_hidden(true);
-                }
             }
         }
+    }
+
+    /// Hub `room-watch` (a room's party started, changed film or ended) and `ready`'s `watching`.
+    pub(super) fn watch_room(&mut self, value: &Value) {
+        let (Some(channel), Some(watch)) = (value["channelId"].as_str(), value.get("watch")) else { return };
+        if watch.is_object() {
+            self.watch.rooms.insert(channel.to_string(), watch.clone());
+        } else {
+            self.watch.rooms.remove(channel);
+        }
+    }
+
+    pub(super) fn set_room_watches(&mut self, all: Option<&Value>) {
+        self.watch.rooms = all.and_then(Value::as_object).map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    }
+
+    /// watchStream(channel, { kind: "watch" }): the room's stage with the film focused and tuned in to.
+    pub(super) fn watch_stream(&mut self, channel_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_stage(channel_id, window, cx);
+        if let Some(stage) = self.stage.as_mut() {
+            stage.focused = Some((WATCH_KEY.to_string(), false));
+        }
+        self.watch.want_tune = true;
+        cx.notify();
+    }
+
+    /// The film tile in the people grid: its box, which the page fills (`figure.stage-tile.video-tile`).
+    pub(super) fn render_watch_tile(&self, w: f32, h: f32) -> AnyElement {
+        self.watch_box(w, h, false)
+    }
+
+    /// The focused film: the picture's box (`.voice-focus-main`) the page fills.
+    pub(super) fn render_watch_focus(&self, w: f32, h: f32) -> AnyElement {
+        self.watch_box(w, h, true)
+    }
+
+    fn watch_box(&self, w: f32, h: f32, focus: bool) -> AnyElement {
+        let frame = self.watch.frame.clone();
+        div()
+            .relative()
+            .flex_none()
+            .w(px(w))
+            .h(px(h))
+            .child(gpui::canvas(|_, _, _| {}, move |bounds, _, _, _| frame.set(Some((f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height), focus)))).absolute().top_0().left_0().size_full())
+            .into_any_element()
+    }
+
+    /// The film is on the stage for this room (a tile, to focus), unless the Living Room shows it.
+    pub(super) fn watch_on_stage(&self) -> bool {
+        self.watch_film().is_some()
+    }
+
+    /// The film's title, for its strip tile and label.
+    pub(super) fn watch_title(&self) -> String {
+        self.watch_film().and_then(|w| w["title"].as_str()).filter(|t| !t.is_empty()).unwrap_or("Video Stream").to_string()
     }
 
     pub(super) fn dev_watch_shot(&self, path: &str) {
@@ -228,52 +293,66 @@ impl Shell {
         }
     }
 
-    /// The film's box over the stage (above the call bar), or its folded tile. Mounted once in stage.rs.
-    pub(super) fn render_watch(&self, bar_height: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let w = self.watch_film()?;
-        if self.chat_covered() {
-            return None;
-        }
-        if !self.watch.folded {
-            let frame = self.watch.frame.clone();
-            return Some(
-                div()
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .right_0()
-                    .bottom(px(bar_height))
-                    .child(gpui::canvas(|_, _, _| {}, move |bounds, _, _, _| frame.set(Some((f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height))))).absolute().top_0().left_0().size_full())
-                    .into_any_element(),
-            );
-        }
-        // `.video-hidden-placeholder`: the film's small tile, to bring it back.
+    /// `.voice-watch-party`: the room's film under its seats, to watch it (watchStream).
+    pub(super) fn render_watch_party_row(&self, channel_id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use gpui::FontWeight;
+        let w = self.watch.rooms.get(channel_id)?;
         let title = w["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Video Stream").to_string();
+        let viewers = w["viewers"].as_array().map_or(0, |v| v.len());
+        let id = channel_id.to_string();
         Some(
-            div().absolute().top(px(12.)).left_0().right_0().flex().justify_center().child(
-                div()
-                    .id("watch-tile")
-                    .h(px(34.))
-                    .px(px(14.))
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(Theme::line())
-                    .bg(rgb(0x14130f))
-                    .flex()
-                    .items_center()
-                    .gap(px(8.))
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(0xe6e0d4))
-                    .cursor_pointer()
-                    .child(ui::icon("film", 16., rgb(0xe6e0d4)))
-                    .child(title)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.watch.folded = false;
-                        cx.notify();
-                    })),
-            )
-            .into_any_element(),
+            div()
+                .id(gpui::SharedString::from(format!("party-{channel_id}")))
+                .flex_none()
+                .w_full()
+                .h(px(30.))
+                .pl(px(30.))
+                .pr(px(4.))
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(crate::theme::Theme::quiet())
+                .opacity(0.85)
+                .hover(|s| s.opacity(1.))
+                .cursor_pointer()
+                .tooltip(crate::ui::tooltip(crate::i18n::tv("chat.renderer.watchPartyTitle", &[("title", title.as_str())])))
+                .child(crate::ui::icon("film", 14., crate::theme::Theme::quiet()))
+                .child(div().flex_1().min_w_0().truncate().child(title.clone()))
+                .when(viewers > 0, |d| {
+                    d.child(
+                        div()
+                            .id("party-viewers")
+                            .mr(px(4.))
+                            .flex()
+                            .items_center()
+                            .gap(px(3.))
+                            .text_size(px(11.))
+                            .opacity(0.75)
+                            .tooltip(crate::ui::tooltip(crate::i18n::tv("chat.renderer.watchingCount", &[("count", &viewers.to_string())])))
+                            .child(crate::ui::icon("eye", 11., crate::theme::Theme::quiet()))
+                            .child(viewers.to_string()),
+                    )
+                })
+                .child(
+                    div()
+                        .mr(px(4.))
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(4.))
+                        .bg(gpui::rgb(0xed4245))
+                        .text_color(gpui::white())
+                        .text_size(px(9.))
+                        .font_weight(FontWeight::BLACK)
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(div().size(px(6.)).rounded_full().bg(gpui::white()))
+                        .child(crate::i18n::t("chat.renderer.live")),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| this.watch_stream(id.clone(), window, cx)))
+                .into_any_element(),
         )
     }
 }

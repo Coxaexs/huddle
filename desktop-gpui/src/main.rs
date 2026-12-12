@@ -176,7 +176,7 @@ impl Render for Root {
             .size_full()
             .bg(Theme::paper())
             .text_color(Theme::ink())
-            .font_family(theme::UI_FONT)
+            .font_family(theme::ui_font())
             .text_size(px(14.))
             // The title bar is see-through: this strip lets the window be dragged by its top edge.
             .child(

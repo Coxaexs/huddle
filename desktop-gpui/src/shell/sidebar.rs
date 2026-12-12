@@ -24,6 +24,7 @@ impl Shell {
         let header = div()
             .relative()
             .flex_none()
+            .when(crate::theme::retro_skin() == Some("msn"), |d| d.mt(px(62.)))
             .h(px(48.))
             .pl(px(16.))
             .pr(px(12.))
@@ -94,6 +95,8 @@ impl Shell {
             .pt(px(4.))
             .px(px(10.))
             .pb(px(20.))
+            // TeamSpeak 2: the tree hangs from a dotted line under the server (retro.rs).
+            .when(crate::theme::retro_skin() == Some("teamspeak"), |d| d.ml(px(13.)).pl(px(4.)).pr(px(4.)).border_l_1().border_dashed().border_color(rgb(0xa0a0a0)))
             .flex()
             .flex_col()
             .gap(px(2.));
@@ -121,7 +124,7 @@ impl Shell {
                     .line_height(px(18.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(Theme::muted())
-                    .child(t("sidebar.channels"))
+                    .child(crate::theme::label(t("sidebar.channels")))
                     // `.section-actions`: add a category, and the five-kind "+".
                     .when(manage, |d| {
                         let soft = rgb(0xa09ca4);
@@ -345,6 +348,7 @@ impl Shell {
         let base = self.client.base().to_string();
         let server_id = channel.server_id.clone();
         let simple = self.simple();
+        let ts = crate::theme::retro_skin() == Some("teamspeak");
         div()
             .id(SharedString::from(format!("channel-{}", channel.id)))
             .relative()
@@ -364,12 +368,16 @@ impl Shell {
             .line_height(px(if simple { 21.75 } else { 19.5 }))
             .when(selected, |d| d.bg(Theme::lavender_soft()).text_color(Theme::lavender()).font_weight(FontWeight::BOLD))
             // `.channel.selected` (redesign.css): a 2px accent edge on its left, in every mode.
-            .when(selected, |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
+            .when(selected && !ts, |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
             .when(!selected, |d| {
                 // Simple marks unread rooms (`has-unread`) with the pill alone.
                 d.text_color(if unread && !simple { Theme::ink() } else { Theme::quiet() })
                     .font_weight(if unread && !simple { FontWeight::BOLD } else { FontWeight::SEMIBOLD })
                     .hover(|s| s.bg(Theme::hover()).text_color(Theme::ink()))
+            })
+            // TeamSpeak 2's channel tree: 20px Tahoma rows, the open one in selection blue (retro.rs).
+            .when(ts, |d| {
+                d.h(px(20.)).px(px(4.)).mx(px(0.)).rounded(px(0.)).gap(px(5.)).font_family("Tahoma").text_size(px(11.)).line_height(px(18.)).font_weight(FontWeight::NORMAL).text_color(if selected { gpui::white() } else { gpui::black() }).when(selected, |d| d.bg(rgb(0x316ac5))).hover(|s| s.bg(rgb(0xe8eefa)))
             })
             .when(unread, |d| {
                 d.child(
@@ -378,7 +386,7 @@ impl Shell {
                 )
             })
             // Simple hides the channel's kind icon and lock.
-            .when(!simple, |d| d.child(icon(channel.icon(), 16., if selected { Theme::lavender() } else { Theme::quiet() })))
+            .when(!simple, |d| d.child(icon(channel.icon(), if ts { 14. } else { 16. }, if ts { if selected { gpui::white() } else { gpui::Hsla::from(rgb(0x1d5fb0)) } } else if selected { gpui::Hsla::from(Theme::lavender()) } else { gpui::Hsla::from(Theme::quiet()) })))
             .child(div().flex_1().min_w_0().truncate().child(channel.name.clone()))
             .when(channel.private && !simple, |d| d.child(icon("lock", 12., Theme::quiet())))
             .when(mentions > 0 && !selected, |d| d.child(ui::rail_badge(mentions)))
@@ -553,6 +561,7 @@ impl Shell {
                 ])
                 .child(room)
                 .child(seats)
+                .children(if people.is_empty() { None } else { self.render_watch_party_row(&channel.id, cx) })
                 .into_any_element();
         }
         let _ = &row;
@@ -563,7 +572,7 @@ impl Shell {
             for person in people {
                 list = list.child(self.render_voice_member(person, connected, 33., window, cx));
             }
-            wrapper = wrapper.child(list);
+            wrapper = wrapper.child(list).children(self.render_watch_party_row(&channel.id, cx));
         }
         wrapper.into_any_element()
     }
@@ -687,6 +696,8 @@ impl Shell {
             // TeamSpeak 2: a raised grey strip across the foot of the channel tree (retro.rs).
             .when(crate::theme::retro_skin() == Some("teamspeak"), |d| d.left(px(3.)).bottom(px(2.)).w(px(264.)))
             .when(crate::theme::retro_skin() == Some("winamp"), |d| d.left(px(44.)).bottom(px(6.)).w(px(268.)))
+            // MSN: your own card sits at the top of the contact list, as in Messenger (retro.rs).
+            .when(crate::theme::retro_skin() == Some("msn"), |d| d.top(px(8.)).left(px(68.)).w(px(224.)))
             .px(px(10.))
             .py(px(6.))
             .rounded(px(if crate::theme::retro_skin() == Some("teamspeak") { 0. } else { 16. }))

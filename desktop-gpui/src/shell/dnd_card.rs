@@ -119,7 +119,7 @@ fn inline(text: &str, label: &str) -> Vec<Piece> {
 impl Shell {
     /// One line of a section: styled runs, the roll chips clickable (`.dnd-roll-chip`).
     fn dnd_line(&self, id: String, text: &str, label: &str, size: f32, color: Hsla, accent: Hsla, cx: &mut Context<Self>) -> AnyElement {
-        let base = font(crate::theme::UI_FONT);
+        let base = font(crate::theme::ui_font());
         let mut s = String::new();
         let mut runs: Vec<TextRun> = Vec::new();
         let mut chips: Vec<(Range<usize>, String)> = Vec::new();

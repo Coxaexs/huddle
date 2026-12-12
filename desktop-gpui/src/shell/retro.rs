@@ -105,6 +105,45 @@ impl Shell {
         cx.notify();
     }
 
+    /// What MSN Today lists: who is on, what waits, what is coming up and what plays.
+    fn retro_today(&self) -> msn_today::Data {
+        let mut waiting: Vec<(String, u32, u32)> = Vec::new();
+        for dm in &self.dms {
+            if let Some(r) = self.reads.get(&dm.channel_id).filter(|r| r.count > 0) {
+                waiting.push((dm.group.as_ref().map(|g| g.name.clone()).unwrap_or_else(|| dm.user.name().to_string()), r.count, r.mentions));
+            }
+        }
+        for s in &self.servers {
+            for c in &s.channels {
+                if let Some(r) = self.reads.get(&c.id).filter(|r| r.unread) {
+                    waiting.push((format!("#{} · {}", c.name, s.name), r.count.max(1), r.mentions));
+                }
+            }
+        }
+        let week = chrono::Utc::now() + chrono::Duration::days(7);
+        let mut upcoming: Vec<(chrono::DateTime<chrono::Utc>, String)> = self
+            .events
+            .values()
+            .flatten()
+            .filter_map(|e| {
+                let at = chrono::DateTime::parse_from_rfc3339(e["startsAt"].as_str()?).ok()?.with_timezone(&chrono::Utc);
+                (at >= chrono::Utc::now() - chrono::Duration::hours(1) && at <= week).then(|| (at, e["title"].as_str().unwrap_or_default().to_string()))
+            })
+            .collect();
+        upcoming.sort();
+        let upcoming = upcoming.into_iter().map(|(at, title)| (title, at.with_timezone(&chrono::Local).format("%a %H:%M").to_string())).collect();
+        let mut playing = Vec::new();
+        for s in &self.servers {
+            for c in s.channels.iter().filter(|c| c.kind == "voice") {
+                if let Some(r) = self.room_player(&c.id).filter(|r| r.track.is_some()) {
+                    let t = r.track.unwrap();
+                    playing.push((if t.artist.is_empty() { t.title } else { format!("{} - {}", t.title, t.artist) }, c.name.clone()));
+                }
+            }
+        }
+        msn_today::Data { name: self.me.name().to_string(), online: self.retro_online_names(), waiting, upcoming, playing }
+    }
+
     pub(super) fn retro_my_name(&self) -> String {
         self.me.name().to_string()
     }
@@ -455,6 +494,8 @@ impl Shell {
         if std::env::var_os("HOFFLE_DEV_MSN_TODAY").is_some() && !DEV_TODAY.swap(true, Ordering::Relaxed) {
             msn_today::open();
         }
+        // The contact list gets Messenger's "What's New" box and the banner strip under it.
+        let members = members.map(|m| div().h_full().flex_none().flex().flex_col().child(div().flex_1().min_h_0().flex().child(m)).child(self.msn_whats_new()).child(self.msn_ad(cx)).into_any_element());
         let body = div().flex_1().min_h_0().w_full().flex().child(side).children(centre).children(members);
         vec![div()
             .relative()
@@ -467,8 +508,36 @@ impl Shell {
             .child(self.retro_menubar("msn", cx))
             .child(body)
             .children(self.menu_scrim(cx))
-            .children(msn_today::render(self, cx))
+            .children(msn_today::render(&self.retro_today(), cx))
             .into_any_element()]
+    }
+
+    /// MsnWhatsNew: what contacts changed (nothing to list natively yet, so its empty line).
+    fn msn_whats_new(&self) -> gpui::Div {
+        div().flex_none().mx(px(10.)).mb(px(8.)).border_1().border_color(rgb(0x9fb3dc)).bg(rgb(0xf4f8fe)).child(div().h(px(20.)).px(px(8.)).flex().items_center().bg(linear_gradient(180., linear_color_stop(rgb(0xe3ecfa), 0.), linear_color_stop(rgb(0xc8d9f3), 1.))).font_family("Tahoma").font_weight(FontWeight::BOLD).text_size(px(11.)).text_color(rgb(0x0f3a82)).child("▾ What's New")).child(div().p(px(8.)).font_family("Tahoma").text_size(px(11.)).text_color(rgb(0x444444)).child("When your contacts change their personal message, picture or name, you'll see it here."))
+    }
+
+    /// MsnAdBanner: the strip pinned under every contact list; clicking it opens contact search.
+    fn msn_ad(&self, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let figure = |left: f32, c: u32| div().absolute().left(px(left)).bottom(px(3.)).w(px(12.)).h(px(17.)).bg(rgb(c)).rounded_t(px(6.));
+        div()
+            .id("msn-ad")
+            .flex_none()
+            .w_full()
+            .px(px(8.))
+            .py(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .cursor_pointer()
+            .bg(linear_gradient(180., linear_color_stop(rgb(0xffffff), 0.), linear_color_stop(rgb(0xeef3fb), 1.)))
+            .border_t_1()
+            .border_color(rgb(0x9fb3dc))
+            .font_family("Tahoma")
+            .text_size(px(11.))
+            .child(div().relative().flex_none().w(px(44.)).h(px(36.)).border_1().border_color(rgb(0x8ea7d6)).bg(linear_gradient(135., linear_color_stop(rgb(0x7fb2ef), 0.), linear_color_stop(rgb(0x2e6ac4), 1.))).child(figure(8., 0x5ec43a)).child(figure(22., 0x3b8de0)))
+            .child(div().flex().flex_col().child(div().font_weight(FontWeight::BOLD).text_color(rgb(0x0f3a82)).child("Invite your friends to Hoffle!")).child(div().text_color(rgb(0x0033cc)).underline().child("Click here to add a contact")))
+            .on_click(cx.listener(|this, _, window, cx| this.open_user_search(window, cx)))
     }
 
     fn teamspeak_panels(&self, window: &Window, cx: &mut Context<Self>, centre: Vec<AnyElement>, members: Option<AnyElement>) -> Vec<AnyElement> {

@@ -129,7 +129,7 @@ impl Client {
             && !text.is_empty()
             && body.get("kind").is_none_or(Value::is_null)
         {
-            let (wire, encrypted) = crate::e2ee::encrypt_for_dm(self, &channel, &text);
+            let (wire, encrypted) = crate::e2ee::encrypt_for_dm(self, &channel, &text).map_err(|e| anyhow::anyhow!(e))?;
             if encrypted {
                 body["content"] = json!(wire);
                 sent_plain = Some(text);
@@ -259,13 +259,23 @@ impl Client {
             "/api/auth/login",
             json!({ "username": username, "password": password }),
         )?;
-        signed_in_or_second_factor(reply)
+        let outcome = signed_in_or_second_factor(reply)?;
+        match &outcome {
+            LoginOutcome::SignedIn(user) => crate::e2ee::sync_with_password(self, &user.id, password),
+            LoginOutcome::SecondFactor { .. } => crate::e2ee::hold_password(password),
+        }
+        Ok(outcome)
     }
 
     pub fn second_factor(&self, ticket: &str, code: &str) -> Result<User> {
         let reply: Value = self.post("/api/auth/two-factor", json!({ "ticket": ticket, "code": code }))?;
         match signed_in_or_second_factor(reply)? {
-            LoginOutcome::SignedIn(user) => Ok(user),
+            LoginOutcome::SignedIn(user) => {
+                if let Some(password) = crate::e2ee::take_held_password() {
+                    crate::e2ee::sync_with_password(self, &user.id, &password);
+                }
+                Ok(user)
+            }
             LoginOutcome::SecondFactor { .. } => bail!("That code did not work."),
         }
     }
@@ -302,6 +312,7 @@ impl Client {
             message.channel_id.get_or_insert_with(|| channel_id.to_string());
             crate::e2ee::decrypt_in_place(message);
         }
+        crate::e2ee::fill_reply_previews(&mut page.messages);
         Ok(page)
     }
 
@@ -566,7 +577,7 @@ impl Client {
 
     /// An edit in a DM goes out encrypted too.
     pub fn edit_message_in(&self, channel_id: &str, message_id: &str, content: &str) -> Result<()> {
-        let (wire, _) = crate::e2ee::encrypt_for_dm(self, channel_id, content);
+        let (wire, _) = crate::e2ee::encrypt_for_dm(self, channel_id, content).map_err(|e| anyhow::anyhow!(e))?;
         self.edit_message(message_id, &wire)
     }
 
@@ -707,7 +718,13 @@ impl Client {
 
     /// A channel's pinned messages.
     pub fn pinned(&self, channel_id: &str) -> Result<Vec<crate::model::Message>> {
-        Ok(self.get::<crate::model::MessagePage>(&format!("/api/messages?channelId={}&pinned=1", encode(channel_id)))?.messages)
+        let mut messages = self.get::<crate::model::MessagePage>(&format!("/api/messages?channelId={}&pinned=1", encode(channel_id)))?.messages;
+        for message in &mut messages {
+            message.channel_id.get_or_insert_with(|| channel_id.to_string());
+            crate::e2ee::decrypt_in_place(message);
+        }
+        crate::e2ee::fill_reply_previews(&mut messages);
+        Ok(messages)
     }
 
     pub fn saved_list(&self) -> Result<Vec<crate::shell::SavedEntry>> {
@@ -734,7 +751,14 @@ impl Client {
         struct Results {
             results: Vec<crate::shell::SearchResult>,
         }
-        Ok(self.get::<Results>(&format!("/api/messages/search?serverId={}&q={}", encode(server_id), encode(query)))?.results)
+        let mut results = self.get::<Results>(&format!("/api/messages/search?serverId={}&q={}", encode(server_id), encode(query)))?.results;
+        for hit in &mut results {
+            if crate::e2ee::is_encrypted(&hit.snippet) {
+                let (text, state) = crate::e2ee::decrypt_text(&hit.channel_id, &hit.snippet);
+                hit.snippet = if state == crate::e2ee::Decrypted::Decrypted { text } else { crate::i18n::t("message.e2eeUndecryptable") };
+            }
+        }
+        Ok(results)
     }
 
     /// A link's preview card (`/api/unfurl`), or none.

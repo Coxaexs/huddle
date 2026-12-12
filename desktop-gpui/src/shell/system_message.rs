@@ -134,7 +134,7 @@ impl Shell {
         // `<time>` sits on the line 8px after the text, 11px at 75%: a run of no-break spaces holds
         // its place and the time is drawn into it.
         let time = model::client_time(&message.created_at);
-        let font = gpui::font(crate::theme::UI_FONT);
+        let font = gpui::font(crate::theme::ui_font());
         let measure = |s: &str, size: f32| {
             window
                 .text_system()
@@ -206,7 +206,7 @@ impl Shell {
             |_, _, _| {},
             move |_, _, window, cx| {
                 let Some(at) = layout.position_for_index(slot_at) else { return };
-                let run = gpui::TextRun { len: time.len(), font: gpui::font(crate::theme::UI_FONT), color: muted.opacity(0.75), background_color: None, underline: None, strikethrough: None };
+                let run = gpui::TextRun { len: time.len(), font: gpui::font(crate::theme::ui_font()), color: muted.opacity(0.75), background_color: None, underline: None, strikethrough: None };
                 let line = window.text_system().shape_line(SharedString::from(time.clone()), px(11.), &[run], None);
                 // `<time>` sits on the paragraph's baseline: 3px lower than a 14px line's top.
                 let _ = line.paint(gpui::point(at.x + px(8.), at.y + px(3.)), px(15.125), window, cx);

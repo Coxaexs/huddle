@@ -15,6 +15,7 @@ use crate::ui;
 
 static DEV_SENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static DEV_BACKUP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static DEV_OPENED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Which box a backup action reads its secret from.
@@ -119,6 +120,17 @@ impl Shell {
         {
             let client = self.client.clone();
             cx.background_executor().spawn(async move { client.send(&channel, &text, None) }).detach();
+        }
+        // Development: HOFFLE_DEV_E2EE_BACKUP=save:<pin> or restore:<pin>, once the backup's state is in.
+        if let Ok(spec) = std::env::var("HOFFLE_DEV_E2EE_BACKUP")
+            && let Some((_, pin)) = spec.split_once(':')
+            && self.prompts.e2ee.as_ref().is_some_and(|e| e.status.is_some() && !e.busy)
+            && !DEV_BACKUP.swap(true, std::sync::atomic::Ordering::SeqCst)
+        {
+            if let Some(state) = self.prompts.e2ee.as_ref() {
+                state.dialog_input.update(cx, |i, cx| i.set_text(pin.to_string(), cx));
+            }
+            self.e2ee_save_or_restore(Where::Dialog, cx);
         }
         // The backup's state: for the pill's amber dot, the dialog and Settings.
         if self.prompts.e2ee.as_ref().is_some_and(|e| e.status.is_none() && !e.status_fetching) {
@@ -447,7 +459,7 @@ impl Shell {
                             ),
                     )
                     .child(div().py(px(4.)).flex().justify_center().font_family(crate::theme::MONO_FONT).text_size(px(14.)).line_height(px(20.)).child(number))
-                    .child(div().mt(px(8.)).flex().justify_center().text_size(px(11.)).line_height(px(17.9)).text_color(muted).child(t("header.e2eeSafetyHint"))),
+                    .child(div().mt(px(8.)).w_full().text_center().text_size(px(11.)).line_height(px(17.9)).text_color(muted).child(t("header.e2eeSafetyHint"))),
             );
         }
 

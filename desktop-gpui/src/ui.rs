@@ -286,7 +286,7 @@ impl gpui::Render for Tooltip {
 /// One line of text cut to `max_width` with "…", measured in the face it is drawn in (gpui's own
 /// truncation measures the regular weight, so bold text overshoots and loses its ellipsis).
 pub fn fit(window: &Window, text: &str, weight: gpui::FontWeight, size: f32, max_width: gpui::Pixels) -> String {
-    fit_in(window, crate::theme::UI_FONT, text, weight, size, max_width)
+    fit_in(window, crate::theme::ui_font(), text, weight, size, max_width)
 }
 
 /// fit() in another family (the Fraunces channel name).
@@ -320,7 +320,7 @@ pub fn text_width_in(window: &Window, family: &'static str, text: &str, weight: 
 
 /// Width of one line of UI text.
 pub fn text_width(window: &Window, text: &str, weight: gpui::FontWeight, size: f32) -> gpui::Pixels {
-    let mut face = gpui::font(crate::theme::UI_FONT);
+    let mut face = gpui::font(crate::theme::ui_font());
     face.weight = weight;
     let run = gpui::TextRun { len: text.len(), font: face, color: gpui::black(), background_color: None, underline: None, strikethrough: None };
     window.text_system().shape_line(gpui::SharedString::from(text.to_string()), px(size), &[run], None).width

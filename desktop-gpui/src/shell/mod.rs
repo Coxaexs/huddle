@@ -1698,6 +1698,7 @@ impl Shell {
                 }
                 self.online = strings(value.get("online"));
                 self.set_all_session_notes(value.get("sessionNotes"));
+                self.set_room_watches(value.get("watching"));
                 self.forced_mutes = strings(value.get("forcedMutes"));
                 self.rec_ready(&value);
                 if let Some(players) = value.get("players").and_then(Value::as_object) {
@@ -1719,6 +1720,7 @@ impl Shell {
             }
             "presence" => self.online = strings(value.get("online")),
             "play" => self.on_play_event(&value, cx),
+            "room-watch" => self.watch_room(&value),
             "session-notes" => self.set_session_notes(channel.as_deref().unwrap_or_default(), value.get("state").cloned()),
             "recording-state" | "recording-consent" | "recording-scene" => self.on_recording_event(t, &value, cx),
             "player" => {

@@ -268,7 +268,7 @@ fn group_label(text: String) -> impl IntoElement {
         .line_height(px(15.))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(Theme::muted())
-        .child(text)
+        .child(crate::theme::label(text))
 }
 
 impl gpui::Render for Shell {

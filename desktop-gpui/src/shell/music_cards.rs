@@ -577,7 +577,7 @@ impl Shell {
             // `p.music-empty` takes the message paragraph's 16px italic, with the command in mono.
             let (before, code, after) = ("The queue is empty. Use ", "/play song name", " to add tracks.");
             let mut text = format!("{before}{code}{after}");
-            let ui_font = gpui::Font { style: gpui::FontStyle::Italic, ..gpui::font(crate::theme::UI_FONT) };
+            let ui_font = gpui::Font { style: gpui::FontStyle::Italic, ..gpui::font(crate::theme::ui_font()) };
             // Message paragraphs wrap with `text-wrap: pretty`: no one-word last line.
             crate::rich::pretty(&mut text, &crate::rich::Wrap { on_channel: None, window, width: px(inner), font: ui_font.clone(), size: px(16.) });
             let mono = gpui::Font { style: gpui::FontStyle::Italic, ..gpui::font(crate::theme::MONO_FONT) };
@@ -699,7 +699,7 @@ impl Shell {
     fn toggle_height(window: &Window, label: &str, hint: &str, cell: f32) -> f32 {
         let text_w = px(cell - 28. - 2. - 36. - 10.);
         let lines = |text: &str, weight: FontWeight, size: f32| {
-            let mut face = gpui::font(crate::theme::UI_FONT);
+            let mut face = gpui::font(crate::theme::ui_font());
             face.weight = weight;
             let mut wrapper = window.text_system().line_wrapper(face, px(size));
             wrapper.wrap_line(&[gpui::LineFragment::text(text)], text_w).count() + 1

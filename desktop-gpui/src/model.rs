@@ -197,6 +197,8 @@ pub struct Message {
     pub kind: Option<String>,
     pub edited_at: Option<String>,
     pub reply_preview: Option<ReplyPreview>,
+    /// The message this one answers.
+    pub reply_to: Option<String>,
     pub reactions: Vec<Reaction>,
     pub thread_id: Option<String>,
     pub thread_count: Option<u32>,

@@ -24,7 +24,7 @@ pub struct Wrap<'a> {
 }
 
 pub fn ui_font(size: f32) -> (Font, Pixels) {
-    (font(crate::theme::UI_FONT), px(size))
+    (font(crate::theme::ui_font()), px(size))
 }
 
 /// `on_spoiler` runs when a hidden spoiler is clicked (the caller remembers it as revealed).
@@ -157,7 +157,7 @@ fn emoji_painter(layout: gpui::TextLayout, emojis: Vec<(usize, String)>) -> impl
             let rem = window.rem_size();
             let size = f32::from(style.font_size.to_pixels(rem));
             let line_height = f32::from(style.line_height_in_pixels(rem));
-            let (ascent, descent) = crate::fonts::bytes(crate::theme::UI_FONT)
+            let (ascent, descent) = crate::fonts::bytes(crate::theme::ui_font())
                 .map(|b| crate::fonts::vertical_metrics(&b))
                 .unwrap_or((0.95, 0.25));
             // The CSS baseline: half the leading above the font's own box.
@@ -344,7 +344,7 @@ impl Look {
     }
 
     fn run(&self, len: usize) -> TextRun {
-        let mut face = font(if self.mono { "Menlo" } else { self.family.unwrap_or(crate::theme::UI_FONT) });
+        let mut face = font(if self.mono { "Menlo" } else { self.family.unwrap_or(crate::theme::ui_font()) });
         face.weight = self.weight.unwrap_or(FontWeight::NORMAL);
         if self.italic {
             face.style = FontStyle::Italic;

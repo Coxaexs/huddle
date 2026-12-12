@@ -7,6 +7,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gpui::{AnyElement, Context, FontWeight, IntoElement, linear_color_stop, linear_gradient, prelude::*, px, rgb, div};
 
 use super::Shell;
+
+/// What the window lists, gathered from the shell (retro.rs).
+pub struct Data {
+    pub name: String,
+    pub online: Vec<String>,
+    /// (label, new, for you)
+    pub waiting: Vec<(String, u32, u32)>,
+    /// (title, when)
+    pub upcoming: Vec<(String, String)>,
+    /// (title - artist, room)
+    pub playing: Vec<(String, String)>,
+}
 use crate::i18n::{t, tv};
 
 static OPEN: AtomicBool = AtomicBool::new(false);
@@ -48,24 +60,28 @@ pub fn auto_open() {
     }
 }
 
-pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
+pub fn render(d: &Data, cx: &mut Context<Shell>) -> Option<AnyElement> {
     if !OPEN.load(Ordering::Relaxed) {
         return None;
     }
-    use chrono::Timelike;
     use chrono::Datelike;
+    use chrono::Timelike;
     let now = chrono::Local::now();
     let h = now.hour();
     let greet = t(if h < 5 { "msnToday.greeting.late" } else if h < 12 { "msnToday.greeting.morning" } else if h < 18 { "msnToday.greeting.afternoon" } else { "msnToday.greeting.evening" });
-    let online: Vec<String> = shell.retro_online_names();
     let heading = |text: String| div().pb(px(2.)).mb(px(4.)).border_b_1().border_color(rgb(0xc8d3e6)).text_size(px(13.)).text_color(rgb(0x1a4a9a)).child(text);
-    let people = if online.is_empty() {
-        t("msnToday.noneOnline")
-    } else if online.len() == 1 {
-        format!("{} {}", t("msnToday.onlineSingle"), online[0])
+    let line = |left: String, right: String| div().flex().justify_between().gap(px(8.)).child(div().min_w_0().truncate().text_color(rgb(0x0b4fb8)).child(left)).child(div().flex_none().text_color(rgb(0x555555)).child(right));
+    let people = if d.online.is_empty() {
+        div().child(t("msnToday.noneOnline"))
     } else {
-        format!("{} {}", tv("msnToday.onlinePlural", &[("count", &online.len().to_string())]), online.join(", "))
+        div().child(if d.online.len() == 1 { t("msnToday.onlineSingle") } else { tv("msnToday.onlinePlural", &[("count", &d.online.len().to_string())]) }).child(div().mt(px(4.)).flex().flex_wrap().gap(px(6.)).children(d.online.iter().take(12).map(|n| div().px(px(6.)).py(px(2.)).rounded(px(3.)).bg(rgb(0xe6eefb)).border_1().border_color(rgb(0xc8d3e6)).child(n.clone()))))
     };
+    let waiting = if d.waiting.is_empty() {
+        div().child(t("msnToday.caughtUp"))
+    } else {
+        div().flex().flex_col().children(d.waiting.iter().take(6).map(|(l, n, m)| line(l.clone(), format!("{}{}", tv("msnToday.newCount", &[("count", &n.to_string())]), if *m > 0 { tv("msnToday.forYouCount", &[("count", &m.to_string())]) } else { String::new() }))))
+    };
+    let upcoming = if d.upcoming.is_empty() { div().child(t("msnToday.nothingScheduled")) } else { div().flex().flex_col().children(d.upcoming.iter().take(4).map(|(a, b)| line(a.clone(), b.clone()))) };
     let tip = t(&format!("msnToday.tip.{}", (now.ordinal() % 10) + 1));
     let panel = div()
         .id("msn-today")
@@ -113,9 +129,16 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
             div()
                 .px(px(14.))
                 .py(px(10.))
+                .flex()
+                .items_center()
+                .justify_between()
                 .bg(linear_gradient(180., linear_color_stop(rgb(0xdfeafb), 0.), linear_color_stop(rgb(0xf4f7fd), 1.)))
-                .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(rgb(0x1a3a7a)).child(format!("{greet}, {}!", shell.retro_my_name())))
-                .child(div().text_size(px(11.)).text_color(rgb(0x555555)).child(format!("{:02}.{:02}.{}", now.day(), now.month(), now.year()))),
+                .child(
+                    div()
+                        .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(rgb(0x1a3a7a)).child(format!("{greet}, {}!", d.name)))
+                        .child(div().text_size(px(11.)).text_color(rgb(0x555555)).child(format!("{:02}.{:02}.{}", now.day(), now.month(), now.year()))),
+                )
+                .child(div().px(px(10.)).py(px(3.)).rounded(px(3.)).bg(rgb(0xf47a20)).text_color(gpui::white()).font_weight(FontWeight::BOLD).italic().child("Hoffle")),
         )
         .child(
             div()
@@ -125,6 +148,8 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                 .flex_col()
                 .gap(px(10.))
                 .child(div().child(heading(t("msnToday.contacts"))).child(people))
+                .child(div().flex().gap(px(16.)).child(div().flex_1().min_w_0().child(heading(t("msnToday.waiting"))).child(waiting)).child(div().flex_1().min_w_0().child(heading(t("msnToday.comingUp"))).child(upcoming)))
+                .when(!d.playing.is_empty(), |p| p.child(div().child(heading(t("msnToday.playingNow"))).child(div().flex().flex_col().children(d.playing.iter().take(4).map(|(a, r)| line(a.clone(), tv("msnToday.inRoom", &[("room", r)])))))))
                 .child(div().child(heading(t("msnToday.didYouKnow"))).child(div().p(px(8.)).bg(rgb(0xfff8d8)).border_1().border_color(rgb(0xe0d49a)).child(tip))),
         )
         .child(
@@ -165,5 +190,6 @@ pub fn render(shell: &Shell, cx: &mut Context<Shell>) -> Option<AnyElement> {
                         })),
                 ),
         );
+    // Over the whole window, its title bar too.
     Some(gpui::deferred(div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().bg(gpui::hsla(0., 0., 0., 0.25)).child(panel)).with_priority(20).into_any_element())
 }

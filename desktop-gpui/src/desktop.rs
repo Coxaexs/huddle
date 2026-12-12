@@ -228,6 +228,18 @@ mod mac {
     static PTT_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
     static PTT_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGPreflightListenEventAccess() -> bool;
+        fn CGRequestListenEventAccess() -> bool;
+    }
+
+    /// Whether macOS lets this app hear keys while another app is in front (Input Monitoring).
+    pub fn ptt_access() -> bool {
+        // SAFETY: a plain CoreGraphics query.
+        unsafe { CGPreflightListenEventAccess() }
+    }
+
     /// Listens for `key` (the voice settings' "space", "f", "f5"…) system-wide; None stops.
     pub fn set_ptt_key(key: Option<&str>) {
         use std::sync::atomic::Ordering;
@@ -237,6 +249,16 @@ mod mac {
         if code < 0 {
             return;
         }
+        // The first time the key is wanted, macOS asks for Input Monitoring (its own prompt).
+        static ASKED: OnceLock<()> = OnceLock::new();
+        ASKED.get_or_init(|| {
+            if !ptt_access() {
+                // SAFETY: shows the system prompt, once.
+                unsafe {
+                    CGRequestListenEventAccess();
+                }
+            }
+        });
         static MONITOR: OnceLock<()> = OnceLock::new();
         MONITOR.get_or_init(|| unsafe {
             let handler = block::ConcreteBlock::new(|event: id| {
@@ -308,11 +330,15 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{app_active, notify, set_badge, set_mute_hotkey, set_ptt_key};
+pub use mac::{app_active, notify, ptt_access, set_badge, set_mute_hotkey, set_ptt_key};
 #[cfg(not(target_os = "macos"))]
 pub fn set_mute_hotkey(_: &str) {}
 #[cfg(not(target_os = "macos"))]
 pub fn set_ptt_key(_: Option<&str>) {}
+#[cfg(not(target_os = "macos"))]
+pub fn ptt_access() -> bool {
+    true
+}
 
 /// Development: HOFFLE_DEV_DESKTOP_PROBE=1 exercises the calls that change nothing on screen.
 #[cfg(target_os = "macos")]

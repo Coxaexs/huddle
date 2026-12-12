@@ -330,7 +330,7 @@ fn with_code(parts: &[(&str, bool)], size: f32, line: f32, color: Hsla, code_bg:
     let mut runs = Vec::new();
     for (piece, code) in parts {
         text.push_str(piece);
-        let mut face = gpui::font(if *code { MONO_FONT } else { crate::theme::UI_FONT });
+        let mut face = gpui::font(if *code { MONO_FONT } else { crate::theme::ui_font() });
         face.weight = FontWeight::NORMAL;
         runs.push(gpui::TextRun {
             len: piece.len(),

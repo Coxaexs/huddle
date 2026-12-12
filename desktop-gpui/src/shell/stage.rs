@@ -181,7 +181,9 @@ impl Shell {
                 }
             }
         }
-        let n = (people.len() + videos.len()).max(1);
+        // The room's watch party is a tile too, after the cameras and shares (voice-stage.tsx videoTiles).
+        let watch_on = self.watch_on_stage();
+        let n = (people.len() + videos.len() + usize::from(watch_on)).max(1);
         let (cols, tile_w) = match n {
             1 => (1, inner.clamp(280., 720.)),
             2 => (2, ((inner - gap) / 2.).max(220.)),
@@ -195,6 +197,9 @@ impl Shell {
         let grid_h = rows as f32 * tile_h + gap * (rows as f32 - 1.);
         let mut grid = div().flex().flex_col().gap(px(gap)).items_center();
         let mut all: Vec<AnyElement> = videos.iter().map(|(identity, screen, label)| self.render_video_tile(identity, *screen, label, tile_w, tile_h, window.scale_factor(), cx)).collect();
+        if watch_on {
+            all.push(self.render_watch_tile(tile_w, tile_h));
+        }
         all.extend(people.iter().map(|p| self.render_tile(p, tile_w, tile_h, window, cx)));
         let mut tiles_iter = all.into_iter().peekable();
         while tiles_iter.peek().is_some() {
@@ -202,7 +207,7 @@ impl Shell {
             grid = grid.child(div().flex().gap(px(gap)).children(row));
         }
         // A focused video: large, with every tile in the film strip under it.
-        let focused = stage.focused.clone().filter(|key| self.videos.contains_key(key));
+        let focused = stage.focused.clone().filter(|key| self.videos.contains_key(key) || (key.0 == super::watch::WATCH_KEY && watch_on));
         if let Some(key) = focused {
             let bar = if self.simple() {
                 div().flex_none().w(px(stage_width)).flex().justify_center().child(self.render_simple_call_buttons(true, window, cx)).into_any_element()
@@ -316,7 +321,6 @@ impl Shell {
             .children(bar_top)
             .when(!in_room, |d| d.children(self.render_important_banner(&stage.channel_id, cx)).children(self.render_battlemap(stage_total)).children(picker).child(tiles))
             .children(living)
-            .children(self.render_watch(bar_height, cx))
             .children(self.render_soundboard(stage_width, window, cx))
             .children(bar_bottom)
             .children(overlay)
@@ -563,6 +567,8 @@ impl Shell {
                     .child(ui::icon("monitor", 14., white.opacity(0.9)))
                     .child(name.clone()),
             );
+        let is_watch = key.0 == super::watch::WATCH_KEY;
+        let main = if is_watch { self.render_watch_focus(width, main_h) } else { main.into_any_element() };
         // `.voice-filmstrip`: 135x88 tiles, 10px apart.
         let mut strip = div().flex_none().mt(px(12.)).px(px(2.)).py(px(6.)).flex().gap(px(10.));
         for (identity, screen, _) in videos {
@@ -609,6 +615,55 @@ impl Shell {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(stage) = this.stage.as_mut() {
                             stage.focused = Some(k.clone());
+                            cx.notify();
+                        }
+                    })),
+            );
+        }
+        // The watch party's own tile in the strip: a compact copy with no second player.
+        if self.watch_on_stage() {
+            let title = self.watch_title();
+            let count = self.watch.rooms.get(&self.stage.as_ref().map(|s| s.channel_id.clone()).unwrap_or_default()).map(|w| w["viewers"].as_array().map_or(0, |v| v.len())).unwrap_or(0);
+            strip = strip.child(
+                div()
+                    .id("film-watch")
+                    .relative()
+                    .flex_none()
+                    .w(px(135.))
+                    .h(px(88.))
+                    .rounded(px(10.))
+                    .bg(rgb(0x1a1628))
+                    .border_2()
+                    .border_color(if is_watch { Theme::lavender().into() } else { Hsla::from(rgba(0xffffff12)) })
+                    .when(is_watch, |d| d.shadow(vec![gpui::BoxShadow { color: Hsla::from(Theme::lavender()).opacity(0.25), offset: gpui::point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(3.) }]))
+                    .overflow_hidden()
+                    .cursor_pointer()
+                    .child(div().size_full().bg(gpui::black()).flex().items_center().justify_center().child(ui::icon("film", 22., white.opacity(0.5))))
+                    .child(div().absolute().top(px(6.)).right(px(6.)).px(px(5.)).py(px(1.)).rounded(px(3.)).bg(red).text_size(px(9.)).line_height(px(13.5)).font_weight(FontWeight::BLACK).text_color(gpui::white()).child(String::from("LIVE")))
+                    .child(div().absolute().top(px(6.)).left(px(6.)).px(px(5.)).py(px(1.)).rounded_full().bg(gpui::hsla(0., 0., 0., 0.55)).flex().items_center().gap(px(3.)).text_size(px(10.)).text_color(gpui::white()).child(ui::icon("eye", 10., gpui::white())).child(count.to_string()))
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .px(px(6.))
+                            .py(px(4.))
+                            .bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.), 0.), gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.88), 1.)))
+                            .flex()
+                            .justify_center()
+                            .items_center()
+                            .gap(px(4.))
+                            .text_size(px(11.))
+                            .line_height(px(16.5))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(gpui::white())
+                            .child(ui::icon("monitor", 11., gpui::white()))
+                            .child(div().truncate().child(title)),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(stage) = this.stage.as_mut() {
+                            stage.focused = Some((super::watch::WATCH_KEY.to_string(), false));
                             cx.notify();
                         }
                     })),

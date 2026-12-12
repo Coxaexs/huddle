@@ -419,7 +419,11 @@ fn set_volumes(s: &Session) {
             }
             let Some(RemoteTrack::Audio(track)) = publication.track() else { continue };
             let gain = if publication.source() == TrackSource::ScreenshareAudio { s.stream_volumes.get(&identity).copied() } else { s.volumes.get(user_of(&identity)).copied() };
-            track.rtc_track().set_volume(gain.unwrap_or(1.0).clamp(0., 10.));
+            let gain = gain.unwrap_or(1.0).clamp(0., 10.);
+            track.rtc_track().set_volume(gain);
+            if std::env::var_os("HOFFLE_DEV_VOICE_LOG").is_some() {
+                log_err(format!("volume {gain:.2} on {identity} ({:?})", publication.source()));
+            }
         }
     }
 }

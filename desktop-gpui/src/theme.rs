@@ -3,7 +3,6 @@
 
 use gpui::{Hsla, Rgba, rgb, rgba};
 
-pub const UI_FONT: &str = "Instrument Sans";
 pub const DISPLAY_FONT: &str = "Fraunces";
 pub const MONO_FONT: &str = "JetBrains Mono";
 
@@ -501,4 +500,79 @@ pub fn set_eco(on: bool) {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+/// The face of the UI text: the theme's --font-ui (app/theme-css/*.css), Instrument Sans in Cozy.
+pub fn ui_font() -> &'static str {
+    match active_theme().as_str() {
+        "matrix" => "JetBrains Mono",
+        "star-wars" => "News Cycle",
+        "cyberpunk" => "Rajdhani",
+        "minecraft" => "Pixelify Sans",
+        _ => "Instrument Sans",
+    }
+}
+
+/// The text rules of the theme CSS (app/theme-css/*.css) for the labels (section names, group titles,
+/// the members heading) and the channel name: the uppercase, the face and the colour. Not drawn yet:
+/// letter-spacing (gpui has none; ui::tracked only breaks lines) and the text glow or shadow.
+#[derive(Clone, Copy)]
+pub struct TextRules {
+    pub label_upper: bool,
+    pub label_font: Option<&'static str>,
+    pub label_color: Option<Rgba>,
+    pub title_upper: bool,
+    pub title_font: Option<&'static str>,
+    pub title_color: Option<Rgba>,
+}
+
+/// The web's own rules, by theme: matrix (uppercase labels in its mono UI face), star-wars and cyberpunk
+/// (uppercase labels in mono, the channel name in a display face and their colour), zombie (labels in
+/// Special Elite), vampire (the channel name in Pirata One). Creepster and the Minecraft shadow are not drawn.
+pub fn text_rules() -> TextRules {
+    let plain = TextRules { label_upper: false, label_font: None, label_color: None, title_upper: false, title_font: None, title_color: None };
+    match active_theme().as_str() {
+        "matrix" => TextRules { label_upper: true, label_font: Some("JetBrains Mono"), ..plain },
+        "star-wars" => TextRules {
+            label_upper: true,
+            label_font: Some("Share Tech Mono"),
+            label_color: Some(rgb(0x4bd5ee)),
+            title_upper: true,
+            title_font: Some("News Cycle"),
+            title_color: Some(rgb(0xffe81f)),
+        },
+        "cyberpunk" => TextRules {
+            label_upper: true,
+            label_font: Some("Share Tech Mono"),
+            label_color: Some(rgb(0x00f0ff)),
+            title_upper: true,
+            title_font: Some("Rajdhani"),
+            title_color: Some(rgb(0xfcee0a)),
+        },
+        "zombie" => TextRules { label_font: Some("Special Elite"), ..plain },
+        "vampire" => TextRules { title_font: Some("Pirata One"), ..plain },
+        _ => plain,
+    }
+}
+
+/// A label with the theme's rules applied; plain text in other themes.
+pub fn label(text: String) -> gpui::Div {
+    use gpui::prelude::*;
+    let rules = text_rules();
+    let text = if rules.label_upper { crate::i18n::Upper::upper(&text) } else { text };
+    gpui::div()
+        .when_some(rules.label_font, |d, f| d.font_family(f))
+        .when_some(rules.label_color, |d, c| d.text_color(c))
+        .child(text)
+}
+
+/// The channel name with the theme's rules applied; plain text in other themes.
+pub fn title(text: String) -> gpui::Div {
+    use gpui::prelude::*;
+    let rules = text_rules();
+    let text = if rules.title_upper { crate::i18n::Upper::upper(&text) } else { text };
+    gpui::div()
+        .when_some(rules.title_font, |d, f| d.font_family(f).font_weight(gpui::FontWeight::BOLD))
+        .when_some(rules.title_color, |d, c| d.text_color(c))
+        .child(text)
 }

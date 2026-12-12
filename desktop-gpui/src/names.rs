@@ -11,7 +11,6 @@ use gpui::{AnyElement, App, FontWeight, Hsla, ImageSource, IntoElement, RenderIm
 use serde_json::Value;
 
 use crate::fonts;
-use crate::theme::UI_FONT;
 
 pub struct FontSpec {
     pub id: &'static str,
@@ -161,13 +160,13 @@ pub fn styled_name(
             }
             let ready = fonts::is_ready(family);
             (
-                if ready { family } else { UI_FONT },
+                if ready { family } else { crate::theme::ui_font() },
                 FontWeight(f.weight as f32),
                 size * f.scale,
                 f.tracking,
             )
         }
-        None => (UI_FONT, weight, size, 0.),
+        None => (crate::theme::ui_font(), weight, size, 0.),
     };
     match style.effect {
         None | Some("solid") => {

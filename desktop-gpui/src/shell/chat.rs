@@ -275,7 +275,7 @@ impl Shell {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(Theme::ink())
                             .when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).font_weight(FontWeight::NORMAL).text_color(gpui::black()))
-                            .child(name),
+                            .child(crate::theme::title(name)),
                     )
                     .when(!topic.is_empty(), |d| d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).text_color(gpui::rgb(0x555555))).child(topic))),
             )
@@ -579,6 +579,7 @@ impl Shell {
             .min_h_0()
             .flex()
             .flex_col()
+            .when(crate::theme::retro_skin() == Some("winamp"), |d| d.bg(gpui::black()).mx(px(6.)).mt(px(4.)).border_1().border_color(gpui::rgb(0x0a0a10)))
             .when(backdrop == "aurora", |d| {
                 let lav = gpui::Hsla::from(Theme::lavender());
                 let css = format!(
@@ -628,6 +629,10 @@ impl Shell {
 
     fn render_message(&mut self, ix: usize, window: &mut gpui::Window, cx: &mut Context<Self>) -> AnyElement {
         let (row_left, row_right) = (self.row_left(window), self.row_right(window));
+        // TeamSpeak 2 shows the chat as IRC lines: "<17:06> Name:" over the text (retro.rs).
+        let irc = crate::theme::retro_skin() == Some("teamspeak");
+        // Classic Winamp: playlist-style lines, white names and bracketed green times.
+        let wa = crate::theme::retro_skin() == Some("winamp");
         let Some(list) = self.channel_id.as_ref().and_then(|c| self.messages.get(c)) else {
             return div().into_any_element();
         };
@@ -704,6 +709,7 @@ impl Shell {
             let name_color: gpui::Hsla = top_role(false)
                 .and_then(|r| crate::theme::css_color(&r.color))
                 .unwrap_or_else(|| Theme::ink().into());
+            let name_color: gpui::Hsla = if wa { gpui::white() } else { name_color };
             let role_icon = top_role(true).and_then(|r| r.icon);
             // A Discord post's tag, a followed channel's NEWS, or BOT.
             let payload = message.payload.as_ref();
@@ -732,6 +738,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(6.))
+                    .when(irc, |d| d.gap(px(3.)).child(div().text_size(px(11.)).line_height(px(18.)).text_color(gpui::rgb(0x555555)).child(format!("<{}>", model::client_time(&message.created_at)))))
                     .child(
                         // The name's line is 24px; a styled name's own box can be taller and hangs over it.
                         div()
@@ -754,11 +761,13 @@ impl Shell {
                             .line_height(px(24.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(name_color)
+                            .when(irc, |d| d.h(px(18.)).text_size(px(11.)).line_height(px(18.)))
                             .child({
                                 let style = message.user_id.as_ref().and_then(|id| self.name_style(id));
-                                crate::names::styled_name(&display, style.as_ref(), 16., FontWeight::BOLD, name_color, window, cx)
+                                crate::names::styled_name(&display, style.as_ref(), if irc { 11. } else { 16. }, FontWeight::BOLD, if irc { gpui::rgb(0x0a246a).into() } else { name_color }, window, cx)
                             }),
                     )
+                    .when(irc, |d| d.child(div().text_size(px(11.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(gpui::rgb(0x0a246a)).child(":")))
                     // RoleIcon: the top role with an icon, 16px, 4px further in.
                     .when_some(role_icon, |d, icon| {
                         let glyph = if icon.starts_with("http") || icon.starts_with('/') {
@@ -814,13 +823,13 @@ impl Shell {
                     .when(payload.and_then(|p| p.get("silent")).is_some_and(|v| !v.is_null() && v.as_bool() != Some(false) && v.as_str() != Some("") && v.as_i64() != Some(0)), |d| {
                         d.child(div().id(SharedString::from(format!("silent-{}", message.id))).flex().items_center().tooltip(ui::tooltip(t("message.silentNotice"))).child(ui::icon("bell-off", 12., Theme::ink())))
                     })
-                    .child(
+                    .when(!irc, |d| d.child(
                         div()
                             .text_size(px(12.))
                             .line_height(px(18.))
-                            .text_color(Theme::muted())
-                            .child(model::client_time(&message.created_at)),
-                    )
+                            .text_color(if wa { gpui::Hsla::from(gpui::rgb(0x00a000)) } else { Theme::muted().into() })
+                            .child(if wa { format!("[{}]", model::client_time(&message.created_at)) } else { model::client_time(&message.created_at) }),
+                    ))
                     // `.edited-tag`, beside the time.
                     .when(message.edited_at.is_some(), |d| {
                         d.child(self.edited_tag(&message.id, cx))
@@ -862,7 +871,7 @@ impl Shell {
             let text_width = self.text_column_width(window) - if in_ai { px(32.) } else { px(0.) };
             // Message paragraphs have a 1px top margin.
             // `--chat-font-size` (Settings → Accessibility), with the paragraph's 1.55 leading.
-            let chat_font = self.access.chat_font_size as f32;
+            let chat_font = if irc { 12. } else if wa { 13. } else { self.access.chat_font_size as f32 };
             let text = div()
                 .pt(px(1.))
                 .text_size(px(chat_font))
@@ -875,7 +884,12 @@ impl Shell {
                         weak.update(cx, |this, cx| this.open_channel(id, cx)).ok();
                     });
                     let wrap = rich::Wrap { on_channel: Some(on_channel), window, width: text_width, font, size };
-                    rich::message_body(&message.id, &message.text, &self.me.username, revealed, on_spoiler, Some(&wrap))
+                    if message.e2ee.as_deref() == Some("undecryptable") {
+                        // `.inline-flex gap-1.5 text-xs italic text-muted py-0.5` with the lock at 75%.
+                        div().flex().items_center().gap(px(6.)).py(px(2.)).text_size(px(12.)).line_height(px(18.)).italic().text_color(Theme::muted()).child(ui::icon("lock", 12., gpui::Hsla::from(Theme::muted()).opacity(0.75))).child(message.text.clone()).into_any_element()
+                    } else {
+                        rich::message_body(&message.id, &message.text, &self.me.username, revealed, on_spoiler, Some(&wrap)).into_any_element()
+                    }
                 });
             body = body.child(if in_ai { self.render_ai_card(message, text.into_any_element()) } else { text.into_any_element() });
             if message.edited_at.is_some() && continuation {

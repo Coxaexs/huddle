@@ -122,7 +122,7 @@ impl Extras {
         .detach();
         Self {
             mic: None,
-            mic_level: 0.,
+            mic_level: -80.,
             mic_error: String::new(),
             invites: super::settings_invites::Invites::new(cx),
             discord: None,
@@ -451,11 +451,12 @@ impl Shell {
     /// "Let's check" / "Stop checking": the microphone played back to you, with its level.
     pub(super) fn toggle_mic_test(&mut self, cx: &mut Context<Self>) {
         if self.extras.mic.take().is_some() {
-            self.extras.mic_level = 0.;
+            self.extras.mic_level = -80.;
             return cx.notify();
         }
         self.extras.mic_error.clear();
-        match crate::mic_test::MicTest::start() {
+        let (input, output) = self.chosen_audio_devices();
+        match crate::mic_test::MicTest::start(input, output) {
             Ok(test) => {
                 self.extras.mic = Some(test);
                 cx.spawn(async move |this, cx| {
@@ -463,7 +464,7 @@ impl Shell {
                         cx.background_executor().timer(Duration::from_millis(60)).await;
                         let go = this
                             .update(cx, |this, cx| {
-                                let level = this.extras.mic.as_mut().map(|m| m.level());
+                                let level = this.extras.mic.as_mut().map(|m| m.db());
                                 if let Some(level) = level {
                                     this.extras.mic_level = level;
                                     cx.notify();
@@ -486,7 +487,7 @@ impl Shell {
     /// The settings page closed: nothing keeps listening.
     pub(super) fn stop_mic_test(&mut self) {
         self.extras.mic = None;
-        self.extras.mic_level = 0.;
+        self.extras.mic_level = -80.;
     }
 
     // ------------------------------------------------------------------ Discord account

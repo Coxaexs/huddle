@@ -15,7 +15,7 @@ mkdir -p ${out:h}
 ssh -o ClearAllForwardings=yes home 'mkdir -p ~/.cache/fx-bundle && cat > ~/.cache/fx-bundle/watch-entry.tsx <<"JS"
 import { createElement as h, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
-import { Maximize2, Monitor, Pause, Play, Square, Volume1, Volume2, VolumeX } from "lucide-react";
+import { Eye, Maximize2, Monitor, Pause, Play, Square, Volume1, Volume2, VolumeX } from "lucide-react";
 import { TileVideo, type WatchPlayback } from "/home/coxaexs/huddle/app/components/voice-stage/tiles";
 import { SubtitlePicker } from "/home/coxaexs/huddle/app/components/watch-subtitles";
 import { I18nProvider } from "/home/coxaexs/huddle/app/lib/i18n-context";
@@ -23,7 +23,7 @@ import { subscribeTuneIn, tuneInChanged, tuneInVersion, tunedWatch, watchingPart
 import { watchPosition, type WatchState } from "/home/coxaexs/huddle/lib/lounge-shared";
 
 type Init = { roomId: string; theme: string; locale: string };
-type Shared = { watch: WatchState | null; clockOffset: number; deafened: boolean };
+type Shared = { watch: WatchState | null; clockOffset: number; deafened: boolean; mode?: "tile" | "focus"; viewers?: string[] };
 const post = (message: Record<string, unknown>) => {
   try {
     (window as any).webkit?.messageHandlers?.hoffle?.postMessage(JSON.stringify(message));
@@ -49,6 +49,7 @@ function Bridge() {
     setInit(value);
   };
   api.set = (value: Shared) => setShared(value);
+  api.tune = () => { tunedWatch.add(`watch:${init?.roomId ?? ""}`); tuneInChanged(); };
   const w = shared.watch;
   const key = `watch:${init?.roomId ?? ""}`;
   const advanced = useRef("");
@@ -72,6 +73,18 @@ function Bridge() {
   };
   const tuned = tunedWatch.has(key);
   const tuneIn = () => { tunedWatch.add(key); tuneInChanged(); };
+  if (shared.mode === "tile") {
+    const count = shared.viewers?.length ?? 0;
+    return h(I18nProvider, null,
+      h("figure", {
+        className: "stage-tile video-tile", style: { width: "100%", height: "100%", margin: 0, aspectRatio: "auto" },
+        onClick: () => { if (!tuned) tuneIn(); else post({ t: "focus" }); },
+        title: tuned ? "Click to focus" : "Click to watch",
+      },
+        h(TileVideo, { tile, needsTuneIn: !tuned, onTuneIn: tuneIn, preview: null, watch: playback }),
+        h("span", { className: "film-viewers-pill", title: `${count} watching` }, h(Eye, { size: 10 }), h("span", null, String(count))),
+        h("figcaption", null, h("span", { className: "tile-live" }, h("span", { className: "live-dot" }), " ", tile.label))));
+  }
   return h(I18nProvider, null,
     h("div", { className: "voice-focus", style: { height: "100%" } },
       h("div", { className: "voice-focus-main", onClick: () => post({ t: "unfocus" }), title: "Click to return to the grid" },
@@ -131,6 +144,7 @@ const styles = fetch("/hangout/", { credentials: "include" })
   .catch(() => undefined);
 (window as any).__init = (value: Init) => api.init?.(value);
 (window as any).__set = (value: Shared) => api.set?.(value);
+(window as any).__tune = () => api.tune?.();
 (window as any).__setRect = (x: number, y: number, w: number, hh: number) => {
   const root = document.getElementById("root")!;
   Object.assign(root.style, { position: "absolute", left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${hh}px` });

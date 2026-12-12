@@ -309,6 +309,8 @@ struct State {
     registered: HashSet<String>,
     bundles: HashMap<String, (Instant, Bundle)>,
     dm_channels: HashSet<String>,
+    /// Channels the server said are not DMs (the keys call is refused): never encrypted.
+    not_dm: HashSet<String>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -406,10 +408,15 @@ pub fn invalidate_bundles() {
 
 /// getDmKeyBundle(): the public keys of everyone in the DM, cached for a minute.
 pub fn key_bundle(client: &crate::api::Client, channel: &str, force: bool) -> Option<Bundle> {
+    fetch_bundle(client, channel, force).ok()
+}
+
+/// The same, with why it failed: the server refuses the keys of a channel that is not our DM.
+fn fetch_bundle(client: &crate::api::Client, channel: &str, force: bool) -> Result<Bundle, String> {
     if !force && let Some(found) = with(|s| s.bundles.get(channel).filter(|(at, _)| at.elapsed() < BUNDLE_TTL).map(|(_, b)| b.clone())) {
-        return Some(found);
+        return Ok(found);
     }
-    let reply = client.settings_get(&format!("/api/e2ee/keys?channelId={}", urlencode(channel))).ok()?;
+    let reply = client.settings_get(&format!("/api/e2ee/keys?channelId={}", urlencode(channel))).map_err(|e| e.to_string())?;
     let members = reply["members"].as_array().cloned().unwrap_or_default();
     let mut all_keys = Vec::new();
     let mut ready = !members.is_empty();
@@ -427,33 +434,50 @@ pub fn key_bundle(client: &crate::api::Client, channel: &str, force: bool) -> Op
     let safety = (ready && !all_keys.is_empty()).then(|| safety_number(&all_keys.iter().map(|k| k.public.clone()).collect::<Vec<_>>()));
     let bundle = Bundle { ready, all_keys, safety_number: safety };
     with(|s| s.bundles.insert(channel.to_string(), (Instant::now(), bundle.clone())));
-    Some(bundle)
+    Ok(bundle)
 }
 
 fn urlencode(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// encryptForDm(): the wire text and whether it was encrypted (plain when a person has no key yet).
-pub fn encrypt_for_dm(client: &crate::api::Client, channel: &str, plaintext: &str) -> (String, bool) {
+/// encryptForDm(): the wire text and whether it was encrypted. As on the web, whatever channel it
+/// is asked about, the server decides: it only hands out keys for our own DMs. The text goes out
+/// plain only when the server says it is no DM, or the other side has no key yet (what the web
+/// does); when the answer cannot be had at all the send fails rather than leak a DM's words.
+pub fn encrypt_for_dm(client: &crate::api::Client, channel: &str, plaintext: &str) -> Result<(String, bool), String> {
     let plain = (plaintext.to_string(), false);
-    if channel.is_empty() || plaintext.is_empty() || !is_dm(channel) {
-        return plain;
+    if channel.is_empty() || plaintext.is_empty() {
+        return Ok(plain);
     }
-    let Some(identity) = with(|s| s.identity.clone()) else { return plain };
-    let mut bundle = key_bundle(client, channel, false);
-    if !bundle.as_ref().is_some_and(|b| b.ready) {
-        bundle = key_bundle(client, channel, true);
+    let Some(identity) = with(|s| s.identity.clone()) else { return Ok(plain) };
+    if with(|s| s.not_dm.contains(channel)) {
+        return Ok(plain);
     }
-    let Some(bundle) = bundle.filter(|b| b.ready) else { return plain };
+    let not_member = |e: &str| e.contains("not a member of that DM");
+    let mut bundle = match fetch_bundle(client, channel, false) {
+        Ok(b) => b,
+        Err(e) if not_member(&e) => {
+            with(|s| s.not_dm.insert(channel.to_string()));
+            return Ok(plain);
+        }
+        Err(_) => return Err("Could not check this conversation's encryption. Message not sent.".into()),
+    };
+    if !bundle.ready {
+        // One forced refresh in case the other user just came online.
+        bundle = fetch_bundle(client, channel, true).map_err(|_| "Could not check this conversation's encryption. Message not sent.".to_string())?;
+    }
+    if !bundle.ready {
+        return Ok(plain);
+    }
     let mut keys = bundle.all_keys;
     // This device's own key always goes in, even when the server's list lags.
     if !keys.iter().any(|k| k.id == identity.key_id) {
         keys.push(DeviceKey { id: identity.key_id.clone(), public: identity.public_key.clone(), fingerprint: identity.fingerprint.clone(), label: String::new() });
     }
     match encrypt_message(plaintext, channel, &keys) {
-        Ok(content) => (content, true),
-        Err(_) => plain,
+        Ok(content) => Ok((content, true)),
+        Err(_) => Ok(plain),
     }
 }
 
@@ -493,6 +517,18 @@ pub fn decrypt_in_place(message: &mut crate::model::Message) {
     {
         let (text, state) = decrypt_text(&channel, &reply.text);
         reply.text = if state == Decrypted::Decrypted { text.chars().take(120).collect() } else { FALLBACK_TEXT.to_string() };
+    }
+}
+
+/// A reply whose quoted text could not be opened gets the parent's text when the parent is in the page.
+pub fn fill_reply_previews(messages: &mut [crate::model::Message]) {
+    let parents: HashMap<String, String> = messages.iter().filter(|m| m.e2ee.as_deref() == Some("decrypted")).map(|m| (m.id.clone(), m.text.clone())).collect();
+    for message in messages.iter_mut() {
+        if let (Some(parent), Some(preview)) = (message.reply_to.as_ref().and_then(|id| parents.get(id)), message.reply_preview.as_mut())
+            && preview.text == FALLBACK_TEXT
+        {
+            preview.text = parent.chars().take(120).collect();
+        }
     }
 }
 
@@ -570,6 +606,43 @@ pub fn restore_backup(client: &crate::api::Client, passphrase: &str) -> Result<(
 pub fn delete_backup(client: &crate::api::Client) -> Result<()> {
     client.settings_delete("/api/e2ee/backup", json!({}))?;
     Ok(())
+}
+
+static PENDING_PASSWORD: Mutex<Option<String>> = Mutex::new(None);
+
+/// A password that signed in but still waits for its second factor.
+pub fn hold_password(password: &str) {
+    *PENDING_PASSWORD.lock().unwrap() = Some(password.to_string());
+}
+
+pub fn take_held_password() -> Option<String> {
+    PENDING_PASSWORD.lock().unwrap().take()
+}
+
+/// syncE2eeBackupWithPassword(): after a password sign-in. No backup yet: one under the password.
+/// A password backup from another device this one lacks: restored. A PIN backup is left alone.
+pub fn sync_with_password(client: &crate::api::Client, user_id: &str, password: &str) {
+    if user_id.is_empty() || password.is_empty() {
+        return;
+    }
+    init(user_id);
+    let status = backup_status(client);
+    if !status.has_backup {
+        let _ = create_backup(client, password, "password");
+    } else if status.mode == "password" && !status.matches_this_device {
+        let _ = restore_backup(client, password);
+    }
+}
+
+/// rekeyPasswordBackupIfActive(): a changed password re-protects a password-mode backup.
+pub fn rekey_password_backup(client: &crate::api::Client, new_password: &str) {
+    if new_password.is_empty() {
+        return;
+    }
+    let status = backup_status(client);
+    if status.has_backup && status.mode == "password" && status.matches_this_device {
+        let _ = create_backup(client, new_password, "password");
+    }
 }
 
 #[cfg(test)]
