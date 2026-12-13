@@ -273,6 +273,10 @@ fn main() {
                 }
             })
             .ok();
+        if std::env::var_os("HOFFLE_DEV_CHAIN_TEST").is_some() {
+            mic_chain::selftest();
+            std::process::exit(0);
+        }
         if std::env::var_os("HOFFLE_DEV_AUDIO_PROBE").is_some() {
             for (id, uid, name, rate, i, o) in mic_test::describe_devices() {
                 eprintln!("coreaudio {id} uid={uid} name={name} rate={rate} in={i} out={o}");

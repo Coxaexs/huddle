@@ -24,6 +24,278 @@ pub(super) static SOUNDS_OPEN: AtomicBool = AtomicBool::new(false);
 /// When the window last got nudged.
 static SHAKE: Mutex<Option<Instant>> = Mutex::new(None);
 
+/// Which dialog is open: 0 none, 2 backgrounds, 3 font, 4 display picture.
+static DIALOG: AtomicUsize = AtomicUsize::new(0);
+static PICTURE: AtomicUsize = AtomicUsize::new(usize::MAX);
+static BACKGROUNDS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+static MSN_FONT: Mutex<Option<MsnFont>> = Mutex::new(None);
+static DRAFT: Mutex<Option<MsnFont>> = Mutex::new(None);
+/// The wink playing over the conversation: its emoji and when it started.
+static WINK: Mutex<Option<(&'static str, Instant)>> = Mutex::new(None);
+
+/// MessageFont (lib/text-style.ts): what the Font dialog wraps around everything you send.
+#[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct MsnFont {
+    font: String,
+    color: String,
+    size: String,
+    bold: bool,
+    italic: bool,
+    underline: bool,
+    strike: bool,
+}
+
+const FONT_SIZES: [(&str, &str); 5] = [("8", "tiny"), ("9", "small"), ("10", ""), ("14", "big"), ("20", "huge")];
+const FONT_COLORS: [(&str, u32); 13] = [
+    ("red", 0xe5484d), ("orange", 0xf76b15), ("yellow", 0xe2b203), ("lime", 0x7bc043), ("green", 0x30a46c), ("teal", 0x12a594), ("cyan", 0x05a2c2),
+    ("blue", 0x3e7bfa), ("navy", 0x1c3f95), ("purple", 0x8e4ec6), ("pink", 0xe93d82), ("brown", 0xa0632d), ("gray", 0x8b8d98),
+];
+/// MSN_BACKGROUNDS: id and name.
+const BACKGROUND_LIST: [(&str, &str); 9] = [("none", "None"), ("sky", "Blue Sky"), ("dots", "Polka Dots"), ("hearts", "Hearts"), ("stripes", "Candy Stripes"), ("sunset", "Sunset"), ("grass", "Meadow"), ("night", "Starry Night"), ("checks", "Checkers")];
+
+fn data_file(name: &str) -> Option<std::path::PathBuf> {
+    Some(dirs::config_dir()?.join("Hoffle Lite").join(name))
+}
+
+fn font_now() -> MsnFont {
+    MSN_FONT.lock().unwrap().get_or_insert_with(|| data_file("msn-font.json").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()).clone()
+}
+
+fn save_font(font: MsnFont) {
+    if std::env::var_os("HOFFLE_THEME").is_none()
+        && let Some(p) = data_file("msn-font.json")
+    {
+        let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
+        let _ = std::fs::write(p, serde_json::to_vec(&font).unwrap_or_default());
+    }
+    *MSN_FONT.lock().unwrap() = Some(font);
+}
+
+/// applyMessageFont: wraps a message in the tags of the font you picked.
+pub(in crate::shell) fn apply_message_font(text: String) -> String {
+    if crate::theme::retro_skin() != Some("msn") {
+        return text;
+    }
+    let f = font_now();
+    if f == MsnFont::default() || text.trim().is_empty() || text.contains("```") {
+        return text;
+    }
+    let (mut open, mut close) = (String::new(), String::new());
+    let mut wrap = |tag: &str, arg: &str| {
+        open.push_str(&if arg.is_empty() { format!("[{tag}]") } else { format!("[{tag}={arg}]") });
+        close.insert_str(0, &format!("[/{tag}]"));
+    };
+    if !f.font.is_empty() {
+        wrap("f", &f.font);
+    }
+    if !f.color.is_empty() {
+        wrap("c", &f.color);
+    }
+    if !f.size.is_empty() {
+        wrap("size", &f.size);
+    }
+    if f.bold {
+        wrap("b", "");
+    }
+    if f.italic {
+        wrap("i", "");
+    }
+    if f.underline {
+        wrap("u", "");
+    }
+    if f.strike {
+        wrap("s", "");
+    }
+    format!("{open}{text}{close}")
+}
+
+fn background_of(channel: &str) -> String {
+    let mut guard = BACKGROUNDS.lock().unwrap();
+    let map = guard.get_or_insert_with(|| data_file("msn-bg.json").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    map.get(channel).cloned().unwrap_or_else(|| "none".into())
+}
+
+fn set_background(channel: &str, id: &str) {
+    background_of(channel);
+    let mut guard = BACKGROUNDS.lock().unwrap();
+    let map = guard.as_mut().unwrap();
+    map.insert(channel.to_string(), id.to_string());
+    if std::env::var_os("HOFFLE_THEME").is_none()
+        && let Some(p) = data_file("msn-bg.json")
+    {
+        let _ = std::fs::create_dir_all(p.parent().unwrap_or(&p));
+        let _ = std::fs::write(p, serde_json::to_vec(map).unwrap_or_default());
+    }
+}
+
+/// The conversation backgrounds of globals.css, drawn as SVG at `w` by `h`.
+fn background_svg(id: &str, w: f32, h: f32) -> Option<String> {
+    let body = match id {
+        "sky" => format!(
+            r##"<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fb6f0"/><stop offset=".6" stop-color="#b9dafa"/><stop offset="1" stop-color="#e4f1fd"/></linearGradient>
+<pattern id="a" width="260" height="180" patternUnits="userSpaceOnUse"><ellipse cx="52" cy="45" rx="30" ry="11" fill="#fff" fill-opacity=".95"/></pattern>
+<pattern id="b" width="320" height="220" patternUnits="userSpaceOnUse"><ellipse cx="224" cy="132" rx="40" ry="13" fill="#fff" fill-opacity=".9"/></pattern>
+<pattern id="c" width="220" height="160" patternUnits="userSpaceOnUse"><ellipse cx="88" cy="136" rx="25" ry="9" fill="#fff" fill-opacity=".85"/></pattern></defs>
+<rect width="{w}" height="{h}" fill="url(#g)"/><rect width="{w}" height="{h}" fill="url(#a)"/><rect width="{w}" height="{h}" fill="url(#b)"/><rect width="{w}" height="{h}" fill="url(#c)"/>"##
+        ),
+        "dots" => format!(
+            r##"<defs><pattern id="a" width="34" height="34" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="6" fill="#ffd1e6"/><circle cx="34" cy="0" r="6" fill="#ffd1e6"/><circle cx="0" cy="34" r="6" fill="#ffd1e6"/><circle cx="34" cy="34" r="6" fill="#ffd1e6"/><circle cx="17" cy="17" r="6" fill="#cfe6ff"/></pattern></defs><rect width="{w}" height="{h}" fill="#fff"/><rect width="{w}" height="{h}" fill="url(#a)"/>"##
+        ),
+        "hearts" => format!(
+            r##"<defs><pattern id="a" width="48" height="48" patternUnits="userSpaceOnUse"><path d="M24 36s-11-6.8-11-14a6 6 0 0 1 11-3.3A6 6 0 0 1 35 22c0 7.2-11 14-11 14z" fill="#ffc2d6"/></pattern></defs><rect width="{w}" height="{h}" fill="#fff5f8"/><rect width="{w}" height="{h}" fill="url(#a)"/>"##
+        ),
+        "stripes" => format!(
+            r##"<defs><pattern id="a" width="72" height="72" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="72" height="72" fill="#fff"/><rect x="18" width="18" height="72" fill="#e6f0fd"/><rect x="54" width="18" height="72" fill="#fdeef6"/></pattern></defs><rect width="{w}" height="{h}" fill="url(#a)"/>"##
+        ),
+        "sunset" => format!(
+            r##"<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3f2"/><stop offset=".55" stop-color="#ffd9b8"/><stop offset="1" stop-color="#ffc39a"/></linearGradient>
+<radialGradient id="s" cx="{cx}" cy="{cy}" r="140" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff4b8"/><stop offset=".29" stop-color="#fff4b8"/><stop offset=".3" stop-color="#ffd278" stop-opacity=".6"/><stop offset="1" stop-color="#ffd278" stop-opacity="0"/></radialGradient></defs>
+<rect width="{w}" height="{h}" fill="url(#g)"/><rect width="{w}" height="{h}" fill="url(#s)"/>"##,
+            cx = w * 0.8,
+            cy = h * 0.85
+        ),
+        "grass" => format!(
+            r##"<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9f0ff"/><stop offset=".7" stop-color="#f4fbff"/><stop offset="1" stop-color="#e6f7d8"/></linearGradient></defs>
+<rect width="{w}" height="{h}" fill="url(#g)"/><ellipse cx="{a}" cy="{h}" rx="{ra}" ry="40" fill="#8fd66e"/><ellipse cx="{b}" cy="{h}" rx="{rb}" ry="50" fill="#6fc24e"/>"##,
+            a = w * 0.3,
+            ra = w * 0.7,
+            b = w * 0.85,
+            rb = w * 0.6
+        ),
+        "night" => format!(
+            r##"<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f2150"/><stop offset="1" stop-color="#2b4a8f"/></linearGradient>
+<pattern id="a" width="60" height="60" patternUnits="userSpaceOnUse"><circle cx="0" cy="0" r="1" fill="#fff"/><circle cx="60" cy="0" r="1" fill="#fff"/><circle cx="0" cy="60" r="1" fill="#fff"/><circle cx="60" cy="60" r="1" fill="#fff"/></pattern>
+<pattern id="b" width="80" height="80" patternUnits="userSpaceOnUse" x="30" y="22"><circle cx="0" cy="0" r="1.5" fill="#fff7c2"/><circle cx="80" cy="0" r="1.5" fill="#fff7c2"/><circle cx="0" cy="80" r="1.5" fill="#fff7c2"/><circle cx="80" cy="80" r="1.5" fill="#fff7c2"/></pattern></defs>
+<rect width="{w}" height="{h}" fill="url(#g)"/><rect width="{w}" height="{h}" fill="url(#a)"/><rect width="{w}" height="{h}" fill="url(#b)"/>"##
+        ),
+        "checks" => format!(
+            r##"<defs><pattern id="a" width="40" height="40" patternUnits="userSpaceOnUse"><rect width="40" height="40" fill="#fff"/><rect x="20" width="20" height="20" fill="#e3edf9"/><rect y="20" width="20" height="20" fill="#e3edf9"/></pattern></defs><rect width="{w}" height="{h}" fill="url(#a)"/>"##
+        ),
+        _ => return None,
+    };
+    Some(format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{body}</svg>"#))
+}
+
+/// An SVG drawn into a picture (cached by what it says and its size).
+fn svg_image(key: &str, svg: &str, w: f32, h: f32, scale: f32) -> Option<std::sync::Arc<gpui::RenderImage>> {
+    use std::cell::RefCell;
+    thread_local! {
+        static CACHE: RefCell<HashMap<String, Option<std::sync::Arc<gpui::RenderImage>>>> = RefCell::new(HashMap::new());
+    }
+    let key = format!("{key}|{w}|{h}|{scale}");
+    if let Some(hit) = CACHE.with(|c| c.borrow().get(&key).cloned()) {
+        return hit;
+    }
+    let paint = || -> Option<std::sync::Arc<gpui::RenderImage>> {
+        let tree = resvg::usvg::Tree::from_str(svg, &resvg::usvg::Options::default()).ok()?;
+        let size = tree.size();
+        let (pw, ph) = ((w * scale).ceil() as u32, (h * scale).ceil() as u32);
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(pw.max(1), ph.max(1))?;
+        resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(pw as f32 / size.width(), ph as f32 / size.height()), &mut pixmap.as_mut());
+        let mut data = Vec::with_capacity((pw * ph * 4) as usize);
+        for p in pixmap.pixels() {
+            let c = p.demultiply();
+            data.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
+        }
+        Some(std::sync::Arc::new(gpui::RenderImage::new(vec![image::Frame::new(image::RgbaImage::from_raw(pw, ph, data)?)])))
+    };
+    let result = paint();
+    CACHE.with(|c| c.borrow_mut().insert(key, result.clone()));
+    result
+}
+
+/// The stock display pictures (lib/msn-pictures.ts): id, name, SVG.
+fn stock_pictures() -> Vec<(String, String, String)> {
+    let Some((_, bytes)) = crate::assets::ASSETS.iter().find(|(p, _)| *p == "msn-pictures.json") else { return Vec::new() };
+    let v: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
+    v.as_array()
+        .map(|a| a.iter().filter_map(|p| Some((p.get("id")?.as_str()?.to_string(), p.get("name")?.as_str()?.to_string(), p.get("svg")?.as_str()?.to_string()))).collect())
+        .unwrap_or_default()
+}
+
+/// A Luna dialog: blue title bar with its close button, a body, over a dimmed window.
+fn xp_dialog(id: &'static str, title: &str, width: f32, body: AnyElement, close: impl Fn(&mut Window, &mut gpui::App) + Clone + 'static) -> AnyElement {
+    let on_close = close.clone();
+    gpui::deferred(
+        div()
+            .id(gpui::SharedString::from(format!("{id}-backdrop")))
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui::hsla(0., 0., 0., 0.35))
+            .on_click(move |_, window, cx| close(window, cx))
+            .child(
+                div()
+                    .id(id)
+                    .w(px(width))
+                    .border_1()
+                    .border_color(rgb(0x0a246a))
+                    .bg(rgb(0xece9d8))
+                    .font_family(FONT)
+                    .text_size(px(11.))
+                    .text_color(rgb(0x000000))
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(
+                        div()
+                            .h(px(26.))
+                            .pl(px(8.))
+                            .pr(px(3.))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .bg(linear_gradient(180., linear_color_stop(rgb(0x3a80e0), 0.), linear_color_stop(rgb(0x0a50c8), 1.)))
+                            .text_color(gpui::white())
+                            .font_weight(FontWeight::BOLD)
+                            .child(title.to_string())
+                            .child(
+                                div()
+                                    .id(gpui::SharedString::from(format!("{id}-x")))
+                                    .size(px(17.))
+                                    .rounded(px(2.))
+                                    .border_1()
+                                    .border_color(gpui::white())
+                                    .bg(linear_gradient(180., linear_color_stop(rgb(0xe98a7a), 0.), linear_color_stop(rgb(0xc9412c), 1.)))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .child("×")
+                                    .on_click(move |_, window, cx| on_close(window, cx)),
+                            ),
+                    )
+                    .child(body),
+            ),
+    )
+    .with_priority(9)
+    .into_any_element()
+}
+
+fn xp_button(id: &'static str, label: &str, default: bool) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .min_w(px(75.))
+        .h(px(23.))
+        .px(px(8.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(3.))
+        .border_1()
+        .border_color(if default { rgb(0x1c5ec6) } else { rgb(0x003c74) })
+        .bg(linear_gradient(180., linear_color_stop(rgb(0xffffff), 0.), linear_color_stop(rgb(0xece9d8), 1.)))
+        .cursor_pointer()
+        .child(label.to_string())
+}
+
+pub(super) fn open_picture() {
+    PICTURE.store(usize::MAX, Ordering::Relaxed);
+    DIALOG.store(4, Ordering::Relaxed);
+}
+
 struct Toast {
     id: u64,
     user: String,
@@ -142,7 +414,9 @@ impl Shell {
             }
             let Ok(at) = chrono::DateTime::parse_from_rfc3339(&m.created_at) else { continue };
             let at = at.with_timezone(&chrono::Local);
-            return format!("Last message received at {} on {}.", at.format("%-I:%M %p"), at.format("%-m/%-d/%Y"));
+            // toLocaleTimeString / toLocaleDateString: 17:19 and 11.12.2026 in Turkish, 5:19 PM and 12/11/2026 otherwise.
+            let (time, date) = if crate::i18n::locale() == "tr" { (at.format("%H:%M").to_string(), at.format("%d.%m.%Y").to_string()) } else { (at.format("%-I:%M %p").to_string(), at.format("%-m/%-d/%Y").to_string()) };
+            return format!("Last message received at {time} on {date}.");
         }
         "No messages received yet.".to_string()
     }
@@ -190,8 +464,15 @@ impl Shell {
             .border_b_0()
             .border_color(rgb(LINE))
             .rounded_t(px(3.))
-            .child(button("fmt-font", "A", None, "Change the font and color of your messages".into(), false, false))
-            .child(button("fmt-fx", "✨", Some("Effects".into()), "Colours, highlights and effects for the selected text".into(), false, false))
+            .child(button("fmt-font", "A", None, "Change the font and color of your messages".into(), true, DIALOG.load(Ordering::Relaxed) == 3).on_click(cx.listener(|_, _, _, cx| {
+                *DRAFT.lock().unwrap() = Some(font_now());
+                DIALOG.store(3, Ordering::Relaxed);
+                cx.notify();
+            })))
+            .child(button("fmt-fx", "✨", Some("Effects".into()), "Colours, highlights and effects for the selected text".into(), true, self.format_open).on_click(cx.listener(|this, _, _, cx| {
+                this.format_open = !this.format_open;
+                cx.notify();
+            })))
             .child(button("fmt-smile", "☺", None, t("msn.emoticons"), true, false).on_click(cx.listener(|this, _, window, cx| this.toggle_composer_picker(window, cx))))
             .child(button("fmt-winks", "😉", Some(t("msn.wink")), t("msn.wink"), chan, winks_open).on_click(cx.listener(|_, _, _, cx| {
                 let now = POPOVER.load(Ordering::Relaxed);
@@ -201,7 +482,10 @@ impl Shell {
             .child(sep())
             .child(button("fmt-voice", "🎤", Some(t("msn.voiceClip")), t("msn.voiceClip"), chan, false).on_click(cx.listener(|this, _, _, cx| this.start_recording(cx))))
             .child(button("fmt-ink", "✎", Some(t("msn.handwriting")), t("msn.handwriting"), false, false))
-            .child(button("fmt-bg", "🖼", Some("Backgrounds".into()), "Backgrounds".into(), false, false))
+            .child(button("fmt-bg", "🖼", Some("Backgrounds".into()), "Backgrounds".into(), chan, DIALOG.load(Ordering::Relaxed) == 2).on_click(cx.listener(|_, _, _, cx| {
+                DIALOG.store(2, Ordering::Relaxed);
+                cx.notify();
+            })))
             .child(sep())
             .child(button("fmt-games", "🎲", Some(t("games.title")), t("games.title"), chan, self.games_open).on_click(cx.listener(|this, _, _, cx| {
                 this.games_open = !this.games_open;
@@ -544,5 +828,336 @@ impl Shell {
     }
 }
 
-#[allow(dead_code)]
-fn _unused(_: &Window) {}
+impl Shell {
+    /// The history pane's background for this conversation (BackgroundPicker), behind the messages.
+    pub(in crate::shell) fn msn_background(&self, w: f32, h: f32, window: &Window) -> Option<AnyElement> {
+        let channel = self.channel_id.as_ref()?;
+        let id = background_of(channel);
+        let svg = background_svg(&id, w.round(), h.round())?;
+        let image = svg_image(&format!("bg-{id}"), &svg, w.round(), h.round(), window.scale_factor())?;
+        Some(gpui::img(gpui::ImageSource::Render(image)).absolute().top_0().left_0().size_full().object_fit(ObjectFit::Fill).into_any_element())
+    }
+
+    /// The dialogs of the format toolbar and the File menu: Backgrounds, Font, Display Picture.
+    pub(in crate::shell) fn msn_dialogs(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let close = |window: &mut Window, cx: &mut gpui::App| {
+            let _ = window;
+            DIALOG.store(0, Ordering::Relaxed);
+            cx.refresh_windows();
+        };
+        match DIALOG.load(Ordering::Relaxed) {
+            2 => Some(self.msn_background_dialog(window, cx, close)),
+            3 => Some(self.msn_font_dialog(cx, close)),
+            4 => Some(self.msn_picture_dialog(cx, close)),
+            _ => None,
+        }
+    }
+
+    fn msn_background_dialog(&self, window: &Window, cx: &mut Context<Self>, close: impl Fn(&mut Window, &mut gpui::App) + Clone + 'static) -> AnyElement {
+        let channel = self.channel_id.clone().unwrap_or_default();
+        let current = background_of(&channel);
+        let scale = window.scale_factor();
+        let mut grid = div().p(px(8.)).flex().flex_wrap().gap(px(6.));
+        for (id, name) in BACKGROUND_LIST {
+            let preview = match background_svg(id, 84., 52.).and_then(|svg| svg_image(&format!("pv-{id}"), &svg, 84., 52., scale)) {
+                Some(image) => gpui::img(gpui::ImageSource::Render(image)).size_full().into_any_element(),
+                None => div().size_full().bg(gpui::white()).into_any_element(),
+            };
+            let channel = channel.clone();
+            grid = grid.child(
+                div()
+                    .id(gpui::SharedString::from(format!("bg-{id}")))
+                    .w(px(104.))
+                    .p(px(4.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap(px(3.))
+                    .border_1()
+                    .border_color(if current == id { rgb(0x1c5ec6) } else { gpui::transparent_black().into() })
+                    .when(current == id, |d| d.bg(rgb(0xdcebfc)))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(0xffffff)).border_color(rgb(0xb8d6fb)))
+                    .child(div().w(px(86.)).h(px(54.)).border_1().border_color(rgb(0x7f9db9)).bg(gpui::white()).child(preview))
+                    .child(name)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        set_background(&channel, id);
+                        cx.notify();
+                    })),
+            );
+        }
+        let body = div().child(grid).child(div().p(px(8.)).flex().justify_end().child(xp_button("bg-close", "Close", true).on_click(move |_, window, cx| {
+            DIALOG.store(0, Ordering::Relaxed);
+            let _ = window;
+            cx.refresh_windows();
+        })));
+        xp_dialog("msn-bg-dialog", "Backgrounds", 340., body.into_any_element(), close)
+    }
+
+    fn msn_font_dialog(&self, cx: &mut Context<Self>, close: impl Fn(&mut Window, &mut gpui::App) + Clone + 'static) -> AnyElement {
+        let draft = DRAFT.lock().unwrap().clone().unwrap_or_default();
+        let edit = |f: fn(&mut MsnFont)| {
+            cx.listener(move |_, _, _, cx| {
+                if let Some(d) = DRAFT.lock().unwrap().as_mut() {
+                    f(d);
+                }
+                cx.notify();
+            })
+        };
+        let item = |id: String, label: String, active: bool| {
+            div().id(gpui::SharedString::from(id)).px(px(4.)).h(px(17.)).flex().items_center().cursor_pointer().when(active, |d| d.bg(rgb(0x316ac5)).text_color(gpui::white())).child(label)
+        };
+        let listbox = |id: &'static str, rows: Vec<AnyElement>| div().id(id).h(px(96.)).bg(gpui::white()).border_1().border_color(rgb(0x7f9db9)).overflow_y_scroll().children(rows);
+        let mut fonts: Vec<AnyElement> = vec![item("ft-default".into(), "Tahoma".into(), draft.font.is_empty()).on_click(edit(|d| d.font.clear())).into_any_element()];
+        for (id, name, _) in crate::markdown::TEXT_FONTS.iter() {
+            let fid = *id;
+            fonts.push(
+                item(format!("ft-{id}"), name.to_string(), draft.font == *id)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        if let Some(d) = DRAFT.lock().unwrap().as_mut() {
+                            d.font = fid.to_string();
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element(),
+            );
+        }
+        let style = |label: &'static str, bold: bool, italic: bool| {
+            item(format!("fs-{label}"), label.to_string(), draft.bold == bold && draft.italic == italic)
+                .when(bold, |d| d.font_weight(FontWeight::BOLD))
+                .when(italic, |d| d.italic())
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    if let Some(d) = DRAFT.lock().unwrap().as_mut() {
+                        d.bold = bold;
+                        d.italic = italic;
+                    }
+                    cx.notify();
+                }))
+                .into_any_element()
+        };
+        let styles = vec![style("Regular", false, false), style("Italic", false, true), style("Bold", true, false), style("Bold Italic", true, true)];
+        let sizes: Vec<AnyElement> = FONT_SIZES
+            .iter()
+            .map(|(label, tag)| {
+                let tag = *tag;
+                item(format!("sz-{label}"), label.to_string(), draft.size == tag)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        if let Some(d) = DRAFT.lock().unwrap().as_mut() {
+                            d.size = tag.to_string();
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let column = |label: &str, w: f32, shown: String, list: gpui::Stateful<gpui::Div>| {
+            div().w(px(w)).flex().flex_col().gap(px(2.)).child(label.to_string()).child(div().h(px(21.)).px(px(4.)).flex().items_center().bg(gpui::white()).border_1().border_color(rgb(0x7f9db9)).child(shown)).child(list)
+        };
+        let style_name = match (draft.bold, draft.italic) {
+            (true, true) => "Bold Italic",
+            (true, false) => "Bold",
+            (false, true) => "Italic",
+            _ => "Regular",
+        };
+        let font_name = crate::markdown::TEXT_FONTS.iter().find(|f| f.0 == draft.font).map(|f| f.1).unwrap_or("Tahoma");
+        let size_name = FONT_SIZES.iter().find(|s| s.1 == draft.size).map(|s| s.0).unwrap_or("10");
+        let check = |id: &'static str, label: &str, on: bool, f: fn(&mut MsnFont)| {
+            div().id(id).flex().items_center().gap(px(5.)).cursor_pointer().child(div().size(px(13.)).border_1().border_color(rgb(0x1c5ec6)).bg(gpui::white()).flex().items_center().justify_center().text_size(px(10.)).child(if on { "✔" } else { "" })).child(label.to_string()).on_click(edit(f))
+        };
+        let mut swatches = div().flex().flex_wrap().gap(px(3.)).child(
+            div().id("fc-auto").size(px(16.)).border_1().border_color(if draft.color.is_empty() { rgb(0x000000) } else { rgb(0x7f9db9) }).bg(rgb(0x000000)).cursor_pointer().on_click(edit(|d| d.color.clear())),
+        );
+        for (name, hex) in FONT_COLORS {
+            swatches = swatches.child(
+                div()
+                    .id(gpui::SharedString::from(format!("fc-{name}")))
+                    .size(px(16.))
+                    .border_1()
+                    .border_color(if draft.color == name { rgb(0x000000) } else { rgb(0x7f9db9) })
+                    .bg(rgb(hex))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        if let Some(d) = DRAFT.lock().unwrap().as_mut() {
+                            d.color = name.to_string();
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let sample_color = FONT_COLORS.iter().find(|c| c.0 == draft.color).map(|c| rgb(c.1)).unwrap_or(rgb(0x000000));
+        let sample_size = match draft.size.as_str() {
+            "tiny" => 8.4,
+            "small" => 10.2,
+            "big" => 15.6,
+            "huge" => 21.,
+            _ => 12.,
+        };
+        let sample_face = crate::markdown::TEXT_FONTS.iter().find(|f| f.0 == draft.font).map(|f| f.2).unwrap_or(FONT);
+        let sample = div()
+            .h(px(46.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui::white())
+            .border_1()
+            .border_color(rgb(0x7f9db9))
+            .font_family(sample_face)
+            .text_size(px(sample_size))
+            .text_color(sample_color)
+            .when(draft.bold, |d| d.font_weight(FontWeight::BOLD))
+            .when(draft.italic, |d| d.italic())
+            .when(draft.underline, |d| d.underline())
+            .when(draft.strike, |d| d.line_through())
+            .child("AaBbYyZz");
+        let body = div()
+            .p(px(8.))
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .child(div().flex().gap(px(6.)).child(column("Font:", 130., font_name.to_string(), listbox("fl-fonts", fonts))).child(column("Font style:", 90., style_name.to_string(), listbox("fl-styles", styles))).child(column("Size:", 50., size_name.to_string(), listbox("fl-sizes", sizes))))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .child(div().flex_1().p(px(6.)).border_1().border_color(rgb(0xd0d0bf)).flex().flex_col().gap(px(4.)).child("Effects").child(check("fe-strike", "Strikeout", draft.strike, |d| d.strike = !d.strike)).child(check("fe-under", "Underline", draft.underline, |d| d.underline = !d.underline)).child("Color:").child(swatches))
+                    .child(div().flex_1().p(px(6.)).border_1().border_color(rgb(0xd0d0bf)).flex().flex_col().gap(px(4.)).child("Sample").child(sample)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(xp_button("font-default", "Default", false).on_click(cx.listener(|_, _, _, cx| {
+                        *DRAFT.lock().unwrap() = Some(MsnFont::default());
+                        cx.notify();
+                    })))
+                    .child(div().flex_1())
+                    .child(xp_button("font-ok", "OK", true).on_click(cx.listener(|_, _, _, cx| {
+                        let d = DRAFT.lock().unwrap().clone().unwrap_or_default();
+                        save_font(d);
+                        DIALOG.store(0, Ordering::Relaxed);
+                        cx.notify();
+                    })))
+                    .child(xp_button("font-cancel", "Cancel", false).on_click(cx.listener(|_, _, _, cx| {
+                        DIALOG.store(0, Ordering::Relaxed);
+                        cx.notify();
+                    }))),
+            );
+        xp_dialog("msn-font-dialog", "Change My Message Font", 340., body.into_any_element(), close)
+    }
+
+    fn msn_picture_dialog(&self, cx: &mut Context<Self>, close: impl Fn(&mut Window, &mut gpui::App) + Clone + 'static) -> AnyElement {
+        let chosen = PICTURE.load(Ordering::Relaxed);
+        let pictures = stock_pictures();
+        let mut grid = div().px(px(8.)).pb(px(8.)).flex().flex_wrap().gap(px(5.));
+        for (i, (id, name, svg)) in pictures.iter().enumerate() {
+            let image = svg_image(&format!("pic-{id}"), svg, 64., 64., 2.);
+            grid = grid.child(
+                div()
+                    .id(gpui::SharedString::from(format!("pic-{id}")))
+                    .size(px(68.))
+                    .p(px(1.))
+                    .border_2()
+                    .border_color(if chosen == i { rgb(0x1c5ec6) } else { rgb(0xc3d1ea) })
+                    .cursor_pointer()
+                    .tooltip(ui::tooltip(name.clone()))
+                    .children(image.map(|im| gpui::img(gpui::ImageSource::Render(im)).size_full()))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        PICTURE.store(i, Ordering::Relaxed);
+                        cx.notify();
+                    })),
+            );
+        }
+        let svg = pictures.get(chosen).map(|p| p.2.clone());
+        let body = div()
+            .child(div().p(px(8.)).child("Select a display picture to show others who you are:"))
+            .child(grid)
+            .child(
+                div()
+                    .p(px(8.))
+                    .flex()
+                    .gap(px(6.))
+                    .child(xp_button("pic-browse", "Browse…", false).on_click(cx.listener(|this, _, window, cx| {
+                        DIALOG.store(0, Ordering::Relaxed);
+                        this.open_settings(window, cx);
+                    })))
+                    .child(div().flex_1())
+                    .child(xp_button("pic-ok", "OK", true).when(svg.is_none(), |d| d.opacity(0.5)).on_click(cx.listener(move |this, _, _, cx| {
+                        let Some(svg) = svg.clone() else { return };
+                        this.msn_set_picture(svg, cx);
+                    })))
+                    .child(xp_button("pic-cancel", "Cancel", false).on_click(cx.listener(|_, _, _, cx| {
+                        DIALOG.store(0, Ordering::Relaxed);
+                        cx.notify();
+                    }))),
+            );
+        xp_dialog("msn-pic-dialog", "Display Picture", 360., body.into_any_element(), close)
+    }
+
+    /// onPick: the stock picture drawn to a PNG, uploaded and set as your avatar.
+    fn msn_set_picture(&mut self, svg: String, cx: &mut Context<Self>) {
+        let client = self.client.clone();
+        DIALOG.store(0, Ordering::Relaxed);
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default())?;
+                    let mut pixmap = resvg::tiny_skia::Pixmap::new(256, 256).ok_or_else(|| anyhow::anyhow!("no canvas"))?;
+                    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(256. / tree.size().width(), 256. / tree.size().height()), &mut pixmap.as_mut());
+                    let png = pixmap.encode_png()?;
+                    let key = client.upload_field("image", "picture.png", "image/png", &png)?;
+                    client.settings_patch("/api/settings/profile", serde_json::json!({ "avatarKey": key }))
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(v) => {
+                        if let Some(user) = v.get("user").and_then(|u| serde_json::from_value::<crate::model::User>(u.clone()).ok()) {
+                            this.me = user;
+                        }
+                    }
+                    Err(err) => this.status = Some(format!("Couldn't set that picture: {err}").into()),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// playWink: the winkie's picture bursts across the conversation (the Flash scenes themselves are not here).
+    pub(in crate::shell) fn retro_wink(emoji: &'static str, cx: &mut Context<Self>) {
+        *WINK.lock().unwrap() = Some((emoji, Instant::now()));
+        cx.spawn(async move |this, cx| {
+            for _ in 0..150 {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// The wink in flight: a fan of emoji rising and fading over the whole window.
+    pub(in crate::shell) fn wink_overlay(&self) -> Option<AnyElement> {
+        let (emoji, at) = (*WINK.lock().unwrap())?;
+        let f = at.elapsed().as_secs_f32() / 2.4;
+        if f >= 1. {
+            return None;
+        }
+        let mut layer = div().absolute().top_0().left_0().size_full().overflow_hidden().relative();
+        for i in 0..14 {
+            let phase = i as f32 / 14.;
+            let x = 0.06 + 0.88 * ((i * 7 % 14) as f32 / 14.);
+            let t = (f * 1.3 - phase * 0.3).clamp(0., 1.);
+            let y = 1.05 - t * 1.15;
+            let wobble = (t * 9. + phase * 6.).sin() * 24.;
+            let opacity = if t < 0.1 { t / 0.1 } else if t > 0.75 { (1. - t) / 0.25 } else { 1. };
+            layer = layer.child(div().absolute().left(gpui::relative(x)).top(gpui::relative(y)).ml(px(wobble)).text_size(px(46. + 22. * (1. - phase))).opacity(opacity.clamp(0., 1.)).child(emoji));
+        }
+        Some(gpui::deferred(layer).with_priority(8).into_any_element())
+    }
+}
+

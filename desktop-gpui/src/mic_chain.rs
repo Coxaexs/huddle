@@ -47,6 +47,7 @@ fn slot() -> &'static Mutex<Option<Chain>> {
 
 /// Applies the settings: builds the chain and registers the hook, or removes it when there is nothing to do.
 pub fn apply(settings: Settings) {
+    crate::trace(format!("mic chain apply: {settings:?}"));
     let mut guard = slot().lock().unwrap_or_else(|e| e.into_inner());
     if settings.idle() {
         // SAFETY: clears the hook; the C++ side reads it atomically.
@@ -463,5 +464,29 @@ impl Chain {
             }
         }
         self.sample_n += frames as u64;
+        if self.sample_n % (rate as u64 * 2) < frames as u64 {
+            crate::trace(format!("mic chain: {} frames at {rate} Hz x{channels}, input {db:.1} dB, gate {}, effect {}", self.sample_n, if self.gain > 0.5 { "open" } else { "closed" }, self.settings.effect));
+        }
+    }
+}
+
+/// Development: HOFFLE_DEV_CHAIN_TEST=1 runs a made-up tone (no device) through each effect and prints levels.
+pub fn selftest() {
+    let rate = 48000u32;
+    let tone = |n: usize| -> Vec<i16> { (0..n).map(|i| (((i as f32 / rate as f32) * 220. * 2. * PI).sin() * 0.3 * 32767.) as i16 * if (i / 4800) % 10 < 7 { 1 } else { 0 }).collect() };
+    let rms = |d: &[i16]| (d.iter().map(|&s| (s as f64 / 32768.).powi(2)).sum::<f64>() / d.len().max(1) as f64).sqrt();
+    for (effect, race, gate, delay, clarity) in [("none", "human", false, 250u32, false), ("none", "human", true, 0, true), ("vampire", "human", false, 0, false), ("gramophone", "human", false, 0, false), ("character", "dwarf", false, 0, false), ("character", "ghost", false, 0, false), ("character", "gnome", false, 0, true)] {
+        let mut chain = Chain::new(Settings { gate, sensitivity: Some(-40.), clarity, effect: effect.into(), race: race.into(), delay_ms: delay });
+        let input = tone(rate as usize * 2);
+        let mut out = input.clone();
+        let t0 = std::time::Instant::now();
+        // 10 ms buffers, as the device hands them over.
+        for buf in out.chunks_mut(480) {
+            chain.process(buf, 1, rate);
+        }
+        let took = t0.elapsed();
+        let peak = out.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+        let first_ms = out.iter().position(|&s| s.unsigned_abs() > 300).map(|i| i as f32 * 1000. / rate as f32);
+        eprintln!("chain {effect}/{race} gate={gate} delay={delay}: in rms {:.3} -> out rms {:.3}, peak {peak}, first sound at {:?} ms, {:.2} ms of dsp per 2 s", rms(&input), rms(&out), first_ms, took.as_secs_f64() * 1000.);
     }
 }

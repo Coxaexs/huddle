@@ -578,3 +578,48 @@ pub fn title(text: String) -> gpui::Div {
         .when_some(rules.title_color, |d, c| d.text_color(c))
         .child(text)
 }
+
+/// `.space-header h1` / `.channel-heading strong` size in themes that set one (theme-css/*.css);
+/// `server` picks the h1. Zombie's Creepster is not bundled, so its sizes are left out.
+pub fn title_size(server: bool) -> Option<f32> {
+    match (active_theme().as_str(), server) {
+        ("star-wars", true) => Some(17.),
+        ("cyberpunk", true) => Some(22.),
+        ("vampire", true) => Some(27.),
+        ("vampire", false) => Some(30.),
+        ("minecraft", true) => Some(21.),
+        _ => None,
+    }
+}
+
+/// Dress a header element (the server name or the channel name) in the theme's title rules:
+/// uppercase, face, colour, size. Sets the text itself so truncation still works on `d`.
+pub fn style_title(d: gpui::Div, text: String, server: bool) -> gpui::Div {
+    use gpui::prelude::*;
+    let rules = text_rules();
+    let mc = active_theme() == "minecraft";
+    let text = if rules.title_upper { crate::i18n::Upper::upper(&text) } else { text };
+    d.when_some(rules.title_font.or(mc.then_some("Pixelify Sans")), |d, f| d.font_family(f).font_weight(gpui::FontWeight::BOLD))
+        .when_some(rules.title_color, |d, c| d.text_color(c))
+        .when_some(title_size(server), |d, s| d.text_size(gpui::px(s)).line_height(gpui::px((s * 1.2).ceil())))
+        .child(text)
+}
+
+/// The zombie theme's hazard tape under the channel header: 5px of yellow and black stripes at -45deg
+/// (10px bands along the stripe axis), clipped to the header's width.
+pub fn hazard_tape() -> gpui::Div {
+    use gpui::prelude::*;
+    static IMG: std::sync::OnceLock<std::sync::Arc<gpui::Image>> = std::sync::OnceLock::new();
+    let img = IMG.get_or_init(|| {
+        let w = 2400.;
+        let mut stripes = String::new();
+        let mut x = -10.;
+        while x < w {
+            stripes.push_str(&format!(r##"<path fill="#111111" d="M{x} 5 L{} 0 L{} 0 L{} 5Z"/>"##, x + 5., x + 5. + 14.142, x + 14.142));
+            x += 28.284;
+        }
+        let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="5" viewBox="0 0 {w} 5"><rect width="{w}" height="5" fill="#e3c21c"/>{stripes}</svg>"##);
+        std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()))
+    });
+    gpui::div().absolute().left_0().right_0().bottom_0().h(gpui::px(5.)).overflow_hidden().child(gpui::img(img.clone()).w(gpui::px(2400.)).h(gpui::px(5.)))
+}

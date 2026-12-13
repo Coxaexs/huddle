@@ -68,7 +68,12 @@ fn prefs_path() -> Option<std::path::PathBuf> {
 }
 
 pub fn load_prefs() -> AudioPrefs {
-    prefs_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let mut prefs: AudioPrefs = prefs_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    // Tests: HOFFLE_DEV_AUDIO_INPUT=<libwebrtc id> uses that microphone (a loopback driver, never a real one), the saved one left alone.
+    if let Ok(input) = std::env::var("HOFFLE_DEV_AUDIO_INPUT") {
+        prefs.input = Some(input);
+    }
+    prefs
 }
 
 pub fn save_prefs(prefs: &AudioPrefs) {

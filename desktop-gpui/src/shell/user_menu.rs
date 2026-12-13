@@ -122,6 +122,7 @@ impl Shell {
                 *gains.entry(p.id.clone()).or_insert(1.0) *= 1.08;
             }
         }
+        self.apply_spatial_gains(&mut gains);
         self.voice.send(crate::voice::VoiceCmd::Volumes(gains));
     }
 

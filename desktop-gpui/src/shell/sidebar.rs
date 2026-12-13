@@ -44,7 +44,7 @@ impl Shell {
                     .cursor_pointer()
                     .tooltip(ui::tooltip(t("sidebar.serverMenu")))
                     .child(icon(if server.is_public { "globe" } else { "sparkles" }, 15., Theme::muted()))
-                    .child(
+                    .child(crate::theme::style_title(
                         div()
                             .min_w_0()
                             .truncate()
@@ -52,9 +52,10 @@ impl Shell {
                             .text_size(px(15.))
                             .line_height(px(18.))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(Theme::ink())
-                            .child(server.name.clone()),
-                    )
+                            .text_color(Theme::ink()),
+                        server.name.clone(),
+                        true,
+                    ))
                     .child(div().flex_none().child(icon("chevron-down", 16., Theme::muted())))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_server_menu(cx))),
             )
@@ -369,6 +370,7 @@ impl Shell {
         let server_id = channel.server_id.clone();
         let simple = self.simple();
         let ts = crate::theme::retro_skin() == Some("teamspeak");
+        let cyber = crate::theme::active_theme() == "cyberpunk";
         div()
             .id(SharedString::from(format!("channel-{}", channel.id)))
             .relative()
@@ -388,7 +390,9 @@ impl Shell {
             .line_height(px(if simple { 21.75 } else { 19.5 }))
             .when(selected, |d| d.bg(Theme::lavender_soft()).text_color(Theme::lavender()).font_weight(FontWeight::BOLD))
             // `.channel.selected` (redesign.css): a 2px accent edge on its left, in every mode.
-            .when(selected && !ts, |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
+            .when(selected && !ts && !cyber, |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
+            // cyberpunk.css `.channel.selected`: a solid yellow block, square, dark text (the cut corner is not drawn).
+            .when(selected && cyber, |d| d.rounded(px(0.)).bg(gpui::rgb(0xfcee0a)).text_color(gpui::rgb(0x07070b)))
             .when(!selected, |d| {
                 // Simple marks unread rooms (`has-unread`) with the pill alone.
                 d.text_color(if unread && !simple { Theme::ink() } else { Theme::quiet() })
@@ -406,7 +410,7 @@ impl Shell {
                 )
             })
             // Simple hides the channel's kind icon and lock.
-            .when(!simple, |d| d.child(icon(channel.icon(), if ts { 14. } else { 16. }, if ts { if selected { gpui::white() } else { gpui::Hsla::from(rgb(0x1d5fb0)) } } else if selected { gpui::Hsla::from(Theme::lavender()) } else { gpui::Hsla::from(Theme::quiet()) })))
+            .when(!simple, |d| d.child(icon(channel.icon(), if ts { 14. } else { 16. }, if ts { if selected { gpui::white() } else { gpui::Hsla::from(rgb(0x1d5fb0)) } } else if selected && cyber { gpui::Hsla::from(rgb(0x07070b)) } else if selected { gpui::Hsla::from(Theme::lavender()) } else { gpui::Hsla::from(Theme::quiet()) })))
             .child(div().flex_1().min_w_0().truncate().child(channel.name.clone()))
             .when(channel.private && !simple, |d| d.child(icon("lock", 12., Theme::quiet())))
             .when(mentions > 0 && !selected, |d| d.child(ui::rail_badge(mentions)))
@@ -715,6 +719,10 @@ impl Shell {
                     this.toggle_device_menu(which, cx);
                 }))
         };
+        // The nameplate behind your card (cosmetics on, a plate picked).
+        let plate = (!self.me.disabled_modules.iter().any(|m| m == "cosmetics") && crate::cosmetics::has_nameplate(&self.me.nameplate)).then(|| crate::cosmetics::nameplate(&self.me.nameplate, 150., 40., window.scale_factor())).flatten();
+        let plated = plate.is_some();
+        let plate_text = |c: gpui::Hsla| if plated { gpui::white() } else { c };
         div()
             .when(self.strip_side().is_empty(), |d| {
                 d.absolute().bottom(px(8.)).when(self.layout_text("channels", "left") == "right", |d| d.right(px(8.))).when(self.layout_text("channels", "left") != "right", |d| d.left(px(8.)))
@@ -751,6 +759,9 @@ impl Shell {
                     // `.user-footer-profile:hover`: lavender at 8% (black at 5% under light).
                     .hover(|s| s.bg(if crate::theme::active_base() == "light" { gpui::hsla(0., 0., 0., 0.05) } else { gpui::Hsla::from(Theme::lavender()).opacity(0.08) }))
                     .cursor_pointer()
+                    // `.user-footer-profile.has-nameplate`: the plate behind the card, 4px 8px, 10px corners.
+                    .when(plated, |d| d.relative().overflow_hidden().px(px(2.)))
+                    .children(plate)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_status_menu(cx)))
                     // `title`: the name and what it says under it.
                     .tooltip(ui::tooltip(format!("{} · {}", self.me.name(), status)))
@@ -781,7 +792,7 @@ impl Shell {
                             .text_size(px(13.))
                             .line_height(px(15.6))
                             .font_weight(FontWeight::EXTRA_BOLD)
-                            .text_color(Theme::ink())
+                            .text_color(plate_text(Theme::ink().into()))
                             .child(footer_name),
                     )
                     // `.streamer-badge` (StreamerModeBadge): its own row while Streamer Mode is on.
@@ -809,7 +820,7 @@ impl Shell {
                             .truncate()
                             .text_size(px(11.))
                             .line_height(px(13.2))
-                            .text_color(Theme::muted())
+                            .text_color(plate_text(Theme::muted().into()))
                             .child(status),
                     ),
             ),

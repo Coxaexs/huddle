@@ -261,10 +261,11 @@ impl Shell {
             }
             if moved.contains("camera") {
                 let on = self.share.camera;
-                menu = menu.child(item("more-camera", if on { "video-off" } else { "video" }, Theme::lavender(), crate::i18n::t(if on { "voiceStage.turnCameraOff" } else { "voiceStage.turnCameraOn" })).on_click(cx.listener(|this, _, _, cx| {
+                let locked = self.video_locked() && !on;
+                menu = menu.child(item("more-camera", if on { "video-off" } else { "video" }, Theme::lavender(), crate::i18n::t(if on { "voiceStage.turnCameraOff" } else { "voiceStage.turnCameraOn" })).when(locked, |d| d.opacity(0.5)).when(!locked, |d| d.on_click(cx.listener(|this, _, _, cx| {
                     this.soundboard.more = false;
                     this.toggle_camera(cx);
-                })));
+                }))));
             }
             if moved.contains("living") && self.living_room_button() {
                 menu = menu.child(item("more-living", "armchair", Theme::lavender(), crate::i18n::t("tb.call.living")).on_click(cx.listener(|this, _, _, cx| {
@@ -320,7 +321,7 @@ impl Shell {
                     })),
             );
         }
-        // Captions: showing the lines others share (sharing your own is not in this app yet).
+        // Captions: showing the lines others share.
         menu = menu.child(
             item("more-captions", "captions", Theme::lavender(), crate::i18n::t(if self.captions.showing { "voiceStage.hideCaptions" } else { "voiceStage.showCaptions" })).on_click(cx.listener(|this, _, _, cx| {
                 this.soundboard.more = false;

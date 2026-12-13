@@ -13,10 +13,11 @@ set -e
 here=${0:A:h}
 out=$here/../resources/web/pdf.html
 mkdir -p ${out:h}
+echo "web source: $("$here/fx-web-sync.sh")"
 ssh -o ClearAllForwardings=yes home 'mkdir -p ~/.cache/fx-bundle && cat > ~/.cache/fx-bundle/pdf-entry.tsx <<"JS"
 import { createElement, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { PdfViewer } from "/home/coxaexs/huddle/app/components/pdf/viewer";
+import { PdfViewer } from "/home/coxaexs/.cache/fx-web-main/app/components/pdf/viewer";
 
 const post = (message: Record<string, unknown>) => {
   try {
@@ -94,7 +95,7 @@ window.addEventListener("error", (event) => post({ t: "error", message: String(e
 window.addEventListener("unhandledrejection", (event) => post({ t: "error", message: String((event as PromiseRejectionEvent).reason) }));
 createRoot(document.getElementById("root")!).render(createElement(Bridge));
 JS
-cd ~/huddle && NODE_PATH=$HOME/huddle/node_modules node_modules/.bin/esbuild ~/.cache/fx-bundle/pdf-entry.tsx --bundle --format=iife --target=es2022 --jsx=automatic --minify --define:process.env.NODE_ENV=\"production\" --tsconfig=tsconfig.json --loader:.png=dataurl --loader:.svg=dataurl --log-level=error --outfile=$HOME/.cache/fx-bundle/pdf.js'
+cd ~/.cache/fx-web-main && NODE_PATH=$HOME/huddle/node_modules $HOME/huddle/node_modules/.bin/esbuild ~/.cache/fx-bundle/pdf-entry.tsx --bundle --format=iife --target=es2022 --jsx=automatic --minify --define:process.env.NODE_ENV=\"production\" --tsconfig=tsconfig.json --loader:.png=dataurl --loader:.svg=dataurl --log-level=error --outfile=$HOME/.cache/fx-bundle/pdf.js'
 js=$(ssh -o ClearAllForwardings=yes home 'cat ~/.cache/fx-bundle/pdf.js')
 css=$(ssh -o ClearAllForwardings=yes home 'cat ~/.cache/fx-bundle/pdf.css 2>/dev/null')
 {

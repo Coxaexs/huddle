@@ -53,6 +53,8 @@ mod dice;
 mod folders;
 mod pdf_view;
 mod living_room;
+mod ic_mode;
+mod song_suggest;
 mod profile_look;
 mod channel_tools;
 mod music_player;
@@ -288,6 +290,9 @@ pub struct Shell {
     /// The / menu's highlighted row, and its scroll.
     slash_index: usize,
     slash_scroll: gpui::ScrollHandle,
+    /// Song suggestions after /play and /playnext; /ic mode and the call's character sheets.
+    song: song_suggest::SongSuggest,
+    ic: ic_mode::IcMode,
     /// The command just run and who ran it, for the bot's reply header (pendingCommandRef).
     pending_command: Option<(String, String)>,
     /// /api/features: session recording is switched on here.
@@ -670,6 +675,9 @@ impl Shell {
                 this.pick_command(index, true, cx);
             }
             AreaEvent::Escape => {
+                if this.song_dismiss(cx) {
+                    return;
+                }
                 if this.reply_to.take().is_some() {
                     cx.notify();
                 }
@@ -777,6 +785,8 @@ impl Shell {
             header_more: std::env::var_os("HOFFLE_DEV_MORE").is_some(),
             slash_index: 0,
             slash_scroll: gpui::ScrollHandle::new(),
+            song: Default::default(),
+            ic: Default::default(),
             pending_command: None,
             features_record: true,
             bot_commands: Vec::new(),
@@ -1591,19 +1601,22 @@ impl Shell {
         self.last_typing_sent = None;
         let client = self.client.clone();
         let reply = self.reply_to.take().map(|(id, _)| id);
+        // In-character mode (/ic): the message goes out as your tabletop character.
+        let speaker = self.ic_speaker();
         // A new forum post takes the tags picked on the board.
         let payload = if self.is_forum() { forum::post_payload(&self.forum_draft_tags()) } else { None };
         if payload.is_some() {
             self.forum.draft = None;
         }
         cx.spawn(async move |this, cx| {
-            let body = text.clone();
+            let body = members::retro::apply_message_font(text.clone());
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    match payload {
-                        Some(payload) => client.send_payload(&channel, &body, payload),
-                        None => client.send(&channel, &body, reply.as_deref()),
+                    match (payload, speaker) {
+                        (Some(payload), _) => client.send_payload(&channel, &body, payload),
+                        (None, Some(character)) => client.send_as_character(&channel, &body, reply.as_deref(), character),
+                        (None, None) => client.send(&channel, &body, reply.as_deref()),
                     }
                 })
                 .await;
@@ -1653,6 +1666,10 @@ impl Shell {
         };
         if list.iter().any(|m| m.id == message.id) {
             return;
+        }
+        // A winkie sent now plays over the conversation, in every theme.
+        if let Some(system_message::Line::Wink(_, emoji)) = system_message::nudge_or_wink(&message) {
+            Self::retro_wink(emoji, cx);
         }
         // MSN skin: its message / nudge sounds for what others send (msn-sounds.ts).
         if crate::theme::retro_skin() == Some("msn") && message.user_id.as_deref() != Some(self.me.id.as_str()) {
@@ -1933,6 +1950,7 @@ impl Shell {
             "lounge" | "lounge-state" | "lounge-venue" | "lounge-shared" | "club" | "club-desk" | "club-fx" => {
                 self.on_lounge(&value);
                 self.watch_hub(&value);
+                self.ic_on_event(t, &value);
             }
             "dice-roll" => {
                 let channel = value.get("channelId").and_then(Value::as_str).map(String::from);

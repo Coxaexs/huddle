@@ -14,11 +14,12 @@ set -e
 here=${0:A:h}
 out=$here/../resources/web/battlemap.html
 mkdir -p ${out:h}
+echo "web source: $("$here/fx-web-sync.sh")"
 ssh -o ClearAllForwardings=yes home 'mkdir -p ~/.cache/fx-bundle && cat > ~/.cache/fx-bundle/battlemap-entry.tsx <<"JS"
 import { createElement, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { useBattlemap } from "/home/coxaexs/huddle/app/hooks/use-battlemap";
-import { BattlemapBoard } from "/home/coxaexs/huddle/app/components/battlemap";
+import { useBattlemap } from "/home/coxaexs/.cache/fx-web-main/app/hooks/use-battlemap";
+import { BattlemapBoard } from "/home/coxaexs/.cache/fx-web-main/app/components/battlemap";
 
 type Init = { channelId: string; userId: string; displayName: string; color: string; avatarUrl: string | null; theme: string };
 const post = (message: Record<string, unknown>) => {
@@ -103,6 +104,15 @@ function Bridge() {
       onAddMyToken: () => void map.addMyToken(),
       onLocalToken: map.localToken,
       onLocalStroke: map.localStroke,
+      scenes: map.scenes,
+      lastPing: map.lastPing,
+      selectedTokenId: map.selectedTokenId,
+      onSelectToken: map.setSelectedTokenId,
+      onSwitchScene: (id: string) => void map.switchScene(id),
+      onPrepScene: map.prepScene,
+      onDeleteScene: (id: string) => void map.deleteScene(id),
+      onSetHpVisibility: (value: any) => void map.setHpVisibility(value),
+      onApplyDamage: map.applyDamage,
     }),
   );
 }
@@ -128,7 +138,7 @@ void fetch("/hangout/", { credentials: "include" })
 window.addEventListener("error", (event) => post({ t: "error", message: String(event.message) }));
 createRoot(document.getElementById("root")!).render(createElement(Bridge));
 JS
-cd ~/huddle && NODE_PATH=$HOME/huddle/node_modules node_modules/.bin/esbuild ~/.cache/fx-bundle/battlemap-entry.tsx --bundle --format=iife --target=es2020 --jsx=automatic --minify --define:process.env.NODE_ENV=\"production\" --tsconfig=tsconfig.json --loader:.png=dataurl --loader:.svg=dataurl --log-level=error --outfile=$HOME/.cache/fx-bundle/battlemap.js'
+cd ~/.cache/fx-web-main && NODE_PATH=$HOME/huddle/node_modules $HOME/huddle/node_modules/.bin/esbuild ~/.cache/fx-bundle/battlemap-entry.tsx --bundle --format=iife --target=es2020 --jsx=automatic --minify --define:process.env.NODE_ENV=\"production\" --tsconfig=tsconfig.json --loader:.png=dataurl --loader:.svg=dataurl --log-level=error --outfile=$HOME/.cache/fx-bundle/battlemap.js'
 js=$(ssh -o ClearAllForwardings=yes home 'cat ~/.cache/fx-bundle/battlemap.js')
 {
   print -r -- '<!doctype html><html data-theme="cozy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'

@@ -90,7 +90,7 @@ impl Shell {
                     .children(self.render_notice(cx))
                     .child(self.render_composer(window, cx)),
                 None if crate::theme::retro_skin() == Some("msn") && self.channel_id.is_some() => d
-                    .child(div().flex_1().min_h_0().flex().flex_col().mr(px(118.)).child(self.render_messages(window, cx)))
+                    .child(div().relative().flex_1().min_h_0().flex().flex_col().mr(px(118.)).children(self.msn_background(f32::from(self.chat_panel_width(window)) - 120., f32::from(window.viewport_size().height) - 170., window)).child(self.render_messages(window, cx)))
                     .children(self.render_notice(cx))
                     .child(self.render_composer(window, cx))
                     .children(self.msn_dp_column(cx)),
@@ -250,7 +250,9 @@ impl Shell {
         }
         // TeamSpeak 2: the channel name sits in a raised tab on a 26px grey strip (retro.rs).
         let ts = crate::theme::retro_skin() == Some("teamspeak");
+        let zombie = crate::theme::active_theme() == "zombie";
         div()
+            .relative()
             .h(px(if ts { 26. } else { 48. }))
             .flex_none()
             .pl(px(16.))
@@ -258,6 +260,8 @@ impl Shell {
             .border_b_1()
             .border_color(Theme::line())
             .when(ts, |d| d.pl(px(2.)).pr(px(4.)).bg(gpui::rgb(0xece9d8)).border_color(gpui::rgb(0x919b9c)))
+            // zombie.css `.chat-header`: no hairline, hazard tape in its place.
+            .when(zombie, |d| d.border_color(gpui::transparent_black()).child(crate::theme::hazard_tape()))
             .flex()
             .items_center()
             .gap(px(11.))
@@ -271,7 +275,7 @@ impl Shell {
                     .items_center()
                     .gap(px(14.))
                     .when(ts, |d| d.h(px(22.)).mt(px(4.)).px(px(10.)).bg(gpui::white()).border_1().border_b_0().border_color(gpui::rgb(0x919b9c)).rounded_t(px(3.)).child(div().absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).h(px(2.)).bg(gpui::rgb(0xffc83c))))
-                    .child(
+                    .child(crate::theme::style_title(
                         div()
                             .flex_none()
                             .font_family(DISPLAY_FONT)
@@ -279,10 +283,16 @@ impl Shell {
                             .line_height(px(20.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(Theme::ink())
-                            .when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).font_weight(FontWeight::NORMAL).text_color(gpui::black()))
-                            .child(crate::theme::title(name)),
-                    )
-                    .when(!topic.is_empty(), |d| d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).text_color(gpui::rgb(0x555555))).child(topic))),
+                            .when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).font_weight(FontWeight::NORMAL).text_color(gpui::black())),
+                        name,
+                        false,
+                    ))
+                    .when(!topic.is_empty(), |d| {
+                        // `.channel-heading > span`: the theme's label rules (uppercase, face, colour).
+                        let rules = crate::theme::text_rules();
+                        let topic = if rules.label_upper && !ts { crate::i18n::Upper::upper(&topic) } else { topic };
+                        d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).when(!ts, |d| d.when_some(rules.label_font, |d, f| d.font_family(f)).when_some(rules.label_color, |d, c| d.text_color(c))).when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).text_color(gpui::rgb(0x555555))).child(topic))
+                    }),
             )
             .child(right)
             .into_any_element()
@@ -715,6 +725,9 @@ impl Shell {
             let name_color: gpui::Hsla = top_role(false)
                 .and_then(|r| crate::theme::css_color(&r.color))
                 .unwrap_or_else(|| Theme::ink().into());
+            // /ic: a message spoken in character shows the character's name in its colour.
+            let ic = message.payload.as_ref().and_then(|p| p.get("ic")).filter(|v| v["name"].as_str().is_some_and(|n| !n.is_empty()));
+            let name_color: gpui::Hsla = ic.and_then(|v| v["color"].as_str()).and_then(crate::theme::css_color).unwrap_or(name_color);
             let name_color: gpui::Hsla = if wa { gpui::white() } else { name_color };
             let role_icon = top_role(true).and_then(|r| r.icon);
             // A Discord post's tag, a followed channel's NEWS, or BOT.
@@ -735,10 +748,12 @@ impl Shell {
                 .clone()
                 .filter(|id| author.is_some() || dm_author.is_some() || *id == self.me.id)
                 .map(|id| (id, super::profile_card::spot()));
-            let display = author
+            let account_name = author
                 .map(|a| a.name().to_string())
                 .or(dm_author.as_ref().map(|u| u.name().to_string()))
                 .unwrap_or_else(|| message.author.clone());
+            let ic_name = ic.and_then(|v| v["name"].as_str()).map(str::to_string);
+            let display = ic_name.clone().unwrap_or_else(|| account_name.clone());
             body = body.child(
                 div()
                     .flex()
@@ -769,11 +784,16 @@ impl Shell {
                             .text_color(name_color)
                             .when(irc, |d| d.h(px(18.)).text_size(px(11.)).line_height(px(18.)))
                             .child({
-                                let style = message.user_id.as_ref().and_then(|id| self.name_style(id));
+                                let style = message.user_id.as_ref().filter(|_| ic_name.is_none()).and_then(|id| self.name_style(id));
                                 crate::names::styled_name(&display, style.as_ref(), if irc { 11. } else { 16. }, FontWeight::BOLD, if irc { gpui::rgb(0x0a246a).into() } else { name_color }, window, cx)
                             }),
                     )
                     .when(irc, |d| d.child(div().text_size(px(11.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(gpui::rgb(0x0a246a)).child(":")))
+                    // `.bot-tag` IC and the account's own name beside the character's.
+                    .when(ic_name.is_some(), |d| {
+                        d.child(div().px(px(5.)).py(px(3.)).rounded(px(4.)).bg(Theme::lavender_soft()).text_color(Theme::lavender_light()).text_size(px(8.)).line_height(px(12.)).font_weight(FontWeight::BLACK).child("IC"))
+                            .child(div().text_size(px(11.)).line_height(px(16.5)).text_color(gpui::Hsla::from(Theme::ink()).opacity(0.6)).child(format!("({account_name})")))
+                    })
                     // RoleIcon: the top role with an icon, 16px, 4px further in.
                     .when_some(role_icon, |d, icon| {
                         let glyph = if icon.starts_with("http") || icon.starts_with('/') {
@@ -1000,6 +1020,8 @@ impl Shell {
                 .map(str::to_string)
                 .or(dm_author.as_ref().and_then(|u| u.avatar_url.clone()))
                 .or(message.avatar_url.clone());
+            // /ic: the character's portrait takes the avatar's place.
+            let picture = message.payload.as_ref().and_then(|p| p.pointer("/ic/portraitUrl")).and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string).or(picture);
             let face = if message.bot {
                 // `.bot-avatar`: the bot's glyph on the soft accent, light accent text.
                 div()
@@ -1677,6 +1699,10 @@ impl Shell {
                     this.on_composer_changed(cx);
                     cx.notify();
                 })).into_any_element()));
+                // Only while /ic mode is on, so it can be turned off; /ic turns it on.
+                if let Some(pill) = self.ic_pill(cx) {
+                    bar_tools.push((at("commands"), pill));
+                }
             }
         }
         bar_tools.sort_by_key(|(i, _)| *i);
@@ -1699,6 +1725,7 @@ impl Shell {
             .children(self.render_games_picker(cx))
             .children(self.render_staged(cx))
             .children(self.render_slash(cx))
+            .children(self.render_song_suggest(cx))
             .children(reply_bar)
             .when(msn, |d| d.child(self.msn_format_bar(cx)))
             .child(

@@ -336,6 +336,22 @@ impl Client {
         self.post("/api/music/command", json!({ "command": command, "voiceChannelId": voice_channel_id, "textChannelId": text_channel_id, "silent": silent }))
     }
 
+    /// /api/music/suggest: up to 10 songs the bot already has that match the words typed after /play.
+    pub fn music_suggest(&self, q: &str) -> Result<Value> {
+        self.get_value(&format!("/api/music/suggest?q={}", encode(q)))
+    }
+
+    /// A text message spoken in character (`asCharacter`: the sheet's name, portrait and the user's colour).
+    pub fn send_as_character(&self, channel_id: &str, content: &str, reply_to: Option<&str>, character: Value) -> Result<Message> {
+        let mut body = json!({ "channelId": channel_id, "content": content, "asCharacter": character });
+        if let Some(reply_to) = reply_to {
+            body["replyTo"] = json!(reply_to);
+        }
+        let reply: Value = self.post("/api/messages", body)?;
+        let message = reply.get("message").cloned().unwrap_or(reply);
+        Ok(serde_json::from_value(message)?)
+    }
+
     /// /api/music/search: songs for a few words or a link.
     pub fn music_search(&self, q: &str) -> Result<Value> {
         self.get(&format!("/api/music/search?q={}", encode(q)))

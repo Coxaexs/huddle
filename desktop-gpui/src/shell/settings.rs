@@ -83,7 +83,7 @@ fn nav() -> Vec<(String, Vec<NavItem>)> {
 /// The sections of a page that the sidebar rail jumps to, by their place in the page.
 fn anchors(tab: Tab) -> Vec<(String, usize)> {
     match tab {
-        Tab::Password => vec![(t("account.username").into(), 0), (t("account.email").into(), 1), (t("account.password").into(), 2), (t("account.deleteTitle").into(), 7)],
+        Tab::Password => vec![(t("account.username").into(), 0), (t("account.email").into(), 1), (t("account.password").into(), 2), (t("header.e2eeBackupTitle").into(), 6), (t("account.deleteTitle").into(), 7)],
         Tab::Privacy => vec![(t("privacy.dmTitle"), 0), (t("privacy.streamerTitle"), 1)],
         Tab::Voice => vec![
             (t("settings.voice.devices"), 0),
@@ -1534,7 +1534,7 @@ impl Shell {
                     .flex_col()
                     .child(Self::section_title(&t("account.deleteTitle"), None))
                     .child(
-                        Self::hint("This signs you out everywhere and removes your profile, friends and settings. Your messages stay in their conversations as “Deleted user” unless you remove them too. It cannot be undone.")
+                        Self::hint(t("account.deleteHint"))
                             .mt(px(4.)),
                     )
                     .child(Self::label(&t("simpleSettings.account")).mt(px(14.)))
@@ -3660,14 +3660,18 @@ pub fn load_mic() -> MicPrefs {
     if let Ok(mode) = std::env::var("HOFFLE_MIC_MODE") {
         prefs.input_mode = mode;
     }
+    // HOFFLE_MIC_EFFECT=vampire|gramophone|character and HOFFLE_MIC_DELAY=<ms> (tests): the mic chain for this run.
+    if let Ok(effect) = std::env::var("HOFFLE_MIC_EFFECT") {
+        prefs.voice_effect = effect;
+    }
+    if let Some(ms) = std::env::var("HOFFLE_MIC_DELAY").ok().and_then(|v| v.parse().ok()) {
+        prefs.delay_ms = ms;
+    }
     prefs
 }
 
 /// Gives the capture hook (mic_chain) the saved gate, clarity, effect and delay; nothing on = no hook.
 pub(super) fn apply_mic_chain(m: &MicPrefs) {
-    if std::env::var_os("GPUI_SNAPSHOT").is_some() {
-        return;
-    }
     crate::mic_chain::apply(crate::mic_chain::Settings {
         gate: m.input_mode == "voice",
         sensitivity: (!m.auto_sensitivity).then_some(m.sensitivity as f32),

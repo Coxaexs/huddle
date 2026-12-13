@@ -15,10 +15,11 @@ set -e
 here=${0:A:h}
 out=$here/../resources/web/activities.html
 mkdir -p ${out:h}
+echo "web source: $("$here/fx-web-sync.sh")"
 ssh -o ClearAllForwardings=yes home 'mkdir -p ~/.cache/fx-bundle && cat > ~/.cache/fx-bundle/activities-entry.tsx <<"JS"
 import { createElement, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { RoomActivities } from "/home/coxaexs/huddle/app/components/room-activities";
+import { RoomActivities } from "/home/coxaexs/.cache/fx-web-main/app/components/room-activities";
 
 type Init = { channelId: string; channelName: string; userId: string; userName: string; theme: string; clockOffset: number };
 const post = (message: Record<string, unknown>) => {
@@ -91,7 +92,7 @@ void fetch("/hangout/", { credentials: "include" })
 window.addEventListener("error", (event) => post({ t: "error", message: String(event.message) }));
 createRoot(document.getElementById("root")!).render(createElement(Bridge));
 JS
-cd ~/huddle && NODE_PATH=$HOME/huddle/node_modules node_modules/.bin/esbuild ~/.cache/fx-bundle/activities-entry.tsx --bundle --format=iife --target=es2020 --jsx=automatic --minify --define:process.env.NODE_ENV=\"production\" --tsconfig=tsconfig.json --loader:.png=dataurl --loader:.svg=dataurl --loader:.jpg=dataurl --loader:.webp=dataurl --loader:.woff2=empty --loader:.woff=empty --loader:.ttf=empty --external:/hangout/* --log-level=error --outfile=$HOME/.cache/fx-bundle/activities.js'
+cd ~/.cache/fx-web-main && NODE_PATH=$HOME/huddle/node_modules $HOME/huddle/node_modules/.bin/esbuild ~/.cache/fx-bundle/activities-entry.tsx --bundle --format=iife --target=es2020 --jsx=automatic --minify --define:process.env.NODE_ENV=\"production\" --tsconfig=tsconfig.json --loader:.png=dataurl --loader:.svg=dataurl --loader:.jpg=dataurl --loader:.webp=dataurl --loader:.woff2=empty --loader:.woff=empty --loader:.ttf=empty --external:/hangout/* --log-level=error --outfile=$HOME/.cache/fx-bundle/activities.js'
 js=$(ssh -o ClearAllForwardings=yes home 'cat ~/.cache/fx-bundle/activities.js')
 {
   print -r -- '<!doctype html><html data-theme="cozy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'

@@ -263,7 +263,8 @@ impl Shell {
     /// After every change to the box: the menu's keys, and its highlight back at the top.
     pub(super) fn on_composer_changed(&mut self, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value();
-        let active = self.slash_active(&text);
+        self.song_changed(cx);
+        let active = self.slash_active(&text) || self.song_active(&text);
         self.slash_index = 0;
         self.composer.update(cx, |c, _| c.set_intercept(active));
         cx.notify();
@@ -271,6 +272,10 @@ impl Shell {
 
     pub(super) fn slash_move(&mut self, by: i32, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value();
+        if self.song_active(&text) {
+            self.song_move(by, cx);
+            return;
+        }
         let n = self.slash_matches(&text).len() as i32;
         if n > 0 {
             self.slash_index = ((self.slash_index as i32 + by).rem_euclid(n)) as usize;
@@ -284,6 +289,11 @@ impl Shell {
     /// clicked); otherwise fills the box with it, and a space when it takes arguments.
     pub(super) fn pick_command(&mut self, index: usize, from_keyboard: bool, cx: &mut Context<Self>) {
         let text = self.composer.read(cx).value();
+        if self.song_active(&text) {
+            let at = self.song_index_now();
+            self.song_pick(at, cx);
+            return;
+        }
         let Some(command) = self.slash_matches(&text).into_iter().nth(index) else { return };
         let typed_fully = text.trim().to_lowercase() == format!("/{}", command.name);
         if command.args.is_none() && (!from_keyboard || typed_fully) {
@@ -390,6 +400,10 @@ impl Shell {
                     }
                     Err(e) => self.set_notice(e, cx),
                 }
+                return;
+            }
+            "ic" => {
+                self.run_ic(&value, cx);
                 return;
             }
             "markdown" => {

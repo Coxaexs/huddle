@@ -17,7 +17,7 @@ use crate::ui::icon;
 mod msn_today;
 #[path = "msn_extras.rs"]
 mod msn_extras;
-pub(in crate::shell) use msn_extras::square_picture;
+pub(in crate::shell) use msn_extras::{apply_message_font, square_picture};
 
 /// Which menu of the bar is open (0 = none, n = the nth).
 static MENU: AtomicUsize = AtomicUsize::new(0);
@@ -53,6 +53,7 @@ enum Act {
     Prev,
     Nudge,
     Sounds,
+    Picture,
     Noop,
 }
 
@@ -134,6 +135,7 @@ impl Shell {
                 })
                 .detach();
             }
+            Act::Picture => msn_extras::open_picture(),
             Act::Sounds => msn_extras::SOUNDS_OPEN.store(true, Ordering::Relaxed),
             Act::Noop => {}
         }
@@ -202,7 +204,7 @@ impl Shell {
         let voice = self.retro_in_voice();
         if skin == "msn" {
             vec![
-                (t("retro.msn.menu.file"), vec![item(t("retro.msn.myPicture"), Act::Settings, true, None), item(t("msnToday.title"), Act::Today, true, None), sep(), item(t("retro.msn.signOut"), Act::SignOut, true, None)]),
+                (t("retro.msn.menu.file"), vec![item(t("retro.msn.myPicture"), Act::Picture, true, None), item(t("msnToday.title"), Act::Today, true, None), sep(), item(t("retro.msn.signOut"), Act::SignOut, true, None)]),
                 (t("retro.msn.menu.contacts"), vec![item(t("retro.msn.searchContact"), Act::Search, true, None), item(t("retro.msn.showContactList"), Act::Members, true, Some(self.members_open))]),
                 (t("retro.msn.menu.actions"), vec![item(t("retro.msn.sendNudge"), Act::Nudge, self.channel_id.is_some(), None), sep(), item(t("retro.msn.muteMic"), Act::Mute, voice, Some(self.muted)), item(t("retro.msn.leaveCall"), Act::Leave, voice, None)]),
                 (t("retro.msn.menu.tools"), vec![item(t("retro.msn.sounds"), Act::Sounds, true, None), item(t("retro.msn.options"), Act::Settings, true, None)]),
@@ -499,7 +501,7 @@ impl Shell {
         match skin {
             "winamp" => self.winamp_panels(window, cx, centre, members),
             "teamspeak" => self.teamspeak_panels(window, cx, centre, members),
-            _ => self.msn_panels(cx, centre, members, side),
+            _ => self.msn_panels(window, cx, centre, members, side),
         }
     }
 
@@ -522,7 +524,7 @@ impl Shell {
         })
     }
 
-    fn msn_panels(&self, cx: &mut Context<Self>, centre: Vec<AnyElement>, members: Option<AnyElement>, side: AnyElement) -> Vec<AnyElement> {
+    fn msn_panels(&self, window: &Window, cx: &mut Context<Self>, centre: Vec<AnyElement>, members: Option<AnyElement>, side: AnyElement) -> Vec<AnyElement> {
         msn_today::auto_open();
         // HOFFLE_DEV_MSN_TODAY=1: opens MSN Today at start.
         static DEV_TODAY: AtomicBool = AtomicBool::new(false);
@@ -548,6 +550,8 @@ impl Shell {
             .children(self.menu_scrim(cx))
             .children(self.msn_toasts(cx))
             .children(self.msn_sounds_dialog(cx))
+            .children(self.msn_dialogs(window, cx))
+            .children(self.wink_overlay())
             .children(msn_today::render(&self.retro_today(), cx))
             .into_any_element()]
     }
@@ -747,7 +751,22 @@ impl Shell {
             .child(div().absolute().left(px(5.)).top(px(4.)).text_size(px(9.)).text_color(if live { rgb(WA_INK) } else { rgb(0x2a4a2a) }).child(if live { "▶" } else if in_voice { "❚❚" } else { "■" }))
             .child(div().absolute().right(px(6.)).top(px(-3.)).font_family(WA_LCD_FONT).text_size(px(26.)).line_height(px(26.)).text_color(rgb(WA_INK)).child(elapsed))
             .child(bars);
-        let marquee_box = div().h(px(16.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)).overflow_hidden().whitespace_nowrap().pl(px(4.)).font_family(WA_LCD_FONT).text_size(px(16.)).line_height(px(15.)).text_color(rgb(WA_INK)).child(format!("{marquee} *** {marquee} ***"));
+        // `.wa-marquee span`: "title *** title ***" scrolling left by half its width every 22 seconds.
+        let marquee_text = format!("{marquee} *** {marquee} *** ");
+        let half = marquee_text.chars().count() as f32 * 3.2;
+        let marquee_box = div().relative().h(px(16.)).bg(gpui::black()).border_1().border_color(rgb(WA_EDGE)).overflow_hidden().child(
+            div()
+                .id("wa-marquee")
+                .absolute()
+                .top_0()
+                .whitespace_nowrap()
+                .font_family(WA_LCD_FONT)
+                .text_size(px(16.))
+                .line_height(px(15.))
+                .text_color(rgb(WA_INK))
+                .child(marquee_text)
+                .with_animation("wa-marquee", Animation::new(std::time::Duration::from_secs(22)).repeat(), move |d, delta| d.left(px(4. - delta * half))),
+        );
         let info = div()
             .flex_1()
             .min_w_0()
