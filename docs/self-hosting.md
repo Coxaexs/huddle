@@ -1,6 +1,6 @@
 # Self-hosting guide
 
-This guide takes you from nothing to a running Hoffle that your friends can join. No previous self-hosting experience is assumed. If you already know Docker, the [quick start in the README](../README.md#quick-start) is all you need.
+This guide takes you from nothing to a running Hoffle that your friends can join. No previous self-hosting experience is assumed. For a checklist made for your situation (commands and a ready-made settings file), try the [setup helper](https://hoffle.online/setup). If you already know Docker, the [quick start in the README](../README.md#quick-start) is all you need.
 
 - [What you need](#what-you-need)
 - [1. Install Docker](#1-install-docker)
@@ -8,7 +8,7 @@ This guide takes you from nothing to a running Hoffle that your friends can join
 - [3. Start it](#3-start-it)
 - [4. Create your account](#4-create-your-account)
 - [5. Invite your friends](#5-invite-your-friends)
-- [Putting Hoffle on the internet (HTTPS)](#putting-hoffle-on-the-internet-https)
+- [Putting Hoffle online](#putting-hoffle-online) (quick tunnel, Cloudflare Tunnel, your own domain, free voice relay)
 - [Changing settings](#changing-settings)
 - [Updating](#updating)
 - [Backups](#backups)
@@ -79,7 +79,7 @@ Every command from here on is run inside this `hoffle` folder. If you open a new
 docker compose up -d
 ```
 
-The first start builds Hoffle on your machine, which takes 3 to 10 minutes depending on the computer (longer on a Raspberry Pi). Later starts take seconds. It is finished when you get your prompt back and every line ends in *Started* or *Running*.
+The first start downloads Hoffle (about 1 GB, a ready-made image for both normal PCs and Raspberry Pis) and builds two small helpers, which takes a couple of minutes on a decent connection. Later starts take seconds. It is finished when you get your prompt back and every line ends in *Started*, *Running* or *Healthy*. (To build Hoffle from this folder instead, for example after changing the code, use `docker compose up -d --build`; that takes 3 to 10 minutes.)
 
 Check that it is up:
 
@@ -127,61 +127,124 @@ docker exec hoffle cat /app/state/secrets.env
 
 ## 5. Invite your friends
 
-Open **Server Settings → Invite People → Create Invite Code** and send the code to your friends. Everyone after the first account needs an invite code to sign up.
+Your Hoffle starts with one server, **The Hangout**, with a few text and voice channels, and you own it. Rename it or change its picture in **Server Settings**. Open **Server Settings → Invite People → Create Invite Code** and send the code to your friends. Everyone after the first account needs an invite code to sign up, and new accounts land in The Hangout (change that under **/admin → Open signup → New accounts join**).
 
-Friends on the same Wi-Fi can use `http://<your-ip>:8730` straight away. For friends elsewhere, read the next section.
+Friends on the same Wi-Fi can use `http://<your-ip>:8730` straight away. For friends elsewhere, read [Putting Hoffle online](#putting-hoffle-online).
 
-> **Voice and video need HTTPS.** Browsers only allow microphone and camera access on `https://` pages (and on `localhost`). Over plain `http://<ip>:8730`, chat works but voice does not. Set up HTTPS as described below before you invite friends for voice.
+> **Voice and video need HTTPS.** Browsers only allow microphone and camera access on `https://` pages (and on `localhost`). Over plain `http://<ip>:8730`, chat works but voice does not. The [next section](#putting-hoffle-online) gets you an `https://` address in one command.
 
-## Putting Hoffle on the internet (HTTPS)
+## Putting Hoffle online
 
-You need three things:
+Friends on your Wi-Fi can already use `http://<your-ip>:8730`. For everyone else, Hoffle needs an `https://` address: browsers only allow the microphone and camera on secure pages, so over plain `http://` chat works but voice does not.
 
-1. **A domain name** pointing at your server's public IP, for example `chat.example.com`. A free one from [DuckDNS](https://www.duckdns.org) works fine.
-2. **Ports 80 and 443 forwarded** on your router to the Hoffle machine. A VPS already has them open.
-3. **A reverse proxy** that gets a free HTTPS certificate and forwards traffic to Hoffle.
+Pick one. All three are free, and the first two need **no router changes at all** (they also work when your ISP uses CGNAT).
 
-Before you start, check the domain really points at you. This should print your public IP (the one [ifconfig.me](https://ifconfig.me) shows):
+| | What you get | Account or domain? | Router changes? |
+| --- | --- | --- | --- |
+| [A. Quick tunnel](#a-quick-tunnel-try-it-tonight) | `https://random-words.trycloudflare.com` in one command | None | None |
+| [B. Cloudflare Tunnel](#b-cloudflare-tunnel-your-own-address-no-open-ports) | `https://chat.yourdomain.com`, permanent | Free Cloudflare account + a domain | None |
+| [C. Your own domain with Caddy](#c-your-own-domain-with-caddy) | `https://chat.yourdomain.com`, permanent | A domain (free from DuckDNS works) | Forward ports 80 and 443 |
 
-```bash
-nslookup chat.example.com
-```
+Then do [voice for everyone](#voice-for-everyone-free-relay) (two lines in `.env`) so friends on mobile data or strict Wi-Fi can hear each other too.
 
-The easiest reverse proxy is [Caddy](https://caddyserver.com/docs/install). It gets and renews certificates by itself. Install it on the same machine as Hoffle, then replace everything in `/etc/caddy/Caddyfile` with this (use your own domain):
+> **Shortcut: the Finish setting up page.** Right after you claim your Hoffle it opens a page (later: **/admin → Setup**) that does most of this with buttons: **Get an instant address** starts option A for you, a token field connects option B (in Cloudflare, set the public hostname's URL to `localhost:8730`, because Hoffle runs that tunnel itself), the voice relay keys can be pasted there instead of into `.env`, and one click joins the [Hoffle network](#joining-the-hoffle-network). A tunnel started there comes back by itself after a restart.
 
-```
-chat.example.com {
-    reverse_proxy localhost:8730
-}
-```
-
-If you also run the [music bot](#music-bot), use this instead, so its dashboard and Watch Together rooms open from the same address:
-
-```
-chat.example.com {
-    handle_path /musicbot/* {
-        reverse_proxy localhost:8722
-    }
-    handle /watch/* {
-        reverse_proxy localhost:8722
-    }
-    reverse_proxy localhost:8730
-}
-```
-
-Then reload Caddy:
+### A. Quick tunnel: try it tonight
 
 ```bash
-sudo systemctl reload caddy
+docker compose --profile quicktunnel up -d
 ```
 
-Open `https://chat.example.com` and you are done. WebSockets (live chat and voice signalling) work through Caddy with no extra configuration.
+```bash
+docker compose logs hoffle
+```
 
-If the page does not load, `sudo journalctl -u caddy --since "10 minutes ago"` says why. Almost always it is one of: the domain does not point at this machine yet (DNS changes can take an hour), ports 80/443 are not forwarded, or a firewall blocks them (`sudo ufw allow 80,443/tcp` on Ubuntu).
+After about ten seconds the log shows a box with your address:
 
-If you already use nginx, start from [`deploy/nginx.example.conf`](../deploy/nginx.example.conf). Remember the WebSocket upgrade headers for `/api/realtime` and set `client_max_body_size` high enough for uploads. Nginx Proxy Manager, Traefik and Cloudflare Tunnel also work. Point them at port 8730 and enable WebSocket support.
+```
+   Your Hoffle is online for friends at:
 
-> **Can't forward ports?** (For example because your ISP uses CGNAT.) Use [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/) or [Tailscale Funnel](https://tailscale.com/kb/1223/funnel). Both give you an HTTPS address without opening ports.
+     https://general-suppose-thereafter-freight.trycloudflare.com
+```
+
+Send that link to your friends. That's it.
+
+The catch: the address is random and **changes every time the tunnel restarts** (a reboot, or `docker compose down`). Cloudflare also calls quick tunnels a testing tool with no uptime promise. Great for a first evening; for every day, use B or C. Stop it with `docker compose --profile quicktunnel down`.
+
+Lost the address? `docker compose logs quick-tunnel | grep trycloudflare`
+
+### B. Cloudflare Tunnel: your own address, no open ports
+
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a domain that uses Cloudflare (add one you own under **Add a domain**, or buy one there for about $10 a year).
+
+1. In the Cloudflare dashboard open **Zero Trust → Networks → Tunnels** and press **Create a tunnel**. Pick **Cloudflared**, give it a name like `hoffle`.
+2. On the install page, choose **Docker**. Don't run the command it shows; just copy the long token after `--token`.
+3. Next, under **Public hostnames**, add one: subdomain `chat`, your domain, service type **HTTP**, URL `hoffle:8730`. Save.
+4. Put the token and your address in `.env` (copy `.env.example` to `.env` first if you have none):
+
+   ```
+   CLOUDFLARE_TUNNEL_TOKEN=eyJhIjoi...the long token...
+   PUBLIC_URL=https://chat.yourdomain.com
+   ```
+
+5. Start it:
+
+   ```bash
+   docker compose --profile tunnel up -d
+   ```
+
+Open `https://chat.yourdomain.com`. If it says the tunnel is down, `docker compose logs tunnel` tells you why (almost always a token pasted with a missing piece).
+
+### C. Your own domain with Caddy
+
+For when you can forward ports and want everything on your own machine. Caddy gets and renews the HTTPS certificate by itself.
+
+1. Get a domain pointing at your public IP, for example `chat.example.com`. A free one from [DuckDNS](https://www.duckdns.org) works. Check it: `nslookup chat.example.com` should print the IP [ifconfig.me](https://ifconfig.me) shows.
+2. Forward ports **80** and **443** (TCP) on your router to the Hoffle machine. A VPS already has them open.
+3. Add to `.env`:
+
+   ```
+   HOFFLE_DOMAIN=chat.example.com
+   PUBLIC_URL=https://chat.example.com
+   ```
+
+4. Start it:
+
+   ```bash
+   docker compose --profile https up -d
+   ```
+
+Open `https://chat.example.com`. If it doesn't load, `docker compose logs caddy` says why: almost always the domain doesn't point here yet (DNS can take an hour), or ports 80/443 aren't forwarded or are blocked by a firewall (`sudo ufw allow 80,443/tcp` on Ubuntu).
+
+You can combine profiles, for example `docker compose --profile https --profile musicbot up -d`. To keep them on every start, put them in `.env` as `COMPOSE_PROFILES=https,musicbot`.
+
+### What about playit.gg, ngrok, Tailscale…?
+
+- **playit.gg**: its free plan gives plain TCP and UDP tunnels, but browsers need HTTPS before they allow the microphone, and HTTPS tunnels are part of playit's paid Premium. With Premium, make an HTTPS tunnel to `127.0.0.1:8730` and it works like option B. On the free plan, use option A or B instead.
+- **Tailscale Funnel** and **ngrok** also give you an `https://` address with no open ports. Point them at port 8730.
+- **Already run nginx, Traefik or Nginx Proxy Manager?** Point them at port 8730 and turn on WebSocket support. [`deploy/nginx.example.conf`](../deploy/nginx.example.conf) is a starting point: keep the WebSocket upgrade headers for `/api/realtime` and set `client_max_body_size` high enough for uploads.
+
+### Joining the Hoffle network
+
+Hoffles can link up: someone with an account on another Hoffle (for example chat.hoffle.online) can join your servers without making a new account, and your people can do the same there. They sign in on your login screen with **Have an account on another Hoffle?**, or through an invite. Turn it on in **/admin → Federation** (or on the Finish setting up page): **Any Hoffle**, **Only Hoffles I pick**, or off. Each server then decides for itself under **Server Settings → Access → Let people from other Hoffles join**. Visitors show up as `name@their-hoffle`; bans and roles work as usual. How it works: [docs/federation.md](federation.md).
+
+### Voice for everyone (free relay)
+
+Voice goes straight between browsers, which works on most home networks. It fails for friends on very strict networks (mobile data, campus or office Wi-Fi, carrier-grade NAT): they join, but some people can't hear each other. A **relay** fixes that, and Cloudflare runs one that is free up to 1,000 GB a month (a voice call uses roughly 30 MB an hour per person, and only for the people who need it):
+
+1. In the [Cloudflare dashboard](https://dash.cloudflare.com) open **Realtime → TURN Server** and press **Create** (any name).
+2. It shows a **Turn Token ID** and an **API Token**. Copy both into `.env`:
+
+   ```
+   CLOUDFLARE_TURN_KEY_ID=the Turn Token ID
+   CLOUDFLARE_TURN_API_TOKEN=the API Token
+   ```
+
+3. Restart Hoffle: `docker compose up -d`
+
+(Or paste the two values on the Finish setting up page, **/admin → Setup**: it checks them with Cloudflare before saving, and needs no restart.)
+
+Nothing to forward and nothing else to run: every person who joins voice gets their own short-lived relay login, and the API token never leaves your server. To check it, open Hoffle, press F12 and look at the Console when you join a voice room: there should be no "no TURN server" warning. Prefer your own relay? See [running your own relay](#voice-when-calls-do-not-connect).
 
 ## Changing settings
 
@@ -304,7 +367,7 @@ docker compose exec hoffle npm run admin -- create-invite [max_uses] [expiry_hou
 
 By default, voice and video go directly between browsers (peer-to-peer). Your server's upload speed does not matter and nothing extra is needed. This works for most home networks.
 
-It fails when someone is behind a very strict network: some mobile carriers, university or office Wi-Fi, or carrier-grade NAT. They can see the room and hear the people they can reach directly, but not the ones they cannot — so the usual report is **"some of my friends can't hear each other, but I can hear all of them"**, or a one-to-one call that never connects. Those pairs are the ones that need a relay. The fix is a **TURN relay**, which Hoffle ships with:
+It fails when someone is behind a very strict network: some mobile carriers, university or office Wi-Fi, or carrier-grade NAT. They can see the room and hear the people they can reach directly, but not the ones they cannot — so the usual report is **"some of my friends can't hear each other, but I can hear all of them"**, or a one-to-one call that never connects. Those pairs are the ones that need a relay. The easy fix is [Cloudflare's free relay](#voice-for-everyone-free-relay): two lines in `.env`, no ports. If you would rather run your own **TURN relay**, Hoffle ships with one:
 
 1. Edit `deploy/coturn/turnserver.conf` and change the password on the `user=hoffle:...` line.
 2. Set `external-ip` in that file to this machine's `<public ip>/<private ip>`:
@@ -479,7 +542,7 @@ It runs as one more container. Docker builds it straight from its GitHub reposit
    ```
 
    You should see the dashboard start on port 8722 and *running for Hoffle only*. In Hoffle, the Music + Watch bot in the sidebar shows as online.
-4. For the dashboard and Watch Together links to open in the browser, Hoffle has to be on HTTPS with the second Caddyfile from [Putting Hoffle on the internet](#putting-hoffle-on-the-internet-https), and `.env` needs your address:
+4. For the dashboard and Watch Together links to open in the browser, Hoffle has to be on HTTPS with the second Caddyfile from [Putting Hoffle on the internet](#putting-hoffle-online), and `.env` needs your address:
 
    ```
    MUSICWATCH_PUBLIC_URL=https://chat.example.com
@@ -560,7 +623,7 @@ Someone has already created an account. If that was you, sign in. If you want to
 The code is wrong or missing. Print it with `docker exec hoffle cat /app/state/secrets.env` (upper or lower case both work).
 
 **Voice: I can see people but can't hear them, or the mic button does nothing.**
-- The page must be on `https://` (see [HTTPS](#putting-hoffle-on-the-internet-https)). Browsers block microphones on plain `http://` except for `localhost`.
+- The page must be on `https://` (see [HTTPS](#putting-hoffle-online)). Browsers block microphones on plain `http://` except for `localhost`.
 - Check the browser has microphone permission for the site.
 - If it only fails for some friends, set up the [TURN relay](#voice-when-calls-do-not-connect).
 

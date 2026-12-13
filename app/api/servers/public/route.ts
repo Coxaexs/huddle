@@ -1,5 +1,8 @@
+import { isFederatedUser, serverAllowsRemote } from "@/lib/federation-join";
+import { afterResponse } from "@/lib/after-response";
 import { currentUser, unauthorized } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
+import { handleMemberJoin } from "@/lib/community-bot/welcome";
 import { publishStructureChange } from "@/lib/hub-client";
 import { ensureSchema, DM_SERVER_ID } from "@/lib/schema";
 import { addServerMember, isServerMember, listServers } from "@/lib/servers";
@@ -101,6 +104,9 @@ export async function POST(request: Request) {
       servers: await listServers(db, user.id),
     });
   }
+  if (isFederatedUser(user) && !(await serverAllowsRemote(db, server.id))) {
+    return Response.json({ error: "This server only takes accounts from this Hoffle." }, { status: 403 });
+  }
   const banned = await db
     .prepare("SELECT user_id FROM bans WHERE server_id = ? AND user_id = ?")
     .bind(server.id, user.id)
@@ -119,6 +125,13 @@ export async function POST(request: Request) {
     detail: "via public server directory",
   });
   await publishStructureChange(server.id);
+  afterResponse(
+    handleMemberJoin(db, server.id, {
+      id: user.id,
+      username: user.username,
+      displayName: user.display_name,
+    }).catch(() => {}),
+  );
   return Response.json({
     serverId: server.id,
     servers: await listServers(db, user.id),

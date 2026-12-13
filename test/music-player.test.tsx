@@ -559,3 +559,93 @@ it("sings the line word by word once its words are timed", async () => {
   expect(fill).toBeLessThan(0.67);
   expect(Number(more.style.getPropertyValue("--fill"))).toBe(0);
 });
+
+it("marks search results whose lyrics light up word by word", async () => {
+  apiFetch.mockImplementation(async (path: string) =>
+    path.startsWith("/api/music/search")
+      ? {
+          results: [
+            { title: "Zehir", artist: "manifest", duration: 201, thumbnail: null, url: "https://www.youtube.com/watch?v=abcdefghijk", words: true },
+            { title: "Zehir (live)", artist: "someone", duration: 240, thumbnail: null, url: "https://www.youtube.com/watch?v=bcdefghijkl" },
+          ],
+        }
+      : path.startsWith("/api/music/playlists") ? PLAYLISTS : {},
+  );
+  show();
+  act(() => openMusicPlayer({ seed, tab: "search" }));
+  fireEvent.change(screen.getByLabelText("Search for music"), { target: { value: "manifest zehir" } });
+  fireEvent.submit(screen.getByRole("search"));
+  expect(await screen.findByText("Zehir (live)")).toBeTruthy();
+  expect(screen.getAllByRole("img", { name: "Lyrics light up word by word" })).toHaveLength(1);
+  expect(screen.getByText("Zehir").closest("li")!.querySelector(".mp-words-mark")).toBeTruthy();
+});
+
+it("borrows word timing from another version of the song", async () => {
+  apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/api/music/lyrics/words") {
+      const body = JSON.parse(String(init?.body));
+      return body.action === "donors"
+        ? { donors: [{ id: "abc", title: "Şebnem Ferah - Mayın Tarlası (album)", duration: 241, match: 0.94 }] }
+        : { words: [] };
+    }
+    if (path.startsWith("/api/music/lyrics")) return { trackId: "t1", lines: seed.lines.map(({ at, line }) => [at, line]) };
+    return path.startsWith("/api/music/playlists") ? PLAYLISTS : {};
+  });
+  show();
+  act(() => openMusicPlayer({ channelId: room, tab: "lyrics" }));
+  fireEvent.click(await screen.findByText("Word by word…"));
+  expect(await screen.findByText("94% of the words match")).toBeTruthy();
+  fireEvent.click(screen.getByText("Use this"));
+  await waitFor(() => {
+    const sent = apiFetch.mock.calls.filter(([path]) => path === "/api/music/lyrics/words").map(([, init]) => JSON.parse(String(init.body)));
+    expect(sent.at(-1)).toEqual({ voiceChannelId: room, trackId: "t1", action: "borrow", from: "abc" });
+  });
+  expect(await screen.findByText(/Word timing from Şebnem Ferah/)).toBeTruthy();
+});
+
+it("corrects the word timing with one tap", async () => {
+  // At 33 s the room is in "Line 4" (31 s); each line's word starts on the line's time.
+  apiFetch.mockImplementation(async (path: string) =>
+    path.startsWith("/api/music/lyrics")
+      ? {
+          trackId: "t1",
+          lines: seed.lines.map(({ at, line }) => [at, line]),
+          words: seed.lines.map(({ at }, n) => [[at, at + 0.5, `Word${n + 1}`, []]]),
+        }
+      : path.startsWith("/api/music/playlists") ? PLAYLISTS : {},
+  );
+  show();
+  act(() => openMusicPlayer({ channelId: room, tab: "lyrics" }));
+  fireEvent.click(await screen.findByText("Correct timing"));
+  // The first line at least 3 s ahead, to have time to read it: "Line 5" at 40 s.
+  expect(screen.getByText("“Line 5”")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Now" }));
+  // Heard at 33 to 34 s (the room's clock runs on between updates), the words said 40 s: about 6 to 7 s early.
+  await waitFor(() => expect(screen.getByText(/^\+[67](\.\d+)?s$/)).toBeTruthy());
+  expect(screen.queryByText("“Line 5”")).toBeNull();
+});
+
+it("the timing of another upload's words can be confirmed, and then stops being asked about", async () => {
+  let confirmed = false;
+  apiFetch.mockImplementation(async (path: string, init?: RequestInit) => {
+    if (path === "/api/music/lyrics/words") {
+      confirmed = JSON.parse(String(init?.body)).action === "confirm";
+      return { confirmed };
+    }
+    if (path.startsWith("/api/music/lyrics")) {
+      return {
+        trackId: "t1",
+        lines: seed.lines.map(({ at, line }) => [at, line]),
+        words: seed.lines.map(({ at }, n) => [[at, at + 0.5, `Word${n + 1}`, []]]),
+        wordsFrom: { borrowed: false, title: "Line - Album", shift: 3.8, confirmed },
+      };
+    }
+    return path.startsWith("/api/music/playlists") ? PLAYLISTS : {};
+  });
+  show();
+  act(() => openMusicPlayer({ channelId: room, tab: "lyrics" }));
+  expect(await screen.findByText(/Word timing from another upload/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Timing is right"));
+  await waitFor(() => expect(screen.queryByText(/Word timing from another upload/)).toBeNull());
+  expect(confirmed).toBe(true);
+});

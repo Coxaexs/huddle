@@ -13,6 +13,14 @@ import type {
 import { useHub } from "@/app/hooks/use-hub";
 import { useVoice } from "@/app/hooks/use-voice";
 import type { DiceOverlay } from "./dice-overlay";
+import { drawFrame } from "./studio-draw";
+import {
+  applyMapPayload,
+  TIMELINE_VERSION,
+  type TimelineEntry,
+  type TimelinePerson,
+  type UntimedEntry,
+} from "@/lib/recording-timeline";
 
 declare global {
   interface Window {
@@ -32,6 +40,8 @@ interface RecorderConfig {
 /** Dedicated capture surface. It deliberately contains none of Huddle's UI. */
 export function ProductionStudio() {
   const [config, setConfig] = useState<RecorderConfig | null>(null);
+  const configRef = useRef<RecorderConfig | null>(null);
+  configRef.current = config;
   const [fatal, setFatal] = useState("");
   const [presentations, setPresentations] = useState<CharacterPresentation[]>([]);
   const [battlemap, setBattlemap] = useState<Battlemap | null>(null);
@@ -51,6 +61,8 @@ export function ProductionStudio() {
     context: AudioContext;
     destination: MediaStreamAudioDestinationNode;
     sources: Map<string, MediaStreamAudioSourceNode>;
+    /** Muted players that keep each remote stream flowing (see the mix below). */
+    players: Map<string, HTMLAudioElement>;
   } | null>(null);
   const pendingUploads = useRef(new Set<Promise<unknown>>());
   const sequence = useRef(0);
@@ -59,6 +71,43 @@ export function ProductionStudio() {
   const revealTimerRef = useRef<number | null>(null);
   const lastAutomaticDecisionRef = useRef("");
   const transitionRef = useRef({ key: "", startedAt: 0 });
+  // The session as data (lib/recording-timeline.ts), so its video can be made
+  // again afterwards with other shots. Times are recording time: the video's clock.
+  const timelineRef = useRef({
+    pending: [] as TimelineEntry[],
+    activeMs: 0,
+    since: null as number | null,
+    live: false,
+    people: "",
+    speaking: new Set<string>(),
+  });
+  const presentationsRef = useRef<CharacterPresentation[]>([]);
+  const battlemapRef = useRef<Battlemap | null>(null);
+  const recordingClock = () => {
+    const tl = timelineRef.current;
+    return Math.round(tl.activeMs + (tl.since == null ? 0 : performance.now() - tl.since));
+  };
+  const record = (entry: UntimedEntry) => {
+    const tl = timelineRef.current;
+    if (!tl.live) return;
+    tl.pending.push({ ...entry, t: recordingClock() } as TimelineEntry);
+  };
+  const flushTimeline = async () => {
+    const tl = timelineRef.current;
+    const service = configRef.current?.serviceUrl;
+    const id = configRef.current?.state.id;
+    if (!tl.pending.length || !service || !id) return;
+    const batch = tl.pending.splice(0, tl.pending.length);
+    try {
+      const response = await fetch(
+        `${service.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(id)}/timeline`,
+        { method: "POST", headers: { "Content-Type": "text/plain" }, body: batch.map((entry) => JSON.stringify(entry)).join("\n") },
+      );
+      if (!response.ok) throw new Error(String(response.status));
+    } catch {
+      tl.pending.unshift(...batch);
+    }
+  };
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -115,46 +164,12 @@ export function ProductionStudio() {
     onSignal: (from, data) => signalRef.current(from, data),
     onBattlemap: (channelId, payload) => {
       if (channelId !== config?.state.channelId) return;
-      if (payload.action === "open") {
-        setBattlemap((payload.map as Battlemap) || null);
-        return;
-      }
-      if (payload.action === "close") {
-        setBattlemap(null);
-        return;
-      }
-      setBattlemap((current) => {
-        if (!current) return current;
-        if (payload.action === "token") {
-          const moved = payload.token as MapToken;
-          return {
-            ...current,
-            tokens: current.tokens.map((token) =>
-              token.id === moved.id ? moved : token,
-            ),
-          };
-        }
-        if (payload.action === "tokens") {
-          return { ...current, tokens: (payload.tokens as MapToken[]) || [] };
-        }
-        if (payload.action === "stroke") {
-          const stroke = payload.stroke as MapStroke;
-          return current.strokes.some((entry) => entry.id === stroke.id)
-            ? current
-            : { ...current, strokes: [...current.strokes, stroke] };
-        }
-        if (payload.action === "cleared") {
-          return {
-            ...current,
-            tokens: (payload.tokens as MapToken[]) || [],
-            strokes: (payload.strokes as MapStroke[]) || [],
-          };
-        }
-        return current;
-      });
+      record({ k: "map", payload: payload as Record<string, unknown> });
+      setBattlemap((current) => applyMapPayload(current, payload as Record<string, unknown>));
     },
     onDiceRoll: (channelId, roll: DiceRollEvent) => {
       if (channelId !== config?.state.channelId) return;
+      record({ k: "dice", roll });
       void import("./dice-overlay").then(({ createDiceOverlay }) => {
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -164,6 +179,10 @@ export function ProductionStudio() {
         diceOverlayRef.current.play(roll);
       });
     },
+    onRecordingMarker: (channelId, payload) => {
+      if (channelId !== config?.state.channelId || payload.sessionId !== config.state.id) return;
+      record({ k: "marker", name: payload.marker.name, kind: payload.marker.kind });
+    },
     onCharacterPresentation: (channelId, payload) => {
       if (
         channelId !== config?.state.channelId ||
@@ -171,6 +190,9 @@ export function ProductionStudio() {
       ) {
         return;
       }
+      if (payload.action === "updated" && payload.presentation) record({ k: "card", presentation: payload.presentation });
+      else if (payload.action === "reveal" && payload.reveal) record({ k: "reveal", reveal: payload.reveal });
+      else if (payload.action === "clear") record({ k: "reveal", reveal: null });
       if (payload.action === "updated" && payload.presentation) {
         setPresentations((current) => [
           ...current.filter(
@@ -190,6 +212,8 @@ export function ProductionStudio() {
       }
     },
   });
+  const hubSendRef = useRef<((event: { t: "lounge-sync" }) => boolean) | null>(null);
+  hubSendRef.current = hub.send as unknown as (event: { t: "lounge-sync" }) => boolean;
   const voice = useVoice({
     connectionId: hub.connectionId,
     rooms: hub.voice,
@@ -213,28 +237,160 @@ export function ProductionStudio() {
     () =>
       config
         ? (hub.voice[config.state.channelId] || []).filter(
+            // A GM started this, so everyone in the room is in it (late joiners
+            // too) except those who opted out from the banner.
             (person) =>
               !person.recorder &&
-              config.state.consents.some(
+              !person.bot &&
+              !config.state.consents.some(
                 (consent) =>
                   consent.userId === person.id &&
-                  consent.decision === "accepted",
+                  (consent.decision === "declined" ||
+                    consent.decision === "withdrawn"),
               ),
           )
         : [],
     [config, hub.voice],
   );
+  presentationsRef.current = presentations;
+  battlemapRef.current = battlemap;
+  const timelinePeople = (): TimelinePerson[] =>
+    participants.map((person) => ({
+      id: person.id,
+      connectionId: person.connectionId,
+      displayName: person.displayName,
+      avatarUrl: person.avatarUrl || null,
+      avatar: person.avatar,
+      color: person.color,
+    }));
+  useEffect(() => {
+    const tl = timelineRef.current;
+    if (!tl.live) return;
+    const people = timelinePeople();
+    const key = JSON.stringify(people.map((p) => [p.id, p.displayName, p.avatarUrl]));
+    if (key !== tl.people) {
+      tl.people = key;
+      record({ k: "people", people });
+    }
+    const now = new Set(participants.filter((person) => voiceSpeaking.has(person.connectionId)).map((person) => person.id));
+    for (const id of now) if (!tl.speaking.has(id)) record({ k: "speak", userId: id, on: true });
+    for (const id of tl.speaking) if (!now.has(id)) record({ k: "speak", userId: id, on: false });
+    tl.speaking = now;
+  });
+  useEffect(() => {
+    const timer = window.setInterval(() => void flushTimeline(), 3_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  // The room's living room (the 3D table, its map and miniatures, who sits
+  // where), logged as the hub sends it so a render can show the real room.
+  useEffect(() => {
+    const channelId = config?.state.channelId;
+    if (!channelId) return;
+    const onLounge = (event: Event) => {
+      const detail = (event as CustomEvent).detail as Record<string, unknown> | null;
+      if (detail && detail.channelId === channelId) record({ k: "lounge", msg: detail });
+    };
+    window.addEventListener("huddle-lounge", onLounge);
+    return () => window.removeEventListener("huddle-lounge", onLounge);
+  }, [config?.state.channelId]);
+  // Cameras, each recorded on its own file while it is on, so a render can
+  // show anyone's camera at any moment (the timeline says when each began).
+  const cameraRecordersRef = useRef(
+    new Map<string, { recorder: MediaRecorder; userId: string; clip: string; sequence: number; uploads: Set<Promise<unknown>>; trackId: string }>(),
+  );
+  const camerasStopping = useRef(false);
+  const cameraSinks = useRef(new Map<string, HTMLVideoElement>());
+  const startCamera = (connectionId: string, stream: MediaStream) => {
+    if (camerasStopping.current) return;
+    const current = configRef.current;
+    const person = participantsRef.current.find((entry) => entry.connectionId === connectionId);
+    const track = stream.getVideoTracks()[0];
+    if (!current || !person || !track || track.readyState !== "live") return;
+    const existing = cameraRecordersRef.current.get(connectionId);
+    if (existing?.trackId === track.id) return;
+    if (existing) void stopCamera(connectionId);
+    const clip = `${person.id.replace(/[^A-Za-z0-9]/g, "").slice(0, 12)}-${Date.now().toString(36)}`;
+    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp8") ? "video/webm;codecs=vp8" : "video/webm";
+    // Kept decoding by a muted player, as the voices are: a remote track
+    // nothing plays can stop delivering frames.
+    if (!cameraSinks.current.has(connectionId)) {
+      const sink = document.createElement("video");
+      sink.muted = true;
+      sink.playsInline = true;
+      sink.srcObject = stream;
+      void sink.play().catch(() => undefined);
+      cameraSinks.current.set(connectionId, sink);
+    }
+    const recorder = new MediaRecorder(new MediaStream([track]), { mimeType, videoBitsPerSecond: 2_500_000 });
+    const entry = { recorder, userId: person.id, clip, sequence: 0, uploads: new Set<Promise<unknown>>(), trackId: track.id };
+    recorder.ondataavailable = (event) => {
+      if (!event.data.size) return;
+      const sequence = entry.sequence++;
+      const upload = fetch(
+        `${current.serviceUrl.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(current.state.id)}/cameras/${encodeURIComponent(clip)}/chunks?sequence=${sequence}`,
+        { method: "POST", headers: { "Content-Type": event.data.type }, body: event.data },
+      ).finally(() => entry.uploads.delete(upload));
+      entry.uploads.add(upload);
+    };
+    recorder.start(2_000);
+    if (recorderRef.current?.state === "paused") recorder.pause();
+    cameraRecordersRef.current.set(connectionId, entry);
+    record({ k: "camera", userId: person.id, clip, on: true });
+    track.addEventListener("ended", () => void stopCamera(connectionId), { once: true });
+  };
+  /** Stops one camera clip; with `drain` off its last uploads are left in drainingRef for the stop to wait on later. */
+  const stopCamera = async (connectionId: string, drain = true) => {
+    const entry = cameraRecordersRef.current.get(connectionId);
+    if (!entry) return;
+    cameraRecordersRef.current.delete(connectionId);
+    const sink = cameraSinks.current.get(connectionId);
+    if (sink) {
+      sink.srcObject = null;
+      cameraSinks.current.delete(connectionId);
+    }
+    record({ k: "camera", userId: entry.userId, clip: entry.clip, on: false });
+    if (entry.recorder.state !== "inactive") {
+      await new Promise<void>((resolve) => {
+        entry.recorder.addEventListener("stop", () => resolve(), { once: true });
+        entry.recorder.stop();
+      });
+    }
+    if (drain) await Promise.allSettled([...entry.uploads]);
+    else for (const upload of entry.uploads) drainingRef.current.add(upload);
+  };
+  useEffect(() => {
+    const state = recorderRef.current?.state;
+    if (state !== "recording" && state !== "paused") return;
+    const live = new Set<string>();
+    for (const { connectionId, stream, kind } of voice.remoteStreams) {
+      if (kind !== "camera" || !participants.some((person) => person.connectionId === connectionId)) continue;
+      live.add(connectionId);
+      startCamera(connectionId, stream);
+    }
+    for (const key of [...cameraRecordersRef.current.keys()]) if (!live.has(key)) void stopCamera(key);
+  });
   const participantsRef = useRef(participants);
+  const drainingRef = useRef(new Set<Promise<unknown>>());
+  const bots = useMemo(
+    () => (config ? (hub.voice[config.state.channelId] || []).filter((person) => person.bot && !person.recorder) : []),
+    [config, hub.voice],
+  );
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
   const remoteStreamsRef = useRef(voice.remoteStreams);
   participantsRef.current = participants;
   remoteStreamsRef.current = voice.remoteStreams;
 
+  // Each voice (and each bot: the music, the bard) on its own track, always:
+  // a render mixes them with the volumes chosen in the editor, and can leave
+  // the music out or put other music in.
   const startStem = (connectionId: string, stream: MediaStream) => {
-    if (!config?.state.separateAudio || !stream.getAudioTracks().length) return;
-    const person = participantsRef.current.find(
-      (entry) => entry.connectionId === connectionId,
-    );
+    if (!config || !stream.getAudioTracks().length) return;
+    const person =
+      participantsRef.current.find((entry) => entry.connectionId === connectionId) ||
+      botsRef.current.find((entry) => entry.connectionId === connectionId);
     if (!person || stemRecordersRef.current.has(person.id)) return;
+    const stemId = `${person.id.replace(/[^A-Za-z0-9_-]/g, "-")}-track`.slice(0, 80);
     const audio = new MediaStream(stream.getAudioTracks());
     const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
@@ -248,7 +404,7 @@ export function ProductionStudio() {
       const sequence = stemSequencesRef.current.get(person.id) || 0;
       stemSequencesRef.current.set(person.id, sequence + 1);
       const upload = fetch(
-        `${config.serviceUrl.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(config.state.id)}/stems/${encodeURIComponent(person.id)}/chunks?sequence=${sequence}`,
+        `${config.serviceUrl.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(config.state.id)}/stems/${encodeURIComponent(stemId)}/chunks?sequence=${sequence}`,
         {
           method: "POST",
           headers: {
@@ -261,7 +417,9 @@ export function ProductionStudio() {
       stemUploadsRef.current.add(upload);
     };
     recorder.start(2_000);
+    if (recorderRef.current?.state === "paused") recorder.pause();
     stemRecordersRef.current.set(person.id, recorder);
+    record({ k: "audio", userId: person.id, stem: stemId, label: person.displayName, bot: Boolean(person.bot), on: true });
   };
 
   // Speaker direction waits for a stable speaker and keeps focus briefly after
@@ -405,11 +563,12 @@ export function ProductionStudio() {
         context,
         destination: context.createMediaStreamDestination(),
         sources: new Map(),
+        players: new Map(),
       };
       audioRef.current = mix;
     }
     for (const { connectionId, stream, kind } of voice.remoteStreams) {
-      if (!participants.some((person) => person.connectionId === connectionId)) {
+      if (!participants.some((person) => person.connectionId === connectionId) && !bots.some((bot) => bot.connectionId === connectionId)) {
         continue;
       }
       // Through LiveKit a person's voice and screen audio are separate
@@ -419,6 +578,15 @@ export function ProductionStudio() {
         continue;
       }
       try {
+        // Chromium hands a remote WebRTC stream to Web Audio (and MediaRecorder)
+        // as silence unless the stream is also playing somewhere. The capture
+        // page plays nothing, so every recording came out silent: give each
+        // stream a muted player.
+        const player = new Audio();
+        player.muted = true;
+        player.srcObject = stream;
+        void player.play().catch(() => undefined);
+        mix.players.set(key, player);
         const source = mix.context.createMediaStreamSource(stream);
         source.connect(mix.destination);
         mix.sources.set(key, source);
@@ -431,7 +599,7 @@ export function ProductionStudio() {
         startStem(connectionId, stream);
       }
     }
-  }, [config, participants, voice.remoteStreams]);
+  }, [bots, config, participants, voice.remoteStreams]);
 
   useEffect(() => {
     if (!config) return;
@@ -477,15 +645,50 @@ export function ProductionStudio() {
         });
         recorder.ondataavailable = (event) => upload(event.data);
         recorder.start(2_000);
+        const tl = timelineRef.current;
+        Object.assign(tl, { pending: [], activeMs: 0, since: performance.now(), live: true, people: "", speaking: new Set<string>() });
+        const state = nextState || config.state;
+        record({
+          k: "snapshot",
+          v: TIMELINE_VERSION,
+          state: {
+            id: state.id,
+            title: state.title,
+            campaign: state.campaign,
+            episodeNumber: state.episodeNumber,
+            theme: state.theme,
+            resolution: state.resolution,
+            frameRate: state.frameRate,
+          },
+          people: timelinePeople(),
+          presentations: presentationsRef.current,
+          map: battlemapRef.current,
+          gmId: state.controllerId,
+        });
+        if (!state.automaticDirection) record({ k: "scene", scene: state.scene, automatic: false });
+        hubSendRef.current?.({ t: "lounge-sync" });
         recorderRef.current = recorder;
         setCaptureStatus("recording");
         for (const { connectionId, stream: remote, kind } of remoteStreamsRef.current) {
-          if (kind !== "screen" && kind !== "tts" && kind !== "karaoke") startStem(connectionId, remote);
+          if (kind === "camera") startCamera(connectionId, remote);
+          else if (kind !== "screen" && kind !== "tts" && kind !== "karaoke") startStem(connectionId, remote);
         }
         return;
       }
       const recorder = recorderRef.current;
+      if ((action === "scene" || action === "direction") && nextState) {
+        record({ k: "scene", scene: nextState.scene, automatic: nextState.automaticDirection });
+      }
       if (action === "pause" && recorder?.state === "recording") {
+        const tl = timelineRef.current;
+        if (tl.since != null) {
+          tl.activeMs += performance.now() - tl.since;
+          tl.since = null;
+        }
+        void flushTimeline();
+        for (const camera of cameraRecordersRef.current.values()) {
+          if (camera.recorder.state === "recording") camera.recorder.pause();
+        }
         recorder.requestData();
         recorder.pause();
         setCaptureStatus("paused");
@@ -499,29 +702,43 @@ export function ProductionStudio() {
       }
       if (action === "resume" && recorder?.state === "paused") {
         recorder.resume();
+        timelineRef.current.since = performance.now();
+        for (const camera of cameraRecordersRef.current.values()) {
+          if (camera.recorder.state === "paused") camera.recorder.resume();
+        }
         setCaptureStatus("recording");
         for (const stem of stemRecordersRef.current.values()) {
           if (stem.state === "paused") stem.resume();
         }
         return;
       }
+      if (action === "drain") {
+        // Everything already stopped; wait for the last pieces to reach the service.
+        await Promise.allSettled([...pendingUploads.current, ...stemUploadsRef.current, ...drainingRef.current]);
+        return;
+      }
       if (action === "stop" && recorder && recorder.state !== "inactive") {
-        await new Promise<void>((resolve) => {
-          recorder.addEventListener("stop", () => resolve(), { once: true });
-          recorder.stop();
-        });
-        await Promise.allSettled([...pendingUploads.current]);
-        for (const stem of stemRecordersRef.current.values()) {
-          if (stem.state === "inactive") continue;
-          await new Promise<void>((resolve) => {
-            stem.addEventListener("stop", () => resolve(), { once: true });
-            stem.stop();
-          });
-        }
-        await Promise.allSettled([...stemUploadsRef.current]);
+        // Stop means stop: the live cut, every camera and every voice track stop
+        // together, right now. Their last pieces upload afterwards ("drain").
+        camerasStopping.current = true;
+        record({ k: "end" });
+        timelineRef.current.live = false;
+        const halt = (media: MediaRecorder) =>
+          media.state === "inactive"
+            ? Promise.resolve()
+            : new Promise<void>((resolve) => {
+                media.addEventListener("stop", () => resolve(), { once: true });
+                media.stop();
+              });
+        await Promise.all([
+          halt(recorder),
+          ...[...stemRecordersRef.current.values()].map(halt),
+          ...[...cameraRecordersRef.current.keys()].map((key) => stopCamera(key, false)),
+        ]);
         stemRecordersRef.current.clear();
         recorderRef.current = null;
         setCaptureStatus("inactive");
+        await flushTimeline();
       }
     };
     window.huddleRecorderReady = true;
@@ -541,593 +758,4 @@ export function ProductionStudio() {
       />
     </main>
   );
-}
-
-function drawFrame(
-  context: CanvasRenderingContext2D,
-  state: RecordingState,
-  participants: VoiceParticipant[],
-  presentations: CharacterPresentation[],
-  speaking: Set<string>,
-  focusUserId: string | null,
-  battlemap: Battlemap | null,
-  reveal: CharacterReveal | null,
-  images: Map<string, HTMLImageElement>,
-  width: number,
-  height: number,
-) {
-  const parchment = state.theme === "parchment";
-  const scene = state.automaticDirection
-    ? battlemap
-      ? "split"
-      : focusUserId
-        ? "speaker"
-        : "party"
-    : state.scene;
-  context.fillStyle = parchment
-    ? "#dac49c"
-    : state.theme === "minimal"
-      ? "#111218"
-      : state.theme === "arcane"
-        ? "#110d2c"
-        : state.theme === "noir"
-          ? "#08090b"
-          : "#17131c";
-  context.fillRect(0, 0, width, height);
-  const gradient = context.createRadialGradient(
-    width / 2,
-    height / 2,
-    80,
-    width / 2,
-    height / 2,
-    900,
-  );
-  gradient.addColorStop(
-    0,
-    parchment
-      ? "rgba(255,250,224,.34)"
-      : state.theme === "arcane"
-        ? "rgba(93,75,255,.3)"
-        : state.theme === "noir"
-          ? "rgba(255,255,255,.08)"
-          : "rgba(132,76,49,.2)",
-  );
-  gradient.addColorStop(1, "rgba(0,0,0,.42)");
-  context.fillStyle = gradient;
-  context.fillRect(0, 0, width, height);
-  context.fillStyle = parchment ? "#33271d" : "#f4eadc";
-  context.font = "700 42px system-ui";
-  context.fillText(state.title, 72, 78);
-  context.font = "500 22px system-ui";
-  context.fillStyle = parchment ? "#69523b" : "#b8aebd";
-  context.fillText(
-    [
-      state.campaign,
-      state.episodeNumber != null ? `Episode ${state.episodeNumber}` : null,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    72,
-    114,
-  );
-  if (scene === "intermission") {
-    context.textAlign = "center";
-    context.fillStyle = parchment ? "#33271d" : "#f4eadc";
-    context.font = "800 76px system-ui";
-    context.fillText("INTERMISSION", width / 2, height / 2);
-    context.font = "400 28px system-ui";
-    context.fillText(
-      "The adventure continues shortly",
-      width / 2,
-      height / 2 + 58,
-    );
-    context.textAlign = "start";
-  } else if (scene === "battlemap" && battlemap) {
-    drawBattlemap(context, battlemap, images, 58, 145, width - 116, height - 205);
-    drawPortraitRail(
-      context,
-      participants,
-      presentations,
-      speaking,
-      images,
-      72,
-      height - 166,
-      width - 144,
-      124,
-      parchment,
-    );
-  } else if (scene === "split" && battlemap) {
-    drawBattlemap(
-      context,
-      battlemap,
-      images,
-      55,
-      145,
-      width * 0.65 - 75,
-      height - 205,
-    );
-    drawParty(
-      context,
-      participants,
-      presentations,
-      speaking,
-      images,
-      width * 0.65,
-      145,
-      width * 0.35 - 55,
-      height - 205,
-      parchment,
-      1,
-    );
-  } else if (scene === "speaker") {
-    drawSpeakerFocus(
-      context,
-      participants,
-      presentations,
-      speaking,
-      focusUserId,
-      images,
-      width,
-      height,
-      parchment,
-    );
-  } else {
-    drawParty(
-      context,
-      participants,
-      presentations,
-      speaking,
-      images,
-      0,
-      145,
-      width,
-      height - 205,
-      parchment,
-    );
-  }
-  if (reveal) drawReveal(context, reveal, images, width, height, parchment);
-}
-
-function drawParty(
-  context: CanvasRenderingContext2D,
-  participants: VoiceParticipant[],
-  presentations: CharacterPresentation[],
-  speaking: Set<string>,
-  images: Map<string, HTMLImageElement>,
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-  parchment: boolean,
-  forcedColumns?: number,
-) {
-  const people = participants.slice(0, 8);
-  const columns =
-    forcedColumns || (people.length <= 4 ? people.length || 1 : 4);
-  const rows = Math.ceil(people.length / columns);
-  const gap = 28;
-  const tileWidth = Math.min(
-    390,
-    (width - 110 - gap * (columns - 1)) / columns,
-  );
-  const tileHeight = Math.min(
-    690,
-    (height - gap * (rows - 1)) / Math.max(1, rows),
-  );
-  const startX =
-    left + (width - (columns * tileWidth + (columns - 1) * gap)) / 2;
-  people.forEach((person, index) => {
-    const x = startX + (index % columns) * (tileWidth + gap);
-    const y = top + Math.floor(index / columns) * (tileHeight + gap);
-    const active = speaking.has(person.connectionId);
-    const character = presentations.find((entry) => entry.userId === person.id);
-    const accent = character?.accentColor || person.color || "#e8a95d";
-    context.beginPath();
-    context.roundRect(x, y, tileWidth, tileHeight, 22);
-    context.fillStyle = parchment
-      ? "rgba(87,61,38,.13)"
-      : "rgba(255,255,255,.055)";
-    context.fill();
-    context.lineWidth = active ? 7 : 2;
-    context.strokeStyle = active
-      ? accent
-      : "rgba(255,255,255,.12)";
-    context.stroke();
-    const portraitSize = Math.min(tileWidth * 0.58, tileHeight * 0.55);
-    drawPortrait(
-      context,
-      character?.portraitUrl || character?.artworkUrl || null,
-      images,
-      x + tileWidth / 2,
-      y + tileHeight * 0.42,
-      portraitSize,
-      accent,
-      person.avatar || person.displayName.slice(0, 2).toUpperCase(),
-    );
-    context.font = `700 ${Math.max(22, tileWidth * 0.07)}px system-ui`;
-    context.fillStyle = parchment ? "#33271d" : "#f5eff7";
-    context.textAlign = "center";
-    context.fillText(
-      character?.characterName || person.displayName,
-      x + tileWidth / 2,
-      y + tileHeight - 54,
-    );
-    if (character?.className || character?.level) {
-      context.font = `500 ${Math.max(15, tileWidth * 0.042)}px system-ui`;
-      context.fillStyle = parchment ? "#6d543b" : "#bcb1c2";
-      context.fillText(
-        [character.className, character.level ? `Level ${character.level}` : null]
-          .filter(Boolean)
-          .join(" · "),
-        x + tileWidth / 2,
-        y + tileHeight - 24,
-      );
-    }
-    context.textAlign = "start";
-  });
-}
-
-function cachedImage(
-  images: Map<string, HTMLImageElement>,
-  url: string | null,
-): HTMLImageElement | null {
-  if (!url) return null;
-  let image = images.get(url);
-  if (!image) {
-    image = new Image();
-    image.crossOrigin = "anonymous";
-    image.src = url;
-    images.set(url, image);
-  }
-  return image.complete && image.naturalWidth ? image : null;
-}
-
-function drawPortrait(
-  context: CanvasRenderingContext2D,
-  url: string | null,
-  images: Map<string, HTMLImageElement>,
-  centerX: number,
-  centerY: number,
-  size: number,
-  accent: string,
-  fallback: string,
-) {
-  context.save();
-  context.beginPath();
-  context.arc(centerX, centerY, size / 2, 0, Math.PI * 2);
-  context.clip();
-  context.fillStyle = accent;
-  context.fillRect(centerX - size / 2, centerY - size / 2, size, size);
-  const image = cachedImage(images, url);
-  if (image) {
-    const scale = Math.max(size / image.naturalWidth, size / image.naturalHeight);
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    context.drawImage(
-      image,
-      centerX - drawWidth / 2,
-      centerY - drawHeight / 2,
-      drawWidth,
-      drawHeight,
-    );
-  } else {
-    context.fillStyle = "#fff";
-    context.textAlign = "center";
-    context.textBaseline = "middle";
-    context.font = `800 ${Math.max(28, size * 0.24)}px system-ui`;
-    context.fillText(fallback, centerX, centerY);
-  }
-  context.restore();
-  context.textBaseline = "alphabetic";
-}
-
-function drawSpeakerFocus(
-  context: CanvasRenderingContext2D,
-  participants: VoiceParticipant[],
-  presentations: CharacterPresentation[],
-  speaking: Set<string>,
-  focusUserId: string | null,
-  images: Map<string, HTMLImageElement>,
-  width: number,
-  height: number,
-  parchment: boolean,
-) {
-  const focused =
-    participants.find((person) => person.id === focusUserId) || participants[0];
-  if (!focused) return;
-  const character = presentations.find((entry) => entry.userId === focused.id);
-  const artwork = cachedImage(
-    images,
-    character?.artworkUrl || character?.portraitUrl || null,
-  );
-  const areaX = 100;
-  const areaY = 150;
-  const areaWidth = width - 200;
-  const areaHeight = height - 350;
-  context.save();
-  context.beginPath();
-  context.roundRect(areaX, areaY, areaWidth, areaHeight, 34);
-  context.clip();
-  context.fillStyle = parchment ? "rgba(82,55,32,.12)" : "rgba(255,255,255,.055)";
-  context.fillRect(areaX, areaY, areaWidth, areaHeight);
-  if (artwork) {
-    const scale = Math.min(
-      areaWidth / artwork.naturalWidth,
-      areaHeight / artwork.naturalHeight,
-    );
-    const drawWidth = artwork.naturalWidth * scale;
-    const drawHeight = artwork.naturalHeight * scale;
-    context.drawImage(
-      artwork,
-      areaX + (areaWidth - drawWidth) / 2,
-      areaY + areaHeight - drawHeight,
-      drawWidth,
-      drawHeight,
-    );
-  } else {
-    drawPortrait(
-      context,
-      character?.portraitUrl || null,
-      images,
-      width / 2,
-      areaY + areaHeight * 0.45,
-      Math.min(430, areaHeight * 0.7),
-      character?.accentColor || focused.color,
-      focused.avatar,
-    );
-  }
-  const shade = context.createLinearGradient(0, areaY + areaHeight * 0.55, 0, areaY + areaHeight);
-  shade.addColorStop(0, "rgba(0,0,0,0)");
-  shade.addColorStop(1, "rgba(0,0,0,.82)");
-  context.fillStyle = shade;
-  context.fillRect(areaX, areaY, areaWidth, areaHeight);
-  context.restore();
-  context.textAlign = "center";
-  context.fillStyle = "#fff";
-  context.font = "800 56px system-ui";
-  context.fillText(
-    character?.characterName || focused.displayName,
-    width / 2,
-    areaY + areaHeight - 58,
-  );
-  context.font = "500 24px system-ui";
-  context.fillStyle = "#d8cedd";
-  context.fillText(
-    [character?.className, character?.level ? `Level ${character.level}` : null]
-      .filter(Boolean)
-      .join(" · "),
-    width / 2,
-    areaY + areaHeight - 23,
-  );
-  context.textAlign = "start";
-  drawPortraitRail(
-    context,
-    participants,
-    presentations,
-    speaking,
-    images,
-    90,
-    height - 170,
-    width - 180,
-    126,
-    parchment,
-  );
-}
-
-function drawPortraitRail(
-  context: CanvasRenderingContext2D,
-  participants: VoiceParticipant[],
-  presentations: CharacterPresentation[],
-  speaking: Set<string>,
-  images: Map<string, HTMLImageElement>,
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-  parchment: boolean,
-) {
-  const people = participants.slice(0, 10);
-  const slot = width / Math.max(1, people.length);
-  people.forEach((person, index) => {
-    const character = presentations.find((entry) => entry.userId === person.id);
-    const size = Math.min(height - 22, slot - 18);
-    const centerX = left + slot * index + slot / 2;
-    const centerY = top + size / 2;
-    drawPortrait(
-      context,
-      character?.portraitUrl || null,
-      images,
-      centerX,
-      centerY,
-      size,
-      character?.accentColor || person.color,
-      person.avatar,
-    );
-    if (speaking.has(person.connectionId)) {
-      context.beginPath();
-      context.arc(centerX, centerY, size / 2 + 5, 0, Math.PI * 2);
-      context.strokeStyle = character?.accentColor || "#ffd67c";
-      context.lineWidth = 6;
-      context.stroke();
-    }
-    context.textAlign = "center";
-    context.fillStyle = parchment ? "#33271d" : "#fff";
-    context.font = "700 16px system-ui";
-    context.fillText(
-      character?.characterName || person.displayName,
-      centerX,
-      top + height,
-    );
-  });
-  context.textAlign = "start";
-}
-
-function drawBattlemap(
-  context: CanvasRenderingContext2D,
-  map: Battlemap,
-  images: Map<string, HTMLImageElement>,
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-) {
-  const background = cachedImage(images, map.imageUrl || null);
-  const imageAspect =
-    background && background.naturalWidth && background.naturalHeight
-      ? background.naturalWidth / background.naturalHeight
-      : null;
-  const rows =
-    map.rows ||
-    (imageAspect
-      ? Math.max(1, Math.round(map.grid / imageAspect))
-      : Math.round(map.grid * 0.6) || map.grid);
-  const aspect = imageAspect || map.grid / rows;
-  let drawWidth = width;
-  let drawHeight = drawWidth / aspect;
-  if (drawHeight > height) {
-    drawHeight = height;
-    drawWidth = drawHeight * aspect;
-  }
-  const x = left + (width - drawWidth) / 2;
-  const y = top + (height - drawHeight) / 2;
-  context.save();
-  context.beginPath();
-  context.roundRect(x, y, drawWidth, drawHeight, 18);
-  context.clip();
-  context.fillStyle = "#24242b";
-  context.fillRect(x, y, drawWidth, drawHeight);
-  if (background) context.drawImage(background, x, y, drawWidth, drawHeight);
-  context.strokeStyle = "rgba(255,255,255,.18)";
-  context.lineWidth = 1;
-  for (let column = 0; column <= map.grid; column += 1) {
-    const lineX = x + (column / map.grid) * drawWidth;
-    context.beginPath();
-    context.moveTo(lineX, y);
-    context.lineTo(lineX, y + drawHeight);
-    context.stroke();
-  }
-  for (let row = 0; row <= rows; row += 1) {
-    const lineY = y + (row / rows) * drawHeight;
-    context.beginPath();
-    context.moveTo(x, lineY);
-    context.lineTo(x + drawWidth, lineY);
-    context.stroke();
-  }
-  for (const stroke of map.strokes) {
-    context.beginPath();
-    for (let index = 0; index < stroke.points.length; index += 2) {
-      const pointX = x + (stroke.points[index] / map.grid) * drawWidth;
-      const pointY = y + (stroke.points[index + 1] / rows) * drawHeight;
-      if (index === 0) context.moveTo(pointX, pointY);
-      else context.lineTo(pointX, pointY);
-    }
-    context.strokeStyle = stroke.color;
-    context.lineWidth = Math.max(2, (stroke.width / 20) * (drawWidth / map.grid));
-    context.lineCap = "round";
-    context.lineJoin = "round";
-    context.stroke();
-  }
-  for (const token of map.tokens) {
-    const centerX = x + (token.x / map.grid) * drawWidth;
-    const centerY = y + (token.y / rows) * drawHeight;
-    const size = Math.max(28, drawWidth / map.grid);
-    drawPortrait(
-      context,
-      token.avatarUrl || null,
-      images,
-      centerX,
-      centerY,
-      size,
-      token.color,
-      token.label.slice(0, 2).toUpperCase(),
-    );
-    context.beginPath();
-    context.arc(centerX, centerY, size / 2, 0, Math.PI * 2);
-    context.strokeStyle = token.color;
-    context.lineWidth = 4;
-    context.stroke();
-  }
-  context.restore();
-}
-
-function drawReveal(
-  context: CanvasRenderingContext2D,
-  reveal: CharacterReveal,
-  images: Map<string, HTMLImageElement>,
-  width: number,
-  height: number,
-  parchment: boolean,
-) {
-  context.fillStyle = "rgba(5,5,8,.68)";
-  context.fillRect(0, 0, width, height);
-  const cardWidth = Math.min(980, width - 180);
-  const cardHeight = Math.min(700, height - 180);
-  const x = (width - cardWidth) / 2;
-  const y = (height - cardHeight) / 2;
-  context.beginPath();
-  context.roundRect(x, y, cardWidth, cardHeight, 34);
-  context.fillStyle = parchment ? "#e3d0a8" : "#211b27";
-  context.fill();
-  context.strokeStyle = parchment ? "#8c6a3d" : "#d7a35e";
-  context.lineWidth = 5;
-  context.stroke();
-  const image = cachedImage(images, reveal.imageUrl);
-  const imageWidth = reveal.mode === "portrait" ? cardWidth * 0.56 : cardWidth * 0.38;
-  if (image) {
-    const scale = Math.min(
-      imageWidth / image.naturalWidth,
-      (cardHeight - 80) / image.naturalHeight,
-    );
-    const drawWidth = image.naturalWidth * scale;
-    const drawHeight = image.naturalHeight * scale;
-    context.drawImage(
-      image,
-      x + 40 + (imageWidth - drawWidth) / 2,
-      y + cardHeight - 40 - drawHeight,
-      drawWidth,
-      drawHeight,
-    );
-  }
-  const textX = x + imageWidth + 80;
-  context.fillStyle = parchment ? "#33271d" : "#fff5e6";
-  context.font = "800 48px system-ui";
-  context.fillText(reveal.title, textX, y + 86);
-  context.font = "700 17px system-ui";
-  context.fillStyle = parchment ? "#75583b" : "#d1a868";
-  context.fillText(reveal.mode.toUpperCase(), textX, y + 120);
-  let lineY = y + 176;
-  for (const field of reveal.fields) {
-    context.fillStyle = parchment ? "#75583b" : "#bcb0c2";
-    context.font = "700 17px system-ui";
-    context.fillText(field.label.toUpperCase(), textX, lineY);
-    context.fillStyle = parchment ? "#33271d" : "#f7f1f8";
-    context.font = "500 24px system-ui";
-    const lines = wrapText(context, field.value, cardWidth - imageWidth - 130);
-    for (const line of lines.slice(0, 3)) {
-      lineY += 30;
-      context.fillText(line, textX, lineY);
-    }
-    lineY += 30;
-    if (lineY > y + cardHeight - 45) break;
-  }
-}
-
-function wrapText(
-  context: CanvasRenderingContext2D,
-  value: string,
-  maximumWidth: number,
-): string[] {
-  const lines: string[] = [];
-  let current = "";
-  for (const word of value.split(/\s+/)) {
-    const next = current ? `${current} ${word}` : word;
-    if (current && context.measureText(next).width > maximumWidth) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = next;
-    }
-  }
-  if (current) lines.push(current);
-  return lines;
 }

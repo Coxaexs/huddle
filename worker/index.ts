@@ -8,7 +8,7 @@
 import handler from "vinext/server/app-router-entry";
 import { extractInviteCodeFromUrl } from "../app/lib/chat/invites";
 import { APP_TOKEN_PREFIX, applicationByToken } from "../lib/applications";
-import { currentUser } from "../lib/auth";
+import { currentUser, readCookie } from "../lib/auth";
 import { discordBridgeToken, dndBotToken } from "../lib/bot-auth";
 import { bridgeSeatIdentity } from "../lib/discord-voice-seat";
 import { hub, roomHub } from "../lib/hub-client";
@@ -17,6 +17,9 @@ import { apiRateLimit } from "../lib/api-rate-limits";
 import { withSecurityHeaders } from "../lib/security-headers";
 import { publicWsOrigin } from "../lib/public-origin";
 import { SPEECH_HOST } from "../lib/speech";
+
+/** Set by the recorder service on the capture browser (see recorder-service/src/server.js). */
+const RECORDER_COOKIE = "hoffle_recorder";
 
 export { HuddleHub } from "../lib/hub";
 export { DiscordGateway } from "../lib/discord/gateway";
@@ -111,6 +114,23 @@ async function handleRequest(
       "/api/realtime",
     ]);
 
+    // Bot invite links and the Developer Portal need the app's sign-in, whose
+    // cookie lives on chat.<domain>. Opened on the landing domain they showed a
+    // sign-up form to people who were already signed in, so send them over.
+    {
+      const landingHost = (request.headers.get("host") || url.host).split(":")[0].toLowerCase();
+      const landingDomains = (env?.LANDING_DOMAINS || "hoffle.online,www.hoffle.online")
+        .split(",")
+        .map((d) => d.trim().toLowerCase())
+        .filter(Boolean);
+      const appPage = url.pathname.match(/^(?:\/hangout|)\/(oauth2\/|developers(?:\/|$)|screen(?:\/|$)|dnd-login(?:\/|$))/);
+      if (landingDomains.includes(landingHost) && appPage && request.method === "GET") {
+        const apex = landingHost.replace(/^www\./, "");
+        const path = url.pathname.startsWith(`${effectiveBasePath}/`) ? url.pathname : `${effectiveBasePath}${url.pathname}`;
+        return new Response(null, { status: 302, headers: { location: `https://chat.${apex}${path}${url.search}` } });
+      }
+    }
+
     // Built assets are emitted without the basePath, so a request for
     // /hangout/assets/x.js or /assets/x.js matches here.
     if (
@@ -155,10 +175,15 @@ async function handleRequest(
       );
       // The recorder participant is refused entirely while the feature is off,
       // so a stale recorder-service cannot connect or record anything.
+      // Its token comes as a bearer header, or as the hoffle_recorder cookie:
+      // the capture browser cannot put a header on a WebSocket handshake for
+      // this host alone (a browser-wide header also reached LiveKit, which then
+      // refused its own access token), but a cookie stays with this host.
       const isRecorder = Boolean(
         featureFlags(env).recordSessions &&
           env.RECORDER_SERVICE_TOKEN &&
-          authorization === `Bearer ${env.RECORDER_SERVICE_TOKEN}`,
+          (authorization === `Bearer ${env.RECORDER_SERVICE_TOKEN}` ||
+            readCookie(request, RECORDER_COOKIE) === env.RECORDER_SERVICE_TOKEN),
       );
       // The Discord bridge: its monitor, or one seat per person in a paired
       // Discord voice channel. Who that person is here is decided below, not
@@ -369,13 +394,17 @@ async function handleRequest(
       }
       if (url.pathname === "/" && isLanding) {
         target.pathname = `${effectiveBasePath}/landing`;
+      } else if (url.pathname === "/.well-known/hoffle") {
+        // Federation: this instance's public key (docs/federation.md).
+        target.pathname = `${effectiveBasePath}/api/federation/instance`;
       } else {
         const sub = url.pathname.startsWith("/") ? url.pathname : `/${url.pathname}`;
         target.pathname = `${effectiveBasePath}${sub}`;
       }
       const forwarded = new Request(target, request);
       // The root layout sets <html lang> from this; it can't see the path.
-      if (isLanding && /^\/tr(\/|$)/.test(url.pathname)) forwarded.headers.set("x-hoffle-lang", "tr");
+      // The manual at /help is in Turkish first.
+      if (isLanding && /^\/(tr|help)(\/|$)/.test(url.pathname)) forwarded.headers.set("x-hoffle-lang", "tr");
       const res = await handler.fetch(forwarded, env as never, ctx as never);
       if (
         isLanding &&
@@ -386,8 +415,18 @@ async function handleRequest(
           url.pathname === "/tr" ||
           url.pathname === "/vs-discord" ||
           url.pathname === "/tr/vs-discord" ||
+          url.pathname === "/dnd" ||
+          url.pathname === "/tr/dnd" ||
+          url.pathname === "/discover" ||
+          url.pathname === "/tr/discover" ||
+          url.pathname === "/setup" ||
+          url.pathname === "/tr/setup" ||
           url.pathname === "/docs" ||
           url.pathname.startsWith("/docs/") ||
+          url.pathname === "/help" ||
+          url.pathname.startsWith("/help/") ||
+          url.pathname === "/en/help" ||
+          url.pathname.startsWith("/en/help/") ||
           url.pathname === "/terms" ||
           url.pathname === "/privacy")
       ) {

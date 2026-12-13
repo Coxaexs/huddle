@@ -1,8 +1,10 @@
 "use client";
 
+import { FederatedSignIn } from "./federated-sign-in";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { KeyRound, Mail } from "lucide-react";
-import { apiFetch } from "../lib/client";
+import { apiFetch, apiUrl } from "../lib/client";
+import type { AccountSummary } from "@/lib/multi-account";
 import { tNow, tRich, useI18n } from "../lib/i18n-context";
 import type { TranslatableKey, TranslateVars } from "@/lib/i18n";
 import { ACCEPTED_INVITE_KEY, extractInviteCodeFromUrl } from "../lib/chat/invites";
@@ -17,6 +19,7 @@ import {
 } from "../lib/passkeys";
 import type { PublicUser } from "@/lib/users";
 import { FIRST_RUN_KEY, type FirstRun } from "./welcome-tutorial";
+import { syncE2eeBackupWithPassword } from "../lib/dm-e2ee-store";
 import { SITE } from "./site-chrome";
 import { rememberTermsAccepted } from "./terms-consent";
 import { Hoffy } from "./hoffy";
@@ -28,6 +31,8 @@ interface AuthGateProps {
   openSignup?: boolean;
   /** Cloudflare Turnstile site key; when set, open signup shows the challenge. */
   turnstileSiteKey?: string | null;
+  /** Configured OAuth 2.0 providers enabled on this instance. */
+  oauth?: { google: boolean; discord: boolean };
   /** `defaultTheme` is the invite's starting theme id, on signup only. */
   onSignedIn: (user: PublicUser, defaultTheme?: string | null) => void;
 }
@@ -38,6 +43,7 @@ interface TurnstileApi {
     options: {
       sitekey: string;
       theme?: "light" | "dark" | "auto";
+      appearance?: "always" | "execute" | "interaction-only";
       callback: (token: string) => void;
       "expired-callback"?: () => void;
       "error-callback"?: () => void;
@@ -80,7 +86,13 @@ function loadTurnstile(): Promise<TurnstileApi | null> {
   });
 }
 
-export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = null, onSignedIn }: AuthGateProps) {
+export function AuthGate({
+  bootstrap,
+  openSignup = false,
+  turnstileSiteKey = null,
+  oauth = { google: false, discord: false },
+  onSignedIn,
+}: AuthGateProps) {
   const { t } = useI18n();
   const open = openSignup && !bootstrap;
   const [mode, setMode] = useState<"signin" | "signup" | "forgot" | "reset">(
@@ -113,6 +125,7 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
   const [oldEnough, setOldEnough] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<AccountSummary[]>([]);
   // Set once the password was right on an account with two-factor on.
   const [twoFactor, setTwoFactor] = useState<{ ticket: string; passkey: boolean } | null>(null);
   const [code, setCode] = useState("");
@@ -136,6 +149,29 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
         url.searchParams.delete("reset");
         window.history.replaceState(null, "", url.toString());
         return;
+      }
+
+      // Back from signing in through another Hoffle, and it didn't work.
+      const federationError = url.searchParams.get("federationError");
+      if (federationError) {
+        setError(federationError.slice(0, 300));
+        url.searchParams.delete("federationError");
+        window.history.replaceState(null, "", url.toString());
+      }
+
+      const oauthError = url.searchParams.get("oauthError");
+      if (oauthError) {
+        const errorKeyMap: Record<string, TranslatableKey> = {
+          invite_required: "gate.oauth.error.invite_required",
+          invalid_state: "gate.oauth.error.invalid_state",
+          suspended: "gate.oauth.error.suspended",
+          already_linked: "gate.oauth.error.already_linked",
+          oauth_cancelled: "gate.oauth.error.oauth_cancelled",
+          oauth_failed: "gate.oauth.error.oauth_failed",
+        };
+        setError(tNow(errorKeyMap[oauthError] ?? "gate.oauth.error.oauth_failed"));
+        url.searchParams.delete("oauthError");
+        window.history.replaceState(null, "", url.toString());
       }
 
       const inviteCode = extractInviteCodeFromUrl(window.location.search || window.location.href);
@@ -170,6 +206,9 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
     } catch {
       // ignore
     }
+    void apiFetch<{ accounts: AccountSummary[] }>("/api/auth/accounts")
+      .then((res) => setSavedAccounts(res.accounts ?? []))
+      .catch(() => undefined);
   }, []);
 
   // The challenge lives only on the open Create account tab; leaving the tab
@@ -186,6 +225,9 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
       const id = api.render(challengeBox.current, {
         sitekey: turnstileSiteKey,
         theme: challengeTheme(challengeBox.current),
+        // Most people pass without a click, so the box stays out of the form
+        // unless Cloudflare needs one.
+        appearance: "interaction-only",
         callback: (token) => setChallengeToken(token),
         "expired-callback": () => setChallengeToken(""),
         "error-callback": () => setChallengeToken(""),
@@ -245,6 +287,14 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
       setBusy(false);
     }
   }
+
+  // One box covers the age and the terms; the server still gets both.
+  function agreeToAll(checked: boolean) {
+    setAgreed(checked);
+    setOldEnough(checked);
+  }
+  // Everything is filled in and only the silent robot check is still running.
+  const waitingForCheck = needsChallenge && !challengeToken && !challengeFailed && agreed && oldEnough;
 
   function switchMode(next: typeof mode) {
     setMode(next);
@@ -345,6 +395,9 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
           }
         }
       }
+      if (password) {
+        await syncE2eeBackupWithPassword(data.user.id, password);
+      }
       onSignedIn(data.user, data.defaultTheme || null);
     } catch (failure) {
       setError(
@@ -374,6 +427,9 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
         method: "POST",
         body: JSON.stringify({ ticket: twoFactor.ticket, code }),
       });
+      if (password) {
+        await syncE2eeBackupWithPassword(data.user.id, password);
+      }
       onSignedIn(data.user);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t("gate.failed"));
@@ -511,7 +567,7 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
             </>
           )}
           <label className="auth-agree">
-            <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+            <input type="checkbox" checked={agreed && oldEnough} onChange={(event) => agreeToAll(event.target.checked)} />
             <span>
               {tRich(t, "gate.agree", {
                 terms: (
@@ -527,13 +583,9 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
               })}
             </span>
           </label>
-          <label className="auth-agree">
-            <input type="checkbox" checked={oldEnough} onChange={(event) => setOldEnough(event.target.checked)} />
-            <span>{t("gate.age")}</span>
-          </label>
           {error && <p className="auth-error">{error}</p>}
           <button type="submit" disabled={busy || !displayName.trim() || !agreed || !oldEnough || (needsChallenge && !challengeToken)}>
-            {busy ? t("gate.busy") : t("guest.join", { server: serverInviteName })}
+            {busy ? t("gate.busy") : waitingForCheck && displayName.trim() ? t("gate.button.checking") : t("guest.join", { server: serverInviteName })}
           </button>
           <button type="button" className="auth-switch guest-switch" onClick={() => { setQuick(false); setError(""); }}>
             {t("guest.fullAccount")}
@@ -630,14 +682,6 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
 
         {mode === "signup" && (
           <>
-            <label htmlFor="huddle-display">{t("gate.label.displayName")}</label>
-            <input
-              id="huddle-display"
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              maxLength={40}
-              placeholder={t("gate.placeholder.displayName")}
-            />
             <label htmlFor="huddle-email">{t("gate.label.email")}</label>
             <input
               id="huddle-email"
@@ -696,14 +740,7 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
 
         {mode === "signup" && (
           <label className="auth-agree">
-            <input type="checkbox" checked={oldEnough} onChange={(event) => setOldEnough(event.target.checked)} />
-            <span>{t("gate.age")}</span>
-          </label>
-        )}
-
-        {mode === "signup" && (
-          <label className="auth-agree">
-            <input type="checkbox" checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+            <input type="checkbox" checked={agreed && oldEnough} onChange={(event) => agreeToAll(event.target.checked)} />
             <span>
               {tRich(t, "gate.agree", {
                 terms: (
@@ -744,7 +781,9 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
               : mode === "reset"
                 ? t("gate.button.saveSignIn")
                 : mode === "signup"
-                  ? t("gate.button.create")
+                  ? waitingForCheck && username && password
+                    ? t("gate.button.checking")
+                    : t("gate.button.create")
                   : t("gate.button.signIn")}
         </button>
 
@@ -757,6 +796,64 @@ export function AuthGate({ bootstrap, openSignup = false, turnstileSiteKey = nul
           >
             <KeyRound size={16} aria-hidden /> {t("gate.button.passkey")}
           </button>
+        )}
+
+        {(mode === "signin" || mode === "signup") && (oauth.google || oauth.discord) && (
+          <div className="auth-oauth-box">
+            <div className="auth-oauth-divider">{t("gate.oauth.or")}</div>
+            <div className="auth-oauth-row">
+              {oauth.google && (
+                <a
+                  className="auth-passkey auth-oauth-btn"
+                  href={apiUrl(
+                    `/api/auth/oauth/google${invite.trim() ? `?invite=${encodeURIComponent(invite.trim())}` : ""}`,
+                  )}
+                >
+                  {t("gate.oauth.google")}
+                </a>
+              )}
+              {oauth.discord && (
+                <a
+                  className="auth-passkey auth-oauth-btn"
+                  href={apiUrl(
+                    `/api/auth/oauth/discord${invite.trim() ? `?invite=${encodeURIComponent(invite.trim())}` : ""}`,
+                  )}
+                >
+                  {t("gate.oauth.discord")}
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        {(mode === "signin" || mode === "signup") && !bootstrap && <FederatedSignIn invite={invite} />}
+
+        {savedAccounts.length > 0 && (
+          <div className="auth-saved-accounts">
+            <div className="auth-oauth-divider">{t("gate.oauth.savedAccounts")}</div>
+            <div className="auth-saved-list">
+              {savedAccounts.map((acc) => (
+                <button
+                  key={acc.userId}
+                  type="button"
+                  className="auth-passkey auth-saved-btn"
+                  disabled={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    void apiFetch<{ user: PublicUser }>("/api/auth/accounts", {
+                      method: "POST",
+                      body: JSON.stringify({ userId: acc.userId }),
+                    })
+                      .then((res) => onSignedIn(res.user))
+                      .catch(() => setBusy(false));
+                  }}
+                >
+                  <span>{acc.displayName}</span>
+                  <span style={{ opacity: 0.65 }}>@{acc.username}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
 
         {mode === "signin" && (

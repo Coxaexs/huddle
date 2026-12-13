@@ -9,6 +9,7 @@
  */
 
 import { clientIp } from "./rate-limit";
+import { DEFAULT_SERVER_ID } from "./schema";
 import { bindings } from "./storage";
 
 const OPEN_KEY = "open_signup";
@@ -97,4 +98,26 @@ export async function verifyTurnstile(
     // Failing closed: if the check cannot run, nobody gets in this way.
     return false;
   }
+}
+
+/**
+ * A fresh install's first account: make it the owner of the server the
+ * install starts with (lib/schema.ts seeds "The Hangout") and a member of
+ * it, and have new accounts join it too unless an admin already picked a
+ * server. Without this, a self-hoster's first screen was an empty app with no
+ * server, and friends signing up with an invite code landed in nothing.
+ *
+ * Only touches a seeded server nobody owns yet, so a long-running instance
+ * (where the first account was made years ago) never changes.
+ */
+export async function adoptStarterServer(db: D1Database, userId: string, serverId = DEFAULT_SERVER_ID): Promise<void> {
+  const claimed = await db
+    .prepare("UPDATE servers SET created_by = ? WHERE id = ? AND created_by IS NULL")
+    .bind(userId, serverId)
+    .run();
+  if (!claimed.meta.changes) return;
+  const now = new Date().toISOString();
+  await db.prepare("INSERT OR IGNORE INTO server_members (server_id, user_id, joined_at) VALUES (?, ?, ?)").bind(serverId, userId, now).run();
+  const settings = await getSignupSettings(db);
+  if (!settings.serverId) await setSignupSettings(db, { ...settings, serverId });
 }

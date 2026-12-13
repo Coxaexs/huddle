@@ -29,6 +29,16 @@ import { channelPerms } from "./channelPerms";
 import { discordMove } from "./discordMove";
 import { easy } from "./easy";
 import { layout } from "./layout";
+import { extras } from "./extras";
+import { play } from "./play";
+import { settingsMore } from "./settingsMore";
+import { chatMore } from "./chatMore";
+import { miscMore } from "./miscMore";
+import { loungeMore } from "./loungeMore";
+import { clubMore } from "./clubMore";
+import { buddyMore } from "./buddyMore";
+import { federation } from "./federation";
+import { setupAssistant } from "./setupAssistant";
 
 export const EN_APP = {
   ...auth,
@@ -56,4 +66,14 @@ export const EN_APP = {
   ...discordMove,
   ...easy,
   ...layout,
+  ...extras,
+  ...play,
+  ...settingsMore,
+  ...chatMore,
+  ...miscMore,
+  ...loungeMore,
+  ...clubMore,
+  ...buddyMore,
+  ...federation,
+  ...setupAssistant,
 } as const;

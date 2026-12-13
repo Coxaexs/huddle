@@ -23,6 +23,8 @@ ANTHROPIC_API_KEY
 ANTHROPIC_MODEL
 BOOTSTRAP_CODE
 BOT_TOKEN
+CLOUDFLARE_TURN_API_TOKEN
+CLOUDFLARE_TURN_KEY_ID
 DND_BASE_URL
 DND_PUBLIC_URL
 FEATURE_RECORD_SESSIONS
@@ -46,6 +48,7 @@ MUSICWATCH_PASSWORD
 MUSICWATCH_PUBLIC_URL
 MUSIC_HELPER_BASE_URL
 NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+PUBLIC_URL
 RECORDER_SERVICE_TOKEN
 RECORDER_SERVICE_URL
 VAPID_PRIVATE_KEY
@@ -93,6 +96,14 @@ fi
 if ! grep -q '^MUSICWATCH_PASSWORD=' "$SECRETS_FILE"; then
   umask 077
   echo "MUSICWATCH_PASSWORD=$(random_string 'a-zA-Z0-9' 32)" >> "$SECRETS_FILE"
+  umask 022
+fi
+
+# Token the web app uses to ask the setup agent (scripts/setup-agent.mjs) to
+# start a tunnel. Only Hoffle itself has it; the agent listens on 127.0.0.1.
+if ! grep -q '^SETUP_AGENT_TOKEN=' "$SECRETS_FILE"; then
+  umask 077
+  echo "SETUP_AGENT_TOKEN=$(random_string 'a-zA-Z0-9' 48)" >> "$SECRETS_FILE"
   umask 022
 fi
 
@@ -182,8 +193,13 @@ if [ "$(user_count)" = "0" ]; then
   echo "  ================================================================"
   echo "   Hoffle is starting. Open it in your browser:"
   echo ""
-  echo "     http://localhost:$PUBLIC_PORT"
-  echo "     (or http://<this-machine's-ip>:$PUBLIC_PORT from another device)"
+  if [ -n "${HOFFLE_DOMAIN:-}" ]; then
+    echo "     https://$HOFFLE_DOMAIN"
+    echo "     (or http://localhost:$PUBLIC_PORT on this machine)"
+  else
+    echo "     http://localhost:$PUBLIC_PORT"
+    echo "     (or http://<this-machine's-ip>:$PUBLIC_PORT from another device)"
+  fi
   echo ""
   echo "   Create the first account (it becomes the owner). When it asks"
   echo "   for a setup code, enter:"
@@ -196,6 +212,34 @@ if [ "$(user_count)" = "0" ]; then
   echo ""
 fi
 
+# --- Quick tunnel address ----------------------------------------------------
+# With `--profile quicktunnel`, cloudflared gets a random https address a few
+# seconds after Hoffle is up. Ask it (it says so on /quicktunnel) and print
+# the address where people already look: this log. Quietly gives up when the
+# profile isn't running.
+(
+  last=""
+  for _ in $(seq 1 120); do
+    sleep 5
+    host="$(curl -fsS -m 3 http://quick-tunnel:2000/quicktunnel 2>/dev/null | sed -n 's/.*"hostname":"\([^"]*\)".*/\1/p')"
+    if [ -n "$host" ] && [ "$host" != "$last" ]; then
+      last="$host"
+      echo ""
+      echo "  ================================================================"
+      echo "   Your Hoffle is online for friends at:"
+      echo ""
+      echo "     https://$host"
+      echo ""
+      echo "   Send them that link. It is a free Cloudflare quick tunnel: it"
+      echo "   changes whenever the tunnel restarts. For an address that stays,"
+      echo "   see docs/self-hosting.md#putting-hoffle-online."
+      echo "  ================================================================"
+      echo ""
+      break
+    fi
+  done
+) &
+
 # --- Start -------------------------------------------------------------------
 HELPER_PID=""
 if [ "${HOFFLE_START_MUSIC_HELPER:-0}" = "1" ]; then
@@ -204,10 +248,19 @@ if [ "${HOFFLE_START_MUSIC_HELPER:-0}" = "1" ]; then
   HELPER_PID=$!
 fi
 
+# The setup agent: runs cloudflared when the owner asks for it from the
+# Finish setting up page, and brings a chosen tunnel back after a restart.
+AGENT_PID=""
+if [ -f /app/scripts/setup-agent.mjs ]; then
+  SETUP_AGENT_TOKEN="$(env_value SETUP_AGENT_TOKEN)" PERSIST_DIR="$STATE_DIR" node /app/scripts/setup-agent.mjs &
+  AGENT_PID=$!
+fi
+
 cleanup() {
   echo "Stopping Hoffle..."
   [ -n "$SERVER_PID" ] && kill -TERM "$SERVER_PID" 2>/dev/null || true
   [ -n "$HELPER_PID" ] && kill -TERM "$HELPER_PID" 2>/dev/null || true
+  [ -n "$AGENT_PID" ] && kill -TERM "$AGENT_PID" 2>/dev/null || true
   wait 2>/dev/null || true
   exit 0
 }

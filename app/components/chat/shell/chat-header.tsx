@@ -1,9 +1,13 @@
 "use client";
 
+import { useModuleOn } from "@/app/lib/modules";
 import { WidgetArea } from "../../widgets/widget-area";
 import type { VoiceApi } from "../../../hooks/use-voice";
 import type { PublicChannel } from "@/lib/servers";
-import { ArrowUpToLine, Search, Pin, Bookmark, Settings, Users, Menu, MoreHorizontal, Pencil, StickyNote, Volume1, Volume2, VolumeX, PhoneCall, Video, UserPlus, AtSign, Monitor, Maximize2, ExternalLink, LogOut, MessageCircle, Award, Megaphone } from "lucide-react";
+import { ArrowUpToLine, Search, Pin, Bookmark, Settings, Users, Menu, MoreHorizontal, Pencil, StickyNote, Volume1, Volume2, VolumeX, PhoneCall, Video, UserPlus, AtSign, Monitor, Maximize2, ExternalLink, LogOut, MessageCircle, Award, Megaphone, X, CircleHelp } from "lucide-react";
+import { requestHelp } from "@/app/lib/help-request";
+import { Avatar } from "../../avatar";
+import { DmE2eeBadge } from "../dm-e2ee-badge";
 import { FollowChannelDialog } from "../../follow-channel-dialog";
 import { type DmSummary } from "../../../lib/chat/types";
 import { channelKindIcon } from "../channel-kind";
@@ -19,6 +23,7 @@ import type { Member } from "@/lib/users";
 import { HeaderFaces } from "./simple-parts";
 import { useToolbar } from "../../widgets/toolbar";
 import { useDismiss } from "../../../hooks/use-dismiss";
+import { SecondScreenTrigger, type SecondScreenTriggerHandle } from "../../second-screen/second-screen-launcher";
 
 export function ChatHeader({
   setMobileNav,
@@ -26,10 +31,12 @@ export function ChatHeader({
   inDmHome,
   isSelfDm,
   activeChannel,
+  activeServerName,
   channelTitle,
   activeScreenShare,
   voiceParticipants,
   activeDm,
+  currentUserId,
   voice,
   streamPreferenceFor,
   toggleStreamMute,
@@ -53,6 +60,10 @@ export function ChatHeader({
   setGlobalSearchOpen,
   searchOpen,
   setSearchOpen,
+  searchQuery,
+  setSearchQuery,
+  runSearch,
+  setSearchResults,
   mentionsOpen,
   unreadMentionTotal,
   setMentionsOpen,
@@ -69,16 +80,19 @@ export function ChatHeader({
   setVoiceChatOpen,
   onlineFaces = [],
   onInvite = null,
+  tabletopDock = null,
 }: {
   setMobileNav: Dispatch<SetStateAction<boolean>>;
   stageChannel: PublicChannel | null;
   inDmHome: boolean;
   isSelfDm: boolean;
   activeChannel: PublicChannel | null;
+  activeServerName: string;
   channelTitle: string;
   activeScreenShare: { streamerName: string; isScreen: boolean; streamId?: string; participantId?: string; self?: boolean; } | null;
   voiceParticipants: VoiceParticipant[];
   activeDm: DmSummary | null;
+  currentUserId?: string;
   voice: VoiceApi;
   streamPreferenceFor: (streamId: string, userId?: string) => { volume: number; muted: boolean; };
   toggleStreamMute: (streamId: string, userId: string | undefined) => void;
@@ -102,6 +116,10 @@ export function ChatHeader({
   setGlobalSearchOpen: Dispatch<SetStateAction<boolean>>;
   searchOpen: boolean;
   setSearchOpen: Dispatch<SetStateAction<boolean>>;
+  searchQuery: string;
+  setSearchQuery: Dispatch<SetStateAction<string>>;
+  runSearch: (query: string) => void;
+  setSearchResults: Dispatch<SetStateAction<{ id: string; channelId: string; channelName: string; author: string; snippet: string; }[]>>;
   mentionsOpen: boolean;
   unreadMentionTotal: number;
   setMentionsOpen: Dispatch<SetStateAction<boolean>>;
@@ -119,7 +137,10 @@ export function ChatHeader({
   /** Simple interface: a few online members' faces stand in for the member-list button. */
   onlineFaces?: Member[];
   onInvite?: (() => void) | null;
+  tabletopDock?: import("react").ReactNode;
 }) {
+  const dndOn = useModuleOn("dnd");
+  const achievementsOn = useModuleOn("achievements");
   const { t } = useI18n();
   // Simple interface in a server's chat room: name, faces, Invite and "More".
   const simpleUi = useUiMode() === "simple";
@@ -128,12 +149,13 @@ export function ChatHeader({
   const simpleTools = simpleUi && !inDmHome;
   // Customize → Buttons: their order, and the ones moved into "More".
   const tb = useToolbar("header");
-  const anyHidden = ["invite", "search", "mentions", "pins", "saved", "achievements", "members"].some(tb.hidden);
+  const anyHidden = [...(onInvite && !inDmHome ? ["invite"] : []), "secondScreen", "search", "mentions", "pins", "saved", ...(achievementsOn ? ["achievements"] : []), "members", "help"].some(tb.hidden);
   // Phones keep only the essentials in the header; the rest sit behind "More".
   const [moreOpen, setMoreOpen] = useState(false);
   /** The Follow dialog of an announcement channel. */
   const [followOpen, setFollowOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
+  const secondScreenRef = useRef<SecondScreenTriggerHandle>(null);
   useDismiss(moreOpen, () => setMoreOpen(false), moreRef);
   const pick = (action: () => void) => () => {
     setMoreOpen(false);
@@ -158,6 +180,13 @@ export function ChatHeader({
               ) : inDmHome ? (
                 isSelfDm ? (
                   <StickyNote size={20} />
+                ) : activeDm ? (
+                  <Avatar
+                    size={22}
+                    avatar={activeDm.user.avatar}
+                    avatarUrl={activeDm.user.avatarUrl}
+                    color={activeDm.user.color}
+                  />
                 ) : (
                   <AtSign size={20} />
                 )
@@ -166,7 +195,7 @@ export function ChatHeader({
               )}
             </span>
             <div className="channel-heading min-w-0 flex items-center gap-2">
-              <strong className="truncate">{stageChannel ? stageChannel.name : channelTitle}</strong>
+              <strong className="truncate flex-shrink-0 max-w-full">{stageChannel ? stageChannel.name : channelTitle}</strong>
               {stageChannel && activeScreenShare && (
                 <>
                   <span className="voice-stage-topbar-divider text-[var(--muted)]/40 font-light select-none">/</span>
@@ -176,8 +205,8 @@ export function ChatHeader({
                   </div>
                 </>
               )}
-              <span className="channel-topic text-xs text-[var(--muted)] whitespace-nowrap flex-shrink-0">
-                {stageChannel
+              {(() => {
+                const topicText = stageChannel
                   ? `· ${t("header.inCall", { count: voiceParticipants.length })}`
                   : inDmHome
                     ? activeDm
@@ -185,13 +214,19 @@ export function ChatHeader({
                         ? t("header.dmNotes")
                         : activeDm.group
                           ? t("header.dmGroupMembers", { count: activeDm.group.members.length })
-                          : t("header.dmJustYouAnd", { name: activeDm.user.displayName })
+                          : ""
                       : t("header.pickConversation")
-                    : activeChannel?.topic ||
-                    (activeChannel
-                      ? t("header.channelDefaultTopic", { name: activeChannel.name })
-                      : t("header.createChannelHint"))}
-              </span>
+                    : activeChannel?.topic?.trim() ||
+                      (!activeChannel ? t("header.createChannelHint") : "");
+                return topicText ? (
+                  <span className="channel-topic text-xs text-[var(--muted)] whitespace-nowrap truncate min-w-0" title={topicText}>
+                    {topicText}
+                  </span>
+                ) : null;
+              })()}
+              {!stageChannel && inDmHome && activeDm && (
+                <DmE2eeBadge channelId={activeDm.channelId} userId={currentUserId} />
+              )}
             </div>
             <div className="header-actions items-center" {...tb.bar()}>
               <WidgetArea area="header" />
@@ -268,6 +303,15 @@ export function ChatHeader({
                         })()
                       )}
 
+              <SecondScreenTrigger
+                        activeChannelId={activeChannelId}
+                        activeChannelName={stageChannel.name}
+                        voiceChannelId={stageChannel.id}
+                        voiceChannelName={stageChannel.name}
+                        hasActiveScreenShare={Boolean(activeScreenShare)}
+                        hasBattlemap={Boolean(battlemap)}
+                        stageQuickCast
+                      />
                       <button
                         type="button"
                         className="voice-stage-topbar-btn"
@@ -283,7 +327,7 @@ export function ChatHeader({
                   )}
 
                   <div className="voice-view-switcher">
-                    {(["grid", "table", "map"] as const).map((mode) => (
+                    {(["grid", "table", "map"] as const).filter((mode) => mode !== "map" || dndOn || battlemap).map((mode) => (
                       <button
                         key={mode}
                         type="button"
@@ -421,27 +465,26 @@ export function ChatHeader({
               {simpleHeader && (
                 <HeaderFaces online={onlineFaces} onFaces={() => setMembersOpen((open) => !open)} onInvite={onInvite} />
               )}
-              {!inDmHome && !simpleHeader && (
+              {!inDmHome && !simpleHeader && onInvite && (
                 <span className="header-extra">
-                  <Icon
-                    label={t("header.findUsers")}
-                    onClick={() => setGlobalSearchOpen(true)}
-                    tb={tb.item("invite")}
-                  >
+                  <Icon label={t("simple.invite")} onClick={onInvite} tb={tb.item("invite")}>
                     <UserPlus size={18} />
                   </Icon>
                 </span>
               )}
-              {!inDmHome && !simpleTools && (
-                <Icon
-                  label={t("header.searchMessages")}
-                  active={searchOpen}
-                  onClick={() => setSearchOpen((open) => !open)}
-                  tb={tb.item("search")}
-                >
-                  <Search size={18} />
-                </Icon>
-              )}
+
+              {tabletopDock}
+
+              <SecondScreenTrigger
+                launcherRef={secondScreenRef}
+                tb={tb.item("secondScreen")}
+                activeChannelId={activeChannelId}
+                activeChannelName={stageChannel ? stageChannel.name : channelTitle}
+                voiceChannelId={stageChannel?.id || voice.channelId || null}
+                voiceChannelName={stageChannel?.name || (voice.channelId ? "Active voice call" : null)}
+                hasActiveScreenShare={Boolean(activeScreenShare)}
+                hasBattlemap={Boolean(battlemap)}
+              />
               {(!simpleTools || unreadMentionTotal > 0) && (
                 <Icon
                   label={t("header.mentions")}
@@ -477,13 +520,20 @@ export function ChatHeader({
                 <Icon label={t("header.savedMessages")} active={savedOpen} onClick={toggleSaved} tb={tb.item("saved")}>
                   <Bookmark size={18} />
                 </Icon>
-                <Icon
-                  label={t("header.achievements")}
-                  onClick={() => openAchievements()}
-                  tb={tb.item("achievements")}
-                >
-                  <Award size={18} />
-                </Icon>
+                {achievementsOn && (
+                  <Icon
+                    label={t("header.achievements")}
+                    onClick={() => openAchievements()}
+                    tb={tb.item("achievements")}
+                  >
+                    <Award size={18} />
+                  </Icon>
+                )}
+                <span className="header-help">
+                  <Icon label={t("help.title")} onClick={requestHelp} tb={tb.item("help")}>
+                    <CircleHelp size={18} />
+                  </Icon>
+                </span>
               </span>
               {/* Settings already lives in the user footer; MSN shows it as "Options". */}
               {msnTheme && (
@@ -502,6 +552,62 @@ export function ChatHeader({
                   <Users size={18} />
                 </Icon>
               )}
+              {!simpleTools && (
+                <div className="header-search-box">
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    placeholder={
+                      inDmHome
+                        ? t("chatExtra.searchIn", { name: channelTitle })
+                        : t("chatExtra.searchIn", { name: activeServerName || channelTitle })
+                    }
+                    aria-label={t("header.searchMessages")}
+                    onFocus={() => {
+                      if (searchQuery.trim()) setSearchOpen(true);
+                    }}
+                    onChange={(event) => {
+                      const val = event.target.value;
+                      setSearchOpen(true);
+                      void runSearch(val);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        setSearchOpen(false);
+                        setSearchQuery("");
+                        setSearchResults([]);
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
+                  {searchQuery || searchOpen ? (
+                    <button
+                      type="button"
+                      className="header-search-icon-btn"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setSearchOpen(false);
+                        setSearchQuery("");
+                        setSearchResults([]);
+                      }}
+                    >
+                      <X size={14} />
+                    </button>
+                  ) : (
+                    <span className="header-search-icon" aria-hidden="true">
+                      <Search size={14} />
+                    </span>
+                  )}
+                </div>
+              )}
+              {/* Simple mode hides the icon row, but new people need Help most; phones keep it in More. */}
+              {simpleTools && (
+                <span className="header-help-simple">
+                  <Icon label={t("help.title")} onClick={requestHelp}>
+                    <CircleHelp size={18} />
+                  </Icon>
+                </span>
+              )}
               <div className={`header-more ${anyHidden ? "has-hidden" : ""}`} ref={moreRef}>
                 <Icon label={t("header.more")} active={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
                   <MoreHorizontal size={18} />
@@ -509,8 +615,8 @@ export function ChatHeader({
                 {moreOpen && (
                   <div className="header-more-menu" role="menu">
                     {/* On desktop the menu lists only what was moved out of the bar (tb-in-bar hides the rest). */}
-                    {(simpleTools || tb.hidden("search")) && !inDmHome && (
-                      <button type="button" role="menuitem" className={simpleTools ? "" : "tb-moved"} onClick={pick(() => setSearchOpen((open) => !open))}>
+                    {!inDmHome && (
+                      <button type="button" role="menuitem" className={simpleTools ? "" : tb.hidden("search") ? "tb-moved" : "tb-in-bar"} onClick={pick(() => setSearchOpen((open) => !open))}>
                         <Search size={18} /> {t("header.searchMessages")}
                       </button>
                     )}
@@ -524,19 +630,27 @@ export function ChatHeader({
                         <Users size={18} /> {t("header.toggleMemberList")}
                       </button>
                     )}
-                    {!inDmHome && (
-                      <button type="button" role="menuitem" className={tb.hidden("invite") ? "tb-moved" : "tb-in-bar"} onClick={pick(() => setGlobalSearchOpen(true))}>
-                        <UserPlus size={18} /> {t("header.findPeople")}
+                    {!inDmHome && onInvite && (
+                      <button type="button" role="menuitem" className={tb.hidden("invite") ? "tb-moved" : "tb-in-bar"} onClick={pick(onInvite)}>
+                        <UserPlus size={18} /> {t("simple.invite")}
                       </button>
                     )}
+                    <button type="button" role="menuitem" className={tb.hidden("secondScreen") ? "tb-moved" : "tb-in-bar"} onClick={pick(() => secondScreenRef.current?.open())}>
+                      <Monitor size={18} /> {t("tb.header.secondScreen")}
+                    </button>
                     <button type="button" role="menuitem" className={tb.hidden("pins") ? "tb-moved" : "tb-in-bar"} onClick={pick(() => setPinsOpen((open) => !open))}>
                       <Pin size={18} /> {t("header.pinnedMessages")}
                     </button>
                     <button type="button" role="menuitem" className={tb.hidden("saved") ? "tb-moved" : "tb-in-bar"} onClick={pick(toggleSaved)}>
                       <Bookmark size={18} /> {t("header.savedMessages")}
                     </button>
-                    <button type="button" role="menuitem" className={tb.hidden("achievements") ? "tb-moved" : "tb-in-bar"} onClick={pick(() => openAchievements())}>
+                    {achievementsOn && (
+<button type="button" role="menuitem" className={tb.hidden("achievements") ? "tb-moved" : "tb-in-bar"} onClick={pick(() => openAchievements())}>
                       <Award size={18} /> {t("header.achievements")}
+                    </button>
+)}
+                    <button type="button" role="menuitem" className={simpleTools ? "" : tb.hidden("help") ? "tb-moved" : "tb-in-bar"} onClick={pick(requestHelp)}>
+                      <CircleHelp size={18} /> {t("help.title")}
                     </button>
                     <button type="button" role="menuitem" className="tb-in-bar" onClick={pick(() => setSettingsOpen(true))}>
                       <Settings size={18} /> {t("common.settings")}

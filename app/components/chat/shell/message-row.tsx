@@ -6,20 +6,22 @@ import type { PlayerState } from "@/lib/protocol";
 import { MessageAttachmentFiles } from "../../message-file-card";
 import { MsnFileTransfer, fileNameFromUrl, findWink, playWink } from "../../msn-chrome";
 import { GameCard } from "../../game-card";
+import { PlayCard } from "../../play-card";
+import { JamCard, ListenCard } from "../../listen-along";
 import { type GameKind } from "@/lib/games";
 import { stripTextStyle } from "@/lib/text-style";
 import type { PublicChannel, PublicServer } from "@/lib/servers";
 import { type Member, type PublicUser } from "@/lib/users";
-import { Crown, Pin, Bookmark, BookmarkCheck, Pencil, Trash2, Volume2, Reply, MessageSquare, SmilePlus, Vote, UserPlus, MoreHorizontal, ShieldAlert, Forward, LogOut, Clapperboard, Smartphone, BellOff } from "lucide-react";
+import { Crown, Pin, Bookmark, BookmarkCheck, Pencil, Trash2, Volume2, Reply, MessageSquare, SmilePlus, Vote, UserPlus, MoreHorizontal, ShieldAlert, Forward, LogOut, Clapperboard, Smartphone, BellOff, Lock } from "lucide-react";
 import { Avatar } from "../../avatar";
-import { AvatarDecoration } from "../../cosmetics";
+import { AvatarDecoration } from "../../cosmetics-lite";
 import { StyledName } from "../../profile-style-parts";
 import { MessageTranslation } from "../../message-translation";
 import { RoleIcon } from "../../role-icon";
 import { DndCard } from "../../dnd-card";
 import { BotEmbeds } from "../../bot-embeds";
 import { LyricsNow } from "../../lyrics-now";
-import { openMusicPlayer } from "../../music-player";
+import { openMusicPlayer } from "../../music-player-store";
 import { MessageBody, StyledText, type MentionChannel } from "../../message-body";
 import { ServerInviteCard, type ResolvedInvite } from "../../server-invite-card";
 import { PollCard } from "../../poll-card";
@@ -525,10 +527,14 @@ function MessageRowImpl({
                           // A webhook post (a bridged Discord message) brings its own picture,
                           // fetched through Hoffle so Discord never sees who is reading.
                           avatarUrl={
-                            author?.avatarUrl ??
-                            (message.payload?.avatarUrl ? proxiedImage(message.payload.avatarUrl) : undefined)
+                            message.payload?.ic?.portraitUrl
+                              ? (message.payload.ic.portraitUrl.startsWith("/")
+                                  ? message.payload.ic.portraitUrl
+                                  : proxiedImage(message.payload.ic.portraitUrl))
+                              : (author?.avatarUrl ??
+                                  (message.payload?.avatarUrl ? proxiedImage(message.payload.avatarUrl) : undefined))
                           }
-                          color={author?.color || message.color}
+                          color={message.payload?.ic?.color || author?.color || message.color}
                           onContextMenu={(event) => {
                             if (author) openUserMenu(event, author);
                           }}
@@ -572,7 +578,8 @@ function MessageRowImpl({
                           <div className="message-meta">
                             <strong
                               className={author ? "clickable-name" : ""}
-                              style={{ color: roleColorFor(author) || undefined }}
+                              style={{ color: message.payload?.ic?.color || roleColorFor(author) || undefined }}
+                              title={message.payload?.ic?.name ? (author?.displayName || message.author) : undefined}
                               onContextMenu={(event) => {
                                 if (author) openUserMenu(event, author);
                               }}
@@ -580,8 +587,22 @@ function MessageRowImpl({
                                 if (author) openProfile(author, event);
                               }}
                             >
-                              <StyledName name={author?.displayName || message.author} style={author?.profileStyle} />
+                              {message.payload?.ic?.name ? (
+                                message.payload.ic.name
+                              ) : (
+                                <StyledName name={author?.displayName || message.author} style={author?.profileStyle} />
+                              )}
                             </strong>
+                            {message.payload?.ic?.name && (
+                              <>
+                                <span className="bot-tag" title={author?.displayName || message.author}>
+                                  IC
+                                </span>
+                                <span style={{ fontSize: 11, opacity: 0.6 }}>
+                                  ({author?.displayName || message.author})
+                                </span>
+                              </>
+                            )}
                             {!inDmHome && <RoleIcon member={author} server={activeServer} />}
                             {/* No role tags next to names; the server owner gets a small crown. */}
                             {!inDmHome && activeServer?.ownerId && author?.id === activeServer.ownerId && (
@@ -756,12 +777,20 @@ function MessageRowImpl({
                             userId={user.id}
                             onPlayAgain={(kind, solo) => void startGame(kind, solo)}
                           />
+                        ) : message.kind === "play" && message.payload?.play ? (
+                          <PlayCard messageId={String(message.id)} play={message.payload.play} userId={user.id} />
+                        ) : message.kind === "listen" && message.payload?.listen ? (
+                          <ListenCard invite={message.payload.listen} userId={user.id} />
+                        ) : message.kind === "jam" && message.payload?.jam ? (
+                          <JamCard invite={message.payload.jam} userId={user.id} />
                         ) : message.kind === "poll" && message.payload?.pollId ? (
                           <PollCard
                             pollId={message.payload.pollId}
                             question={message.payload.question || message.text}
                             options={message.payload.options || []}
                             multi={message.payload.multi}
+                            pollKind={message.payload.pollKind}
+                            grid={message.payload.grid}
                             liveCounts={pollCounts[message.payload.pollId]}
                             liveVoters={pollVoters[message.payload.pollId]}
                           />
@@ -783,6 +812,11 @@ function MessageRowImpl({
                             onPdf={setPdfViewer}
                             formatTime={(d) => formatClientTime(d, "")}
                           />
+                        ) : message.e2ee === "undecryptable" ? (
+                          <div className="inline-flex items-center gap-1.5 text-xs italic text-[var(--muted)] py-0.5">
+                            <Lock size={12} className="flex-shrink-0 opacity-75" />
+                            <span>{t("message.e2eeUndecryptable")}</span>
+                          </div>
                         ) : (
                           <MessageBody
                             text={message.text}

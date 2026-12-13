@@ -51,6 +51,8 @@ export interface SpellInfo {
   school: string;
   range: string;
   concentration: boolean;
+  /** How long it lasts: "Instantaneous", "Concentration, up to 1 minute", "1 hour". */
+  duration: string;
   area: SpellArea | null;
   save: string | null;
   damageType: string | null;
@@ -60,6 +62,17 @@ export interface SpellInfo {
   description: string;
 }
 
+
+/**
+ * Whether a spell's area stays on the table: concentration and anything with a
+ * duration stay (Web, Spirit Guardians, Fog Cloud); an instant blast (Fireball,
+ * Burning Hands) goes once everyone has seen who it caught. Unknown: it stays.
+ */
+export function spellLingers(spell: Pick<SpellInfo, "concentration" | "duration">): boolean {
+  if (spell.concentration) return true;
+  const duration = (spell.duration || "").trim();
+  return !duration || !/^instant/i.test(duration);
+}
 
 /** What a spell covers, in feet; `fromSelf` areas start at (or surround) the caster. */
 export interface SpellArea { shape: AreaShape; size: number; width: number; fromSelf: boolean }
@@ -155,11 +168,14 @@ export function areaCentre(area: PlacedArea, metresPerFoot: number): { x: number
  * Whether a point is in an area. `pad` (metres) counts a creature as in when
  * any part of its base is, as the rules have it.
  */
-export function inArea(area: PlacedArea, metresPerFoot: number, point: { x: number; z: number }, pad = 0): boolean {
+export function inArea(area: PlacedArea, metresPerFoot: number, point: { x: number; z: number; elevation?: number }, pad = 0): boolean {
   const size = area.size * metresPerFoot;
+  // Height above (or below) the board, in the same metres: a fireball on the
+  // ground does not reach someone flying 40 ft over it.
+  const up = Math.abs(point.elevation ?? 0) * metresPerFoot;
   if (area.shape === "sphere") {
     const c = areaCentre(area, metresPerFoot);
-    return Math.hypot(point.x - c.x, point.z - c.z) <= size + pad;
+    return Math.hypot(point.x - c.x, point.z - c.z, up) <= size + pad;
   }
   const d = areaDirection(area);
   const from = area.shape === "cube" ? areaCentre(area, metresPerFoot) : { x: area.ox, z: area.oz };
@@ -167,11 +183,14 @@ export function inArea(area: PlacedArea, metresPerFoot: number, point: { x: numb
   const vz = point.z - from.z;
   const along = vx * d.x + vz * d.z;
   const across = Math.abs(vx * d.z - vz * d.x);
-  if (area.shape === "cube") return Math.abs(along) <= size / 2 + pad && across <= size / 2 + pad;
+  if (area.shape === "cube") return Math.abs(along) <= size / 2 + pad && across <= size / 2 + pad && up <= size + pad;
   if (along < -pad || along > size + pad) return false;
-  if (area.shape === "line") return across <= (area.width * metresPerFoot) / 2 + pad;
-  // A cone is as wide as it is far from where it starts.
-  return across <= Math.max(0, along) / 2 + pad;
+  if (area.shape === "line") {
+    const half = (Math.max(area.width, 5) * metresPerFoot) / 2;
+    return across <= (area.width * metresPerFoot) / 2 + pad && up <= half + pad;
+  }
+  // A cone is as wide (and as tall) as it is far from where it starts.
+  return across <= Math.max(0, along) / 2 + pad && up <= Math.max(0, along) / 2 + pad;
 }
 
 /** Colours for the areas on the map, by damage type. */

@@ -1,6 +1,9 @@
+import { isFederatedUser, serverAllowsRemote } from "@/lib/federation-join";
 import { awardAndNotify } from "@/lib/achievements";
+import { afterResponse } from "@/lib/after-response";
 import { currentUser, unauthorized } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
+import { handleMemberJoin, handleMemberLeave } from "@/lib/community-bot/welcome";
 import { publishStructureChange } from "@/lib/hub-client";
 import { ensureSchema } from "@/lib/schema";
 import {
@@ -94,6 +97,13 @@ export async function POST(request: Request) {
         servers: await listServers(db, user.id),
       });
     }
+    // People from another Hoffle only get into servers that said yes to them.
+    if (isFederatedUser(user) && !(await serverAllowsRemote(db, server.id))) {
+      return Response.json(
+        { error: "This server only takes accounts from this Hoffle." },
+        { status: 403 },
+      );
+    }
     // A banned user cannot invite themselves back in.
     const banned = await db
       .prepare("SELECT user_id FROM bans WHERE server_id = ? AND user_id = ?")
@@ -131,6 +141,13 @@ export async function POST(request: Request) {
     });
     await publishStructureChange(server.id);
     await awardAndNotify(db, user.id, { sources: ["people"] });
+    afterResponse(
+      handleMemberJoin(db, server.id, {
+        id: user.id,
+        username: user.username,
+        displayName: user.display_name,
+      }).catch(() => {}),
+    );
     return Response.json({
       serverId: server.id,
       channelId: invite.channel_id,
@@ -167,6 +184,13 @@ export async function POST(request: Request) {
       targetName: user.display_name,
     });
     await publishStructureChange(serverId);
+    afterResponse(
+      handleMemberLeave(db, serverId, {
+        id: user.id,
+        username: user.username,
+        displayName: user.display_name,
+      }).catch(() => {}),
+    );
     return Response.json({ servers: await listServers(db, user.id) });
   }
 

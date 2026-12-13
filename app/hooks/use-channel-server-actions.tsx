@@ -22,15 +22,13 @@ import {
 } from "@/lib/server-folders";
 import type { ResolvedInvite } from "../components/server-invite-card";
 import {
-  CHANNEL_KIND_COPY,
+  channelKindCopy,
   channelKindIcon,
   channelKindLabel,
 } from "../components/chat/channel-kind";
 import { DM_HOME } from "../lib/chat/constants";
 import { withArticle } from "../lib/chat/format";
 import { apiFetch } from "../lib/client";
-import { looksLikeDiscordTemplate } from "@/lib/discord-import";
-import { showDiscordMove, type DiscordMoveDetail } from "../components/discord-move-dialog";
 import { tNow } from "../lib/i18n-context";
 
 export function useChannelServerActions({
@@ -118,7 +116,7 @@ export function useChannelServerActions({
       setServers(data.servers);
       setServerSettingsOpen(false);
       setActiveServerId(data.servers[0]?.id || DM_HOME);
-      setNotice("You left the server.");
+      setNotice(tNow("serverAction.left"));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not leave.");
     }
@@ -172,7 +170,7 @@ export function useChannelServerActions({
           [code]: { ...existing, isMember: true },
         };
       });
-      setNotice(data.alreadyMember ? "Switched to server." : "Joined the server.");
+      setNotice(data.alreadyMember ? tNow("serverAction.switched") : tNow("serverAction.joined"));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not join.");
     }
@@ -180,57 +178,13 @@ export function useChannelServerActions({
 
   async function joinServerByCode() {
     showCustomPrompt({
-      title: "Join a Server",
-      message: "Paste the invite code or invite link:",
-      placeholder: "e.g. HX3F-9K2Q or chat.hoffle.online/i/HX3F-9K2Q",
-      confirmText: "Join Server",
+      title: tNow("joinServer.title"),
+      message: tNow("joinServer.message"),
+      placeholder: tNow("joinServer.placeholder"),
+      confirmText: tNow("joinServer.confirm"),
       onConfirm: async (rawInput) => {
         await joinServerDirect(rawInput);
       },
-    });
-  }
-
-  function createServer() {
-    showCustomConfirm({
-      title: "Add a Server",
-      message: "Create your own server, or join one with an invite code.",
-      confirmText: "Create New",
-      cancelText: "Join with Code",
-      onConfirm: () => {
-        showCustomPrompt({
-          title: "Create Server",
-          message: tNow("discordMove.createHint"),
-          placeholder: tNow("discordMove.createPlaceholder"),
-          confirmText: "Create Server",
-          maxLength: 60,
-          onConfirm: async (input) => {
-            const value = input?.trim();
-            if (!value) return;
-            // A Discord template link copies that server; anything else is a name.
-            const fromDiscord = looksLikeDiscordTemplate(value);
-            try {
-              const data = await apiFetch<{
-                server: PublicServer;
-                servers: PublicServer[];
-                imported?: DiscordMoveDetail["imported"];
-              }>("/api/servers", {
-                method: "POST",
-                body: JSON.stringify(fromDiscord ? { discordTemplate: value } : { name: value.slice(0, 50) }),
-              });
-              setServers(data.servers);
-              setActiveServerId(data.server.id);
-              if (data.imported) {
-                showDiscordMove({ server: data.server, imported: data.imported });
-                return;
-              }
-              setNotice(`${data.server.name} is live — invite people from its settings.`);
-            } catch (error) {
-              setNotice(error instanceof Error ? error.message : "Could not create it.");
-            }
-          },
-        });
-      },
-      onCancel: () => void joinServerByCode(),
     });
   }
 
@@ -239,12 +193,12 @@ export function useChannelServerActions({
     categoryId: string | null = null,
   ) {
     if (!activeServerId || activeServerId === DM_HOME) return;
-    const copy = CHANNEL_KIND_COPY[kind] ?? CHANNEL_KIND_COPY.text;
+    const copy = channelKindCopy(kind);
     showCustomPrompt({
       title: copy.title,
       message: copy.message,
       placeholder: copy.placeholder,
-      confirmText: "Create Channel",
+      confirmText: tNow("createChannel.create"),
       maxLength: channelNameRules(kind).maxLength,
       onConfirm: async (name) => {
         if (!name?.trim()) return;
@@ -801,7 +755,6 @@ export function useChannelServerActions({
     leaveServer,
     joinServerDirect,
     joinServerByCode,
-    createServer,
     createChannel,
     changeChannelKind,
     renderKindMenu,

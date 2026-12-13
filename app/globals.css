@@ -99,6 +99,18 @@
   gap: 6px;
 }
 
+.recording-room-banner .recording-banner-close {
+  margin-left: auto;
+  padding: 4px;
+  border-radius: 6px;
+  opacity: 0.7;
+}
+
+.recording-room-banner .recording-banner-close:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+
 .recording-dot {
   width: 10px;
   height: 10px;
@@ -146,11 +158,8 @@
   color: #fff;
 }
 
+/* Sits in the recording banner with its other buttons (it used to float over the room's toolbar). */
 .recording-withdraw {
-  position: absolute;
-  z-index: 8;
-  top: 54px;
-  right: 12px;
   color: #ffd3d7;
   background: rgba(99, 22, 31, 0.9);
   border: 1px solid rgba(255, 126, 139, 0.4);
@@ -1228,6 +1237,112 @@ html[data-motion="reduced"] *::after {
   width: 19px;
   height: 19px;
   accent-color: var(--lavender);
+}
+
+/* Notifications tab: quiet hours and keyword alerts. */
+.notify-setting {
+  display: grid;
+  gap: 8px;
+}
+
+.notify-quiet-times {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.notify-quiet-times label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
+.notify-quiet-times input,
+.notify-keyword-add input {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  padding: 6px 8px;
+}
+
+.notify-keywords {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 11px 12px;
+}
+
+.notify-keywords-head {
+  display: grid;
+  gap: 2px;
+}
+
+.notify-keywords-head small {
+  color: var(--muted);
+}
+
+.notify-keyword-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.notify-keyword-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 2px 4px 2px 10px;
+}
+
+.notify-keyword-list button {
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+  width: 22px;
+  height: 22px;
+}
+
+.notify-keyword-list button:hover {
+  color: inherit;
+}
+
+.notify-keyword-add {
+  display: flex;
+  gap: 8px;
+}
+
+.notify-keyword-add input {
+  background: transparent;
+  flex: 1;
+  min-width: 0;
+}
+
+.notify-keyword-add button {
+  background: var(--lavender);
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  padding: 6px 14px;
+}
+
+.notify-keyword-add button:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 
 @media (max-width:640px) {
@@ -4879,9 +4994,9 @@ body:not([data-theme=light]):not([data-theme=legacy]):not([data-theme=dark]) *:h
   background: #ffffff1f !important;
 }
 
-.auth-challenge {
+/* The robot check only takes room when Cloudflare shows it. */
+.auth-challenge > * {
   margin-top: 12px;
-  min-height: 65px;
 }
 
 .auth-switch {
@@ -4904,6 +5019,38 @@ body:not([data-theme=light]):not([data-theme=legacy]):not([data-theme=dark]) *:h
   color: #fff !important;
   background: #ffffff14 !important;
   border: 1px solid #ffffff26 !important;
+}
+
+.auth-oauth-box,
+.auth-saved-accounts {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.auth-oauth-divider {
+  text-align: center;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+.auth-oauth-row,
+.auth-saved-list {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-oauth-btn,
+.auth-saved-btn {
+  margin-top: 0 !important;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .auth-switch svg {
@@ -10658,6 +10805,20 @@ html[data-motion="reduced"][data-cute="on"] .synced-timer.finished::after {
   background: var(--lavender-soft);
 }
 
+/* The delete × shows when you point at the category (or tab to it), so it is
+   not sitting there to be clicked by accident. The + stays visible. On touch
+   screens there is no hover, so both stay. */
+@media (hover: hover) {
+  .category-actions .category-delete {
+    opacity: 0;
+    transition: opacity .12s ease;
+  }
+  .category-head:hover .category-delete,
+  .category-head:focus-within .category-delete {
+    opacity: 1;
+  }
+}
+
 .category-body {
   display: flex;
   flex-direction: column;
@@ -10998,7 +11159,36 @@ html[data-motion="reduced"][data-cute="on"] .synced-timer.finished::after {
   font-size: 13px;
 }
 
-.reply-bar button {
+.reply-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reply-bar button.reply-mention-toggle {
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.reply-bar button.reply-mention-toggle.on {
+  background: color-mix(in srgb, var(--lavender) 24%, transparent);
+  border-color: color-mix(in srgb, var(--lavender) 55%, transparent);
+  color: var(--lavender);
+}
+
+.reply-bar button.reply-mention-toggle.off {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: var(--muted);
+}
+
+.reply-bar button.reply-cancel-btn {
   border: 0;
   background: none;
   cursor: pointer;
@@ -11412,6 +11602,25 @@ html[data-motion="reduced"][data-cute="on"] .synced-timer.finished::after {
   z-index: 100;
   overflow: hidden;
   animation: popoverFadeIn 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* In the channel sidebar the 380px popover ran past the sidebar's edge and
+   was cut off; there it takes the sidebar's own width instead. */
+.mini-voice-bar .soundboard-quick-popover {
+  left: 4px;
+  right: 4px;
+  width: auto;
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+}
+
+/* "No custom server emojis yet." sat in one narrow emoji cell, a word per line. */
+.no-emoji-hint {
+  grid-column: 1 / -1;
+  margin: 4px 2px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: normal;
 }
 
 @keyframes popoverFadeIn {
@@ -12644,8 +12853,133 @@ html[data-motion="reduced"] .typing-dots i {
   border-radius: 12px;
   padding: 12px 14px;
   background: var(--panel);
-  max-width: 440px;
+  max-width: 560px;
   margin-top: 4px;
+}
+
+.poll-kind-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.poll-kind-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.poll-kind-tab.active {
+  background: var(--lavender, #8b5cf6);
+  border-color: transparent;
+  color: #111;
+}
+
+.w2m-day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.w2m-day-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #e5e7eb;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.w2m-day-chip.active {
+  background: var(--lavender, #8b5cf6);
+  border-color: transparent;
+  color: #111;
+}
+
+.w2m-best {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(74, 222, 128, 0.12);
+  border: 1px solid rgba(74, 222, 128, 0.3);
+  font-size: 11px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.w2m-grid-wrap {
+  overflow-x: auto;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.w2m-grid {
+  display: grid;
+  gap: 3px;
+  min-width: 240px;
+}
+
+.w2m-head {
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  opacity: 0.85;
+  padding: 2px 4px;
+}
+
+.w2m-time {
+  font-size: 10px;
+  opacity: 0.7;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 6px;
+  white-space: nowrap;
+}
+
+.w2m-cell {
+  height: 22px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: #fff;
+  padding: 0;
+  transition: transform 0.06s ease, border-color 0.1s ease;
+}
+
+.w2m-cell:hover {
+  border-color: var(--lavender, #a78bfa);
+}
+
+.w2m-cell.mine {
+  outline: 2px solid var(--lavender, #a78bfa);
+  outline-offset: -2px;
+}
+
+.w2m-detail {
+  margin-top: 6px;
+  min-height: 16px;
+  font-size: 11px;
+  opacity: 0.8;
 }
 
 .poll-question {
@@ -12839,6 +13173,11 @@ html[data-motion="reduced"] .typing-dots i {
   border-radius: 10px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .4);
   padding: 10px;
+}
+
+.battlemap-palette.battlemap-palette-left {
+  right: auto;
+  left: 0;
 }
 
 .battlemap-palette-title {
@@ -13086,6 +13425,100 @@ html[data-motion="reduced"] .typing-dots i {
 .battlemap-token.resizing .battlemap-resize-btn {
   background: var(--lavender);
   border-color: var(--lavender);
+}
+
+.battlemap-token.bm-token-hidden {
+  opacity: 0.48;
+  border-style: dashed;
+}
+
+.bm-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-size: 11px;
+  background: var(--bg-soft, rgba(255, 255, 255, 0.03));
+  border-bottom: 1px solid var(--line);
+}
+
+.bm-subbar button {
+  padding: 2px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.bm-subbar button.on {
+  background: var(--lavender);
+  color: #14121d;
+  border-color: var(--lavender);
+  font-weight: 700;
+}
+
+.bm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.38);
+  color: var(--ink);
+}
+
+.bm-ping-ring {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  border: 2px solid #38bdf8;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.75);
+  pointer-events: none;
+  z-index: 8;
+  animation: bmPingPulse 1.1s ease-out infinite;
+}
+
+@keyframes bmPingPulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.7);
+    opacity: 0.12;
+  }
+}
+
+.bm-hp-tier {
+  font-size: 9px;
+  font-weight: 700;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 0 4px;
+  background: rgba(0, 0, 0, 0.78);
+  white-space: nowrap;
+}
+
+.bm-scene-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bm-scene-bar select {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 11px;
+  padding: 2px 6px;
+  max-width: 140px;
 }
 
 /* ==========================================================================
@@ -14323,6 +14756,7 @@ button.forum-tag:hover:not(:disabled) {
   align-items: center;
   gap: 8px;
   margin-left: auto;
+  flex-shrink: 0;
 }
 
 .dm-call-btn {
@@ -14337,7 +14771,13 @@ button.forum-tag:hover:not(:disabled) {
   display: flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.dm-call-btn svg {
+  flex-shrink: 0;
 }
 
 .dm-call-btn:hover {
@@ -15093,6 +15533,38 @@ button.forum-tag:hover:not(:disabled) {
 
 .role-name-col .drag-dots {
   color: #6d6f78;
+}
+
+button.drag-dots {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  cursor: grab;
+}
+
+button.drag-dots:hover,
+button.drag-dots:focus-visible {
+  color: var(--ink, #fff);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.role-name-col .drag-dots-off {
+  opacity: 0.35;
+}
+
+.role-table-row.dragging {
+  opacity: 0.45;
+}
+
+.role-table-row.drop-target {
+  box-shadow: inset 0 2px 0 var(--accent, #5865f2);
+}
+
+.role-table-row.drop-target.drop-below {
+  box-shadow: inset 0 -2px 0 var(--accent, #5865f2);
 }
 
 .role-name-col strong {
@@ -27773,6 +28245,500 @@ a.link-preview-author:hover {
   color: var(--coral);
 }
 
+/* ---- Play together: invites into real games (play-card.tsx, play-prompts.tsx) ---- */
+.play-card {
+  width: min(420px, 100%);
+  margin-top: 8px;
+  padding: 12px 14px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 92%, var(--mint, var(--lavender)));
+  border: 1px solid color-mix(in srgb, var(--line) 70%, var(--mint, var(--lavender)));
+  border-radius: 14px;
+}
+
+.play-card.closed {
+  opacity: 0.7;
+}
+
+.play-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.play-card-head>span:last-child {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.play-card-head strong {
+  font-size: 14px;
+}
+
+.play-card-head small,
+.play-card p.play-inside,
+.play-card p.play-help-why,
+.play-prompt p.play-help-why {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.play-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  font-size: 20px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--mint, var(--lavender)) 20%, transparent);
+}
+
+.play-card p.play-status {
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+
+.play-card p,
+.play-prompt p {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.play-inside {
+  margin: 4px 0 0;
+}
+
+.play-requests {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.play-requests li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.play-requests li>span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.play-check {
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--amber, #f1cf65) 14%, transparent);
+}
+
+.play-check.ok {
+  background: color-mix(in srgb, var(--mint, #65d6a6) 16%, transparent);
+}
+
+.play-check p,
+.play-help p {
+  margin: 0 0 6px;
+}
+
+.play-check p:last-child,
+.play-help p:last-child {
+  margin-bottom: 0;
+}
+
+.play-help {
+  margin-top: 10px;
+  font-size: 13px;
+}
+
+.play-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.play-actions:empty {
+  display: none;
+}
+
+.play-card button,
+.play-prompt button {
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.play-card button.primary,
+.play-prompt button.primary {
+  color: var(--on-accent, #fff);
+  background: var(--lavender);
+}
+
+.play-prompt button.play-link {
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.play-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.play-code code {
+  padding: 4px 10px;
+  font: 600 14px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.04em;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  user-select: all;
+}
+
+a.play-button {
+  display: inline-block;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--on-accent, #fff);
+  background: var(--lavender);
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.play-error {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--coral);
+}
+
+.play-prompts {
+  position: fixed;
+  right: 16px;
+  bottom: 96px;
+  z-index: 1200;
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+}
+
+.play-prompt {
+  position: relative;
+  padding: 12px 34px 12px 14px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 28%);
+  font-size: 13px;
+}
+
+.play-prompt>p {
+  margin: 0;
+}
+
+.play-prompt .play-prompt-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 2px 8px;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+/* ---- "Invite to <game>" beside the composer's + (game-invite-button.tsx) ---- */
+.composer-invite-actions {
+  display: contents;
+}
+
+.composer-invite-actions:empty {
+  display: none;
+}
+
+.game-invite-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 220px;
+  min-block-size: 32px;
+  margin: 0 4px 0 2px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--on-accent, #fff);
+  background: var(--lavender);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  animation: game-invite-in 0.25s ease-out;
+}
+
+.game-invite-button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.game-invite-button.listen {
+  color: #0b2e17;
+  background: var(--mint, #4ade80);
+}
+
+.listen-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(420px, 100%);
+  margin-top: 8px;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 90%, var(--mint, #4ade80));
+  border: 1px solid color-mix(in srgb, var(--line) 60%, var(--mint, #4ade80));
+  border-radius: 14px;
+}
+
+.listen-card-art {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  color: var(--mint, #4ade80);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--mint, #4ade80) 18%, transparent);
+}
+
+.listen-card-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.listen-card-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.listen-card-text small,
+.listen-card-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.listen-card-text strong,
+.listen-card-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.listen-card-text strong {
+  font-size: 14px;
+}
+
+.listen-card-text span {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.listen-card .listen-along-button {
+  flex: none;
+  margin: 0;
+}
+
+.game-invite-button.done {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--mint, #4ade80) 30%, transparent);
+}
+
+.game-invite-button:disabled {
+  opacity: 0.7;
+}
+
+@keyframes game-invite-in {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (width <= 760px) {
+  .composer {
+    flex-wrap: wrap;
+  }
+
+  .composer-invite-actions {
+    order: -1;
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 2px 2px;
+  }
+
+  .composer-invite-actions:empty {
+    display: none;
+  }
+
+  .composer-invite-actions .game-invite-button {
+    flex: 1 1 auto;
+    max-width: 100%;
+    min-block-size: 36px;
+    margin: 0;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .composer-invite-actions .game-invite-button svg {
+    flex: none;
+  }
+}
+
+@media (width <= 600px) {
+  .listen-card {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .listen-card-text {
+    flex: 1 1 160px;
+  }
+
+  .listen-card .listen-along-button {
+    flex: 1 0 100%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-block-size: 40px;
+  }
+
+  .listen-card .listen-card-note {
+    flex: 1 0 100%;
+  }
+
+  .play-card button,
+  a.play-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: 38px;
+  }
+}
+
+@media (pointer: coarse) {
+  .composer-invite-actions .game-invite-button,
+  .listen-card .listen-along-button,
+  .play-card button,
+  a.play-button {
+    min-block-size: 44px;
+  }
+}
+
+/* ---- Listen along (listen-along.tsx) ---- */
+.listen-bar {
+  position: fixed;
+  left: 16px;
+  bottom: 96px;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 10px 12px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid color-mix(in srgb, var(--mint, #4ade80) 45%, var(--line));
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 28%);
+  font-size: 13px;
+}
+
+.listen-bar>svg {
+  flex: none;
+  color: var(--mint, #4ade80);
+}
+
+.listen-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.listen-text small {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+
+.listen-bar button,
+.listen-bar a.listen-open {
+  flex: none;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.listen-along-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 6px;
+  padding: 5px 12px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0b2e17;
+  background: var(--mint, #4ade80);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+/* ---- Spotify Jam (listen-along.tsx JamCard, ProfileJam) ---- */
+a.listen-along-button {
+  text-decoration: none;
+}
+
+.listen-along-button.jam-end {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
 /* ---- The MSN Games menu ---- */
 .msn-games {
   width: 320px;
@@ -30245,6 +31211,7 @@ a.link-preview-author:hover {
   z-index: 1200;
 }
 .welcome-gate {
+  padding: 20px;
   width: min(520px, calc(100vw - 32px));
   max-height: calc(100vh - 48px);
   overflow-y: auto;
@@ -30285,6 +31252,170 @@ a.link-preview-author:hover {
   justify-content: space-between;
   gap: 8px;
   margin-top: 16px;
+}
+
+/* ── Role picker: roles members pick for themselves (welcome screen, server menu) ── */
+.role-pick-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+}
+.role-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(127, 127, 127, 0.25);
+  background: rgba(127, 127, 127, 0.08);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+.role-pick:hover {
+  background: rgba(127, 127, 127, 0.16);
+}
+.role-pick.is-on {
+  border-color: var(--lavender, #5865f2);
+  background: color-mix(in srgb, var(--lavender, #5865f2) 18%, transparent);
+}
+.role-pick:focus-visible {
+  outline: 2px solid var(--lavender, #5865f2);
+  outline-offset: 2px;
+}
+.role-pick:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.role-pick-emoji {
+  font-size: 22px;
+  line-height: 1;
+  width: 28px;
+  text-align: center;
+  flex: none;
+}
+.role-pick-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.role-pick-name {
+  font-weight: 600;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.role-pick-note {
+  font-size: 12px;
+  opacity: 0.75;
+  line-height: 1.35;
+}
+.role-pick-check {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(127, 127, 127, 0.5);
+  display: grid;
+  place-items: center;
+}
+.role-pick.is-on .role-pick-check {
+  border-color: var(--lavender, #5865f2);
+  background: var(--lavender, #5865f2);
+  color: var(--on-accent, #fff);
+}
+.role-picker-hint {
+  font-size: 13px;
+  opacity: 0.75;
+  margin: 8px 0;
+}
+.role-picker-dialog {
+  padding: 20px;
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+.role-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.role-picker-head h2 {
+  margin: 0;
+}
+.role-picker-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+}
+.role-picker-status {
+  font-size: 13px;
+  opacity: 0.75;
+}
+.role-picker-status.failed {
+  color: #f23f43;
+  opacity: 1;
+}
+.role-picker-warn {
+  color: #f0b232;
+  font-size: 12px;
+}
+.role-pick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.role-pick-row .discord-text-input {
+  flex: 1;
+  min-width: 0;
+}
+.role-pick-row .role-pick-emoji-input {
+  flex: none;
+  width: 52px;
+  text-align: center;
+  font-size: 18px;
+}
+.role-pick-row-name {
+  flex: none;
+  max-width: 140px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.role-pick-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.role-pick-add > select {
+  flex: 1 1 200px;
+}
+.role-pick-new {
+  display: flex;
+  gap: 8px;
+  flex: 1 1 260px;
+}
+.role-pick-new .discord-text-input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 560px) {
+  .role-pick-row {
+    flex-wrap: wrap;
+  }
+  .role-pick-row .discord-text-input:not(.role-pick-emoji-input) {
+    flex-basis: 100%;
+    order: 5;
+  }
 }
 
 /* ── Board hall: the game page stays loaded out of sight (the hall's menu plays it), at a desktop size so its controls lay out normally ── */
@@ -30700,6 +31831,121 @@ a.link-preview-author:hover {
   color: #111;
 }
 
+.status-menu .account-switcher {
+  display: grid;
+  gap: 2px;
+}
+
+.status-menu .account-switcher-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.6;
+  padding: 4px 10px 2px;
+}
+
+.status-menu .account-switcher-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.status-menu .account-switcher-item {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+}
+
+.status-menu .account-switcher-names {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.2;
+}
+
+.status-menu .account-switcher-display {
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-menu .account-switcher-handle {
+  font-size: 10px;
+  opacity: 0.65;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-menu .account-switcher-remove {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  padding: 0;
+  justify-content: center;
+  opacity: 0.65;
+}
+
+.status-menu .account-switcher-remove:hover {
+  opacity: 1;
+  color: #f87171;
+}
+
+.status-menu .account-switcher-limit {
+  font-size: 11px;
+  opacity: 0.65;
+  padding: 4px 10px;
+}
+
+/* Eco Mode: disable heavy blur, decorative animations, and glowing shadows. */
+html[data-eco="1"] *,
+html[data-eco="1"] *::before,
+html[data-eco="1"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html[data-eco="1"] :is(.matrix-rain, .starfield) {
+  display: none !important;
+}
+
+html[data-eco="1"] .glow,
+html[data-eco="1"] .modal,
+html[data-eco="1"] .poll-card {
+  box-shadow: none !important;
+}
+
+.eco-dice-toast {
+  position: fixed;
+  bottom: 84px;
+  right: 24px;
+  z-index: 120;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--panel, #1e1f28);
+  border: 1px solid var(--lavender, #8b5cf6);
+  color: var(--ink, #fff);
+  font-size: 14px;
+}
+
+.eco-dice-expr {
+  opacity: 0.75;
+}
+
+.eco-dice-total {
+  font-size: 18px;
+  color: var(--lavender, #a78bfa);
+}
+
 .security-download {
   display: inline-flex;
   align-items: center;
@@ -30971,4 +32217,389 @@ a.link-preview-author:hover {
 :root:not([data-custom-theme-id^="msn"]) .discord-btn.primary-indigo:hover {
   background: var(--lavender, #5865f2);
   filter: brightness(1.1);
+}
+
+/* ==========================================================================
+   Discord-style Window Topbar & 48px Unified Header Row
+   ========================================================================== */
+.app-topbar {
+  display: none;
+}
+
+.dm-find-conversation-btn {
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.dm-find-conversation-btn:hover {
+  background: color-mix(in srgb, var(--ink) 11%, transparent);
+  color: var(--ink);
+}
+
+.discord-space-trigger {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+
+.space-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.space-kind-badge,
+.space-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+:root:is([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) :is(.space-kind-badge, .space-chevron) {
+  display: none;
+}
+
+:root:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .space-header .eyebrow {
+  display: none;
+}
+
+:root:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .space-header h1 {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  letter-spacing: -0.01em !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:root:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .chat-header .channel-heading strong {
+  font-size: 16px;
+  line-height: 1.25;
+}
+
+.header-search-box {
+  width: 148px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px 0 10px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+  order: 98;
+  transition: width 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.header-search-box:focus-within {
+  width: 220px;
+  border-color: color-mix(in srgb, var(--lavender) 55%, transparent);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+
+.header-search-box input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12.5px;
+  outline: none;
+  padding: 0;
+}
+
+.header-search-box input::placeholder {
+  color: var(--muted);
+}
+
+.header-search-icon,
+.header-search-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.header-search-icon-btn {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.header-search-icon-btn:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .header-search-box {
+    display: none;
+  }
+}
+
+@media (min-width: 761px) {
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 32px;
+    z-index: 100001;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    padding-left: calc(10px + env(titlebar-area-x, 0px));
+    padding-right: calc(10px + max(0px, 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)));
+    background: var(--rail-bg, var(--paper));
+    border-bottom: 1px solid var(--line);
+    color: var(--ink);
+    -webkit-app-region: drag;
+  }
+
+  :root[data-desktop-titlebar="mac"]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar {
+    padding-left: 78px;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-shell:not(.booting):has(> .app-topbar) {
+    padding-top: 32px;
+    box-sizing: border-box;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"], [data-chan="top"], [data-chan="bottom"]) .app-shell:not(.booting):has(> .app-topbar) {
+    grid-template-rows: calc(100dvh - 32px) !important;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) :is(
+    .music-player,
+    .discord-server-settings-fullscreen,
+    .settings-modal-overlay,
+    .profile-editor,
+    .voice-focus-main.window-full,
+    .pdfv-backdrop,
+    .web-view-backdrop,
+    .lightbox,
+    .modal-backdrop,
+    .custom-dialog-backdrop,
+    .recording-modal-backdrop,
+    .shortcuts-dialog-backdrop,
+    .poll-dialog-backdrop,
+    .quick-switcher-backdrop,
+    .ach-modal-backdrop,
+    .dp-backdrop
+  ) {
+    top: 32px !important;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) :is(.update-banner, .connection-banner) {
+    top: 42px !important;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .pe-close {
+    top: 54px !important;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .incoming-call-overlay {
+    top: 52px !important;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .ach-toast {
+    top: 46px !important;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-nav,
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    -webkit-app-region: no-drag;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-2, var(--muted));
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-btn:hover:not(:disabled),
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-btn.active {
+    background: color-mix(in srgb, var(--ink) 10%, transparent);
+    color: var(--ink);
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-btn:disabled {
+    opacity: 0.32;
+    cursor: default;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-title {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink);
+    max-width: 50vw;
+    pointer-events: none;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-icon {
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    display: inline-grid;
+    place-items: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    font-size: 9px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .app-topbar-icon img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  :root:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) :is(.space-header, .chat-header) {
+    height: 48px;
+    min-height: 48px;
+    flex: 0 0 48px;
+    padding: 0 12px 0 16px;
+    border-bottom: 1px solid var(--line) !important;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1050px) {
+  :root:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .member-panel {
+    top: 48px;
+  }
+
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) .member-panel {
+    top: 80px;
+  }
+}
+
+.dnd-blind-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dnd-dmg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.dnd-dmg-bar select {
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 11px;
+  max-width: 150px;
+}
+
+.dnd-dmg-bar button {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--ink);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.dnd-dmg-bar button.is-heal {
+  background: rgba(34, 197, 94, 0.16);
+}
+
+.dnd-dmg-note {
+  font-size: 11px;
+  color: var(--lavender);
+  font-weight: 600;
+}
+
+.lr-short-rest {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  margin-top: 4px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--line);
+  font-size: 11px;
+}
+
+.character-voice {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text, #fff) 5%, transparent);
+}
+
+.character-voice-measure {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.character-voice-measure button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.character-voice-error {
+  color: var(--danger, #e5484d);
 }

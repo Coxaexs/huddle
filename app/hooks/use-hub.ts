@@ -19,6 +19,8 @@ import { pruneStreamPreviews } from "../lib/stream-preview";
 import { ROSTER_GRACE_MS, withRosterGrace } from "../lib/roster-grace";
 import { shardEventAllowed, shardRetryMs } from "../lib/room-shard";
 import { receiveBotWidget } from "../lib/widget-store";
+import { relayToOverlay } from "../lib/desktop-overlay";
+import { rememberSecretRoll } from "@/lib/secret-roll";
 
 export interface HubState {
   connected: boolean;
@@ -101,9 +103,14 @@ interface HubHandlers {
       map?: unknown;
       token?: unknown;
       tokens?: unknown;
+      tokenId?: string;
       stroke?: unknown;
       strokes?: unknown;
       fog?: unknown;
+      areas?: unknown;
+      ping?: unknown;
+      scenes?: unknown;
+      hpVisibility?: "exact" | "tier" | "hidden";
       encounter?: "combat" | "exploration";
     },
   ) => void;
@@ -112,6 +119,11 @@ interface HubHandlers {
     payload: { action: "update" | "close"; activity?: unknown },
   ) => void;
   onDiceRoll?: (channelId: string, roll: DiceRollEvent) => void;
+  /** A chapter or highlight marker set in a room's recording. */
+  onRecordingMarker?: (
+    channelId: string,
+    payload: { sessionId: string; marker: { id: string; kind: "chapter" | "highlight"; name: string; atMs: number } },
+  ) => void;
   onCharacterPresentation?: (
     channelId: string,
     payload: {
@@ -121,7 +133,6 @@ interface HubHandlers {
       reveal?: CharacterReveal;
     },
   ) => void;
-  onForceMute?: (userId: string, muted: boolean) => void;
   /** This tab lost voice because the account joined from elsewhere. */
   onVoiceEvicted?: (reason?: "moderator" | "self") => void;
   /** A moderator moved this account into another voice channel. */
@@ -446,6 +457,12 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
             handlersRef.current.onDiceRoll?.(payload.channelId, payload.roll);
             window.dispatchEvent(new CustomEvent("huddle-dice-roll", { detail: payload.roll }));
             break;
+          case "recording-marker":
+            handlersRef.current.onRecordingMarker?.(payload.channelId, {
+              sessionId: payload.sessionId,
+              marker: payload.marker,
+            });
+            break;
           case "character-presentation":
             handlersRef.current.onCharacterPresentation?.(payload.channelId, {
               sessionId: payload.sessionId,
@@ -456,6 +473,7 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
             break;
           case "message":
             handlersRef.current.onMessage?.(payload.channelId, payload.message);
+            relayToOverlay(payload);
             break;
           case "signal":
             handlersRef.current.onSignal?.(payload.from, payload.data);
@@ -474,6 +492,7 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
             break;
           case "message-deleted":
             handlersRef.current.onMessageDeleted?.(payload.channelId, payload.id);
+            relayToOverlay(payload);
             break;
           case "message-pinned":
             handlersRef.current.onMessagePinned?.(
@@ -483,6 +502,7 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
             );
             break;
           case "message-edited":
+            relayToOverlay(payload);
             handlersRef.current.onMessageEdited?.(
               payload.channelId,
               payload.id,
@@ -563,19 +583,41 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
               (payload as { voterLists?: Array<Array<{ id: string; name: string }>> }).voterLists,
             );
             break;
-          case "battlemap":
-            handlersRef.current.onBattlemap?.(payload.channelId, {
-              action: payload.action,
-              map: payload.map,
-              token: payload.token,
-              tokens: payload.tokens,
-              stroke: payload.stroke,
-              strokes: payload.strokes,
-              encounter: payload.encounter,
+          case "battlemap": {
+            const bmPayload = payload as {
+              channelId: string;
+              action: string;
+              map?: unknown;
+              token?: unknown;
+              tokens?: unknown;
+              tokenId?: string;
+              stroke?: unknown;
+              strokes?: unknown;
+              fog?: unknown;
+              areas?: unknown;
+              ping?: unknown;
+              scenes?: unknown;
+              hpVisibility?: "exact" | "tier" | "hidden";
+              encounter?: "combat" | "exploration";
+            };
+            handlersRef.current.onBattlemap?.(bmPayload.channelId, {
+              action: bmPayload.action,
+              map: bmPayload.map,
+              token: bmPayload.token,
+              tokens: bmPayload.tokens,
+              tokenId: bmPayload.tokenId,
+              stroke: bmPayload.stroke,
+              strokes: bmPayload.strokes,
+              encounter: bmPayload.encounter,
               // Without this, every fog edit cleared every player's fog.
-              fog: (payload as { fog?: unknown }).fog,
+              fog: bmPayload.fog,
+              areas: bmPayload.areas,
+              ping: bmPayload.ping,
+              scenes: bmPayload.scenes,
+              hpVisibility: bmPayload.hpVisibility,
             });
             break;
+          }
           case "activity":
             handlersRef.current.onActivity?.(payload.channelId, {
               action: payload.action,
@@ -589,10 +631,13 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
               else forcedMutes.delete(payload.userId);
               return { ...current, forcedMutes };
             });
-            handlersRef.current.onForceMute?.(payload.userId, payload.muted);
             break;
           case "achievement":
             handlersRef.current.onAchievement?.(payload.ids);
+            break;
+          case "play":
+            // Play together prompts listen for this (app/components/play-prompts.tsx).
+            window.dispatchEvent(new CustomEvent("hoffle:play", { detail: payload }));
             break;
           case "bot-widget":
             receiveBotWidget(payload);
@@ -605,6 +650,12 @@ export function useHub(enabled: boolean, handlers: HubHandlers) {
             break;
           case "dm-call":
             handlersRef.current.onDmCall?.(payload);
+            break;
+          case "blind-roll":
+            rememberSecretRoll(payload.seed, payload.card as Record<string, unknown>);
+            break;
+          case "dnd-stash":
+            window.dispatchEvent(new CustomEvent("hoffle:dnd-stash", { detail: payload }));
             break;
           default:
             break;

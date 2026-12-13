@@ -10,6 +10,7 @@ import type { RoomActivity } from "@/lib/activities";
 import { channelKindInfo } from "@/lib/channel-kinds";
 import { type Member, type PresenceStatus } from "@/lib/users";
 import { EMAIL_PROMPT_AFTER_KEY, FIRST_RUN_KEY, type FirstRun } from "../../components/welcome-tutorial";
+import type { DirectoryTab } from "../../components/onboarding-directory-dialog";
 import { type MentionEntry } from "../../lib/chat/types";
 import { DM_HOME } from "../../lib/chat/constants";
 import { hasLiveVideo } from "../../components/voice-stage/tiles";
@@ -31,7 +32,7 @@ export function useShellVoice(s: ReturnType<typeof useShellRealtime>) {
   const {
     activeChannelId, activeChannelRef, activeServerId, autoIdleRef, canManageServer,
     captionReceiveRef, channelLayout, channelServer, dms, draft, emojiOpen, features,
-    focusedStreamInfo, forcedMuteRef, forcedMutesRef, formatOpen, gamesOpen, gifOpen, hub,
+    focusedStreamInfo, forcedMutesRef, formatOpen, gamesOpen, gifOpen, hub,
     inDmHome, kindMenu, lastDiceRollSeedRef, lastTypingSentRef, lightbox, members, membersById,
     membersOpen, mentionsOpen, mobileActionsMoreId, mobileComposerMenuOpen, mobileNav, msnTheme,
     myCustomStatus, myStatus, pinsOpen, prefFor, quickSoundboardOpen, savedOpen, serverMenuOpen,
@@ -197,9 +198,14 @@ export function useShellVoice(s: ReturnType<typeof useShellRealtime>) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voice.channelId]);
 
-  forcedMuteRef.current = (userId, muted) => {
-    if (user && userId === user.id) voice.setForcedMute(muted);
-  };
+  // The hub's set is the one source for a server mute: it carries both the
+  // live force-mute event and the snapshot sent on (re)connect.
+  const selfForcedMuted = Boolean(user && hub.forcedMutes.has(user.id));
+  useEffect(() => {
+    if (voice.forcedMute !== selfForcedMuted) {
+      voice.setForcedMute(selfForcedMuted);
+    }
+  }, [selfForcedMuted, voice.forcedMute, voice.setForcedMute]);
 
   /**
    * Voice rooms with each person's current name (server nickname included)
@@ -595,7 +601,8 @@ export function useShellVoice(s: ReturnType<typeof useShellRealtime>) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /** The welcome tutorial: which page, and whether it is folded away while a "Try it" runs. */
   const [tutorial, setTutorial] = useState<{ page: number; folded: boolean } | null>(null);
-  const [directoryOpen, setDirectoryOpen] = useState(false);
+  /** The Explore dialog: true opens it on Discover, a tab name opens it on that tab. */
+  const [directoryOpen, setDirectoryOpen] = useState<boolean | DirectoryTab>(false);
   /** The add-an-email prompt waits a day after signup, so it isn't part of the first visits. */
   const [holdEmailPrompt, setHoldEmailPrompt] = useState(() => {
     try {
@@ -612,6 +619,12 @@ export function useShellVoice(s: ReturnType<typeof useShellRealtime>) {
     if (!user) return;
     let note: FirstRun | null = null;
     try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("welcome") === "1") {
+        note = { invite: false, joined: null };
+        url.searchParams.delete("welcome");
+        window.history.replaceState(null, "", url.toString());
+      }
       const raw = window.localStorage.getItem(FIRST_RUN_KEY);
       window.localStorage.removeItem(FIRST_RUN_KEY);
       if (raw) note = JSON.parse(raw) as FirstRun;

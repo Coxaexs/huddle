@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AREAS_MAX, PAWNS_EACH, PAWN_REACH, addInitiative, applyArea, applyPawn, sanitizeAreaOp, cinemaSeatLabel, currentEntry, removeInitiative, safeMediaUrl, sanitizePawnOp, sanitizeShared, stepTurn, watchPosition, type Initiative, type AreaOp, type PawnOp, type TableArea, type TableCharacter, type TablePawn, type WatchState } from "./lounge-shared";
+import { AREAS_MAX, AREA_FLEETING_MS, PAWNS_EACH, PAWN_REACH, addInitiative, applyArea, applyPawn, sanitizeAreaOp, cinemaSeatLabel, currentEntry, removeInitiative, safeMediaUrl, sanitizePawnOp, sanitizeShared, stepTurn, watchPosition, type Initiative, type AreaOp, type PawnOp, type TableArea, type TableCharacter, type TablePawn, type WatchState } from "./lounge-shared";
 
 describe("safeMediaUrl", () => {
   it("allows https links and this server's own uploads, and nothing else", () => {
@@ -236,6 +236,21 @@ describe("spell areas", () => {
     expect(applyArea(table, cast("area1"), kit, 2)).toBeNull();
     expect(applyArea(table, { op: "remove", id: "area1" }, gm, 2)).toEqual({});
     expect(applyArea(table, { op: "clear" }, aria, 2)).toEqual({});
+  });
+
+  it("lets an instant spell's area go by itself, and keeps the ones that stay", () => {
+    const blast = sanitizeAreaOp({ op: "put", id: "blast1", spell: "Fireball", shape: "sphere", size: 20, x: 0, z: 0, ox: 0, oz: 1, colour: "#ff7a1a", note: "", fleeting: true })!;
+    const web = sanitizeAreaOp({ op: "put", id: "web1", spell: "Web", shape: "cube", size: 20, x: 0.5, z: 0.5, ox: 0, oz: 1, colour: "#ffffff", note: "" })!;
+    expect(blast).toMatchObject({ fleeting: true });
+    expect(web).not.toHaveProperty("fleeting");
+    let table = applyArea({}, blast, aria, 1_000)!;
+    table = applyArea(table, web, aria, 2_000)!;
+    expect(Object.keys(table).sort()).toEqual(["blast1", "web1"]);
+    // Any later request clears the faded blast; the web stays.
+    const later = applyArea(table, { op: "remove", id: "nothing" }, aria, 1_000 + AREA_FLEETING_MS + 1);
+    expect(later && Object.keys(later)).toEqual(["web1"]);
+    // Nothing faded and nothing to do: no change.
+    expect(applyArea({ web1: table.web1 }, { op: "remove", id: "nothing" }, aria, 50_000)).toBeNull();
   });
 
   it("keeps a few at most, taking the oldest off", () => {

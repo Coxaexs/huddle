@@ -5,6 +5,7 @@ import {
   playerState as rawPlayerState,
   publishMessage,
 } from "@/lib/hub-client";
+import { isAlbumLink, queueAlbum } from "@/lib/albums";
 import { formatDuration, resolveTracks, trackLabel } from "@/lib/music";
 import { botFetch, botSession, djControl, fetchLyrics } from "@/lib/musicbot";
 import { heard, liveTrack, playbackPosition, type PlayerState } from "@/lib/protocol";
@@ -15,6 +16,7 @@ import { MUSIC_BOT_MISSING, musicBotInServer, PLAYER_COMMANDS, playerBotInServer
 import { bindings, type StoredMessage } from "@/lib/storage";
 import { publicMessage } from "@/app/api/messages/route";
 import { redactSecrets } from "@/lib/redact-secrets";
+import { pickLocale } from "@/lib/i18n";
 
 export const dynamic = "force-dynamic";
 
@@ -432,9 +434,30 @@ export async function POST(request: Request) {
         return Response.json({ text, state });
       }
 
+      case "album":
+      case "albumnext":
       case "play":
       case "playnext": {
-        if (!value) throw new Error(`Use \`/${name} song name or URL\`.`);
+        if (!value) throw new Error(`Use \`/${name} ${name.startsWith("album") ? "album name" : "song name or URL"}\`.`);
+        if (name.startsWith("album") || isAlbumLink(value)) {
+          // The whole album at once and in order; the bot finds each song's audio as it comes up.
+          const next = name === "albumnext" || name === "playnext";
+          const result = await queueAlbum(
+            voiceChannelId!,
+            value,
+            next ? "next" : "queue",
+            user.display_name,
+          );
+          const tr = pickLocale(request.headers.get("accept-language")) === "tr";
+          const label = result.album.artist ? `${result.album.name} — ${result.album.artist}` : result.album.name;
+          const text = result.started
+            ? (tr ? `Albüm çalıyor: ${label} (${result.added} şarkı).` : `Playing the album ${label} (${result.added} songs).`)
+            : next
+              ? (tr ? `Albüm sıradaki: ${label} (${result.added} şarkı).` : `Album plays next: ${label} (${result.added} songs).`)
+              : (tr ? `Albüm sıraya eklendi: ${label} (${result.added} şarkı).` : `Queued the album ${label} (${result.added} songs).`);
+          await say(db, textChannelId, text);
+          return Response.json({ text, state: result.state });
+        }
         const before = await playerState(voiceChannelId!);
         const tracks = await resolveTracks(value, user.display_name);
         const [track, ...rest] = tracks;
@@ -461,7 +484,8 @@ export async function POST(request: Request) {
         if (before?.track) {
           const position = name === "playnext" ? 1 : (state?.queue.length ?? 1);
           const extra = tracks.length > 1 ? ` and ${tracks.length - 1} more` : "";
-          const text = `Queued ${trackLabel(track)}${extra} (#${position} in line).`;
+          const tr = pickLocale(request.headers.get("accept-language")) === "tr";
+          const text = tr ? `Sıraya eklendi: ${trackLabel(track)}${extra} (sırada #${position}).` : `Queued ${trackLabel(track)}${extra} (#${position} in line).`;
           await say(db, textChannelId, text);
           return Response.json({ text, state });
         }
@@ -469,7 +493,8 @@ export async function POST(request: Request) {
         const extra = tracks.length > 1
           ? ` · queued ${tracks.length - 1} more`
           : "";
-        await say(db, textChannelId, `Now playing ${trackLabel(track)}${extra}`, {
+        const trNow = pickLocale(request.headers.get("accept-language")) === "tr";
+        await say(db, textChannelId, trNow ? `Şimdi çalıyor: ${trackLabel(track)}${extra}` : `Now playing ${trackLabel(track)}${extra}`, {
           kind: "nowplaying",
           payload: {
             voiceChannelId,
@@ -477,7 +502,7 @@ export async function POST(request: Request) {
             label: trackLabel(track),
           },
         });
-        return Response.json({ text: `Now playing ${trackLabel(track)}`, state });
+        return Response.json({ text: trNow ? `Şimdi çalıyor: ${trackLabel(track)}` : `Now playing ${trackLabel(track)}`, state });
       }
 
       case "pause":
@@ -506,7 +531,7 @@ export async function POST(request: Request) {
               : "Stopped playback and cleared the queue."
             : name === "skip"
               ? state?.track
-                ? `Skipped. Now playing ${trackLabel(state.track)}`
+                ? (pickLocale(request.headers.get("accept-language")) === "tr" ? `Atlandı. Şimdi çalıyor: ${trackLabel(state.track)}` : `Skipped. Now playing ${trackLabel(state.track)}`)
                 : "Skipped. The queue is empty."
               : name === "pause"
                 ? "Paused."

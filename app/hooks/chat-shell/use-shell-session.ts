@@ -18,7 +18,15 @@ import { apiFetch } from "../../lib/client";
 import { membersText, shownCounts } from "@/lib/member-counts";
 import type { useShellState } from "./use-shell-state";
 import { adoptUiMode, installUiMode } from "@/app/lib/ui-mode";
+import { installEcoMode } from "@/app/lib/eco-mode";
 import { adoptLayout, installLayout } from "@/app/lib/layout-store";
+import { avatarForShownName } from "@/lib/avatar-initial";
+import { adoptNotifyPrefs } from "../../lib/notify-prefs-store";
+import {
+  decryptDmSummariesForUser,
+  E2EE_KEYS_CHANGED_EVENT,
+  ensureMyE2eeKey,
+} from "../../lib/dm-e2ee-store";
 
 /** ChatShell, part 2 of 9. The signed-in session: loading servers, members, friends, prefs and unread counts; message and invite links; permissions and the active server/channel/DM. */
 export function useShellSession(s: ReturnType<typeof useShellState>) {
@@ -30,7 +38,7 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     setChannelPrefs, setDms, setDraftState, setEditingId, setEmojis, setFeatures, setFriendUserIds,
     setIncomingFriendUserIds, setMembers, setNotice, setOpenSignup, setOutgoingFriendUserIds,
     setPendingFiles, setPendingFriendCount, setProfileCardTarget, setReady, setReplyTarget,
-    setResolvedInvites, setServerFolders, setServers, setTurnstileSiteKey, setUnread, setUser,
+    setResolvedInvites, setServerFolders, setServers, setTurnstileSiteKey, setOauth, setUnread, setUser,
     setUserMenu, setVoicePrefs, showCustomConfirm, threadMessages, threadRoot, unread, unreadRef,
     user,
   } = s;
@@ -62,11 +70,31 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     setServerFolders(data.folders);
   }, []);
 
+  const userIdRef = useRef<string | undefined>(user?.id);
+  userIdRef.current = user?.id;
+
+  // Ensure this device's E2EE identity keypair is generated & registered once signed in.
+  useEffect(() => {
+    if (!user?.id) return;
+    void ensureMyE2eeKey(user.id);
+  }, [user?.id]);
+
   const loadDms = useCallback(async () => {
     const data = await apiFetch<{ conversations: DmSummary[] }>("/api/dms");
-    setDms(data.conversations);
-    return data.conversations;
+    const decrypted = await decryptDmSummariesForUser(userIdRef.current, data.conversations);
+    setDms(decrypted);
+    return decrypted;
   }, []);
+
+  // Re-decrypt DM sidebar previews immediately after restoring an E2EE key backup.
+  useEffect(() => {
+    if (!user?.id) return;
+    const onKeysChanged = () => {
+      void loadDms().catch(() => undefined);
+    };
+    window.addEventListener(E2EE_KEYS_CHANGED_EVENT, onKeysChanged);
+    return () => window.removeEventListener(E2EE_KEYS_CHANGED_EVENT, onKeysChanged);
+  }, [user?.id, loadDms]);
 
   const loadFriendsCount = useCallback(async () => {
     try {
@@ -226,6 +254,20 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     }).catch(() => undefined);
   }, []);
 
+  /** Clears every unread channel and conversation, everywhere. */
+  const markAllRead = useCallback(() => {
+    const ids = Object.keys(rawUnreadRef.current);
+    if (!ids.length) return;
+    setUnread({});
+    // The route takes 500 ids at a time.
+    for (let start = 0; start < ids.length; start += 500) {
+      void apiFetch("/api/channels/reads", {
+        method: "POST",
+        body: JSON.stringify({ channelIds: ids.slice(start, start + 500) }),
+      }).catch(() => undefined);
+    }
+  }, []);
+
   /** Sets a notification level for a channel id or a `server:<id>` key, with optional temporary duration. */
   const setNotifyLevel = useCallback((key: string, level: string, durationMs?: number) => {
     setChannelPrefs((prefs) => {
@@ -262,12 +304,14 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
       bootstrap: boolean;
       openSignup?: boolean;
       turnstileSiteKey?: string | null;
+      oauth?: { google: boolean; discord: boolean };
     }>("/api/auth/session")
       .then((data) => {
         setUser(data.user);
         setBootstrap(data.bootstrap);
         setOpenSignup(Boolean(data.openSignup));
         setTurnstileSiteKey(data.turnstileSiteKey ?? null);
+        if (data.oauth) setOauth(data.oauth);
       })
       .catch(() => undefined)
       .finally(() => setReady(true));
@@ -277,6 +321,7 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
   const accountUiMode = user?.uiMode;
   useEffect(() => {
     installUiMode();
+    installEcoMode();
     adoptUiMode(accountUiMode);
   }, [accountUiMode]);
 
@@ -288,6 +333,12 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     installLayout();
     if (accountLayout) adoptLayout(JSON.parse(accountLayout));
   }, [accountLayout]);
+
+  // Quiet hours and keyword alerts, the same way.
+  const accountNotify = user?.notify ? JSON.stringify(user.notify) : "";
+  useEffect(() => {
+    if (accountNotify) adoptNotifyPrefs(JSON.parse(accountNotify));
+  }, [accountNotify]);
 
   // Signed-in only, so it waits for the user: asked from the sign-in screen it
   // was refused, and recording stayed hidden in that tab until a reload.
@@ -468,6 +519,12 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     });
   }, [user, messages, threadMessages, threadRoot, resolvedInvites]);
 
+  // A thread belongs to its channel: leaving the channel (for another one, a
+  // DM or the Friends page) closes it instead of leaving it open beside them.
+  useEffect(() => {
+    if (threadRoot?.channelId && threadRoot.channelId !== activeChannelId) s.setThreadRoot(null);
+  }, [activeChannelId, threadRoot?.channelId]);
+
   // Opening a channel marks it read.
   useEffect(() => {
     if (!activeChannelId) return;
@@ -583,6 +640,7 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
         ...own,
         ...memberFromPublicUser(user, own?.lastSeenAt || (user as any).lastSeenAt || new Date().toISOString()),
         displayName: own?.nickname || user.displayName,
+        avatar: avatarForShownName(user.avatar, user.displayName, own?.nickname),
         avatarUrl: own?.serverAvatarUrl || user.avatarUrl,
       });
     }
@@ -632,14 +690,49 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     return mask;
   }, [user, activeServer, membersById]);
 
+  const [serverDndSettings, setServerDndSettings] = useState<{ serverId: string; gmRoleId: string | null; isDm: boolean } | null>(null);
+  useEffect(() => {
+    const serverId = activeServer?.id;
+    const dndDisabled = activeServer?.disabledModules?.includes("dnd");
+    if (!user || !serverId || serverId === DM_HOME || dndDisabled) {
+      setServerDndSettings(null);
+      return;
+    }
+    let cancelled = false;
+    void apiFetch<{ gmRoleId?: string | null; isDm?: boolean }>(`/api/integrations/dnd/settings?serverId=${encodeURIComponent(serverId)}`)
+      .then((data) => {
+        if (cancelled) return;
+        setServerDndSettings({
+          serverId,
+          gmRoleId: typeof data.gmRoleId === "string" && data.gmRoleId ? data.gmRoleId : null,
+          isDm: Boolean(data.isDm),
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setServerDndSettings(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, activeServer?.id, activeServer?.disabledModules]);
+
+  const hasConfiguredDmRole = Boolean(
+    user &&
+      activeServer &&
+      serverDndSettings?.serverId === activeServer.id &&
+      serverDndSettings.gmRoleId &&
+      membersById.get(user.id)?.roleIds?.[activeServer.id]?.includes(serverDndSettings.gmRoleId),
+  );
   const canManageChannels = hasPermission(myPermissions, Permission.MANAGE_CHANNELS);
+  const isServerDm =
+    canManageChannels ||
+    hasConfiguredDmRole ||
+    Boolean(activeServer && serverDndSettings?.serverId === activeServer.id && serverDndSettings.isDm);
   const canManageServer = hasPermission(myPermissions, Permission.MANAGE_SERVER);
   const canManageRoles = hasPermission(myPermissions, Permission.MANAGE_ROLES);
   const canManageEmojis = hasPermission(myPermissions, Permission.MANAGE_EMOJIS);
-  const canRecordSessions = hasPermission(
-    myPermissions,
-    Permission.RECORD_SESSIONS,
-  );
+  const canRecordSessions =
+    hasPermission(myPermissions, Permission.RECORD_SESSIONS) || hasConfiguredDmRole;
   const canModerate = hasPermission(myPermissions, Permission.MODERATE);
   const canKickMembers = hasPermission(myPermissions, Permission.KICK_MEMBERS);
   const canBanMembers = hasPermission(myPermissions, Permission.BAN_MEMBERS);
@@ -844,11 +937,11 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
     ...s,
     loadServers, loadMembers, loadServerFolders, loadDms, loadFriendsCount, handleAddFriend,
     handleRemoveFriend, handleAcceptFriend, handleBlockUser, handleUnblockUser, loadPrefs,
-    loadChannelPrefs, loadEmojis, loadUnread, markServerRead, setNotifyLevel, markChannelRead,
+    loadChannelPrefs, loadEmojis, loadUnread, markServerRead, markAllRead, setNotifyLevel, markChannelRead,
     jumpToMessageRef, linkedMessageHandledRef, joinServerDirectRef, activeServer, textChannels,
     voiceChannels, serverEvents, reloadEvents, nextEvent, membersById, timeoutTick, setTimeoutTick,
     myTimeoutUntil, myPermissions, canManageChannels, canManageServer, canManageRoles,
-    canManageEmojis, canRecordSessions, canModerate, canKickMembers, canBanMembers,
+    canManageEmojis, canRecordSessions, isServerDm, canModerate, canKickMembers, canBanMembers,
     canViewAuditLog, canPostAnnouncements, canPin, canManageNicknames, canMentionEveryone,
     canCreateServerInvites, canOpenServerSettings, rolesForMember, openProfile,
     openProfileByHandle, roleColorFor, channelLayout, emojiMap, dmUnread, dmUnreadTotal,

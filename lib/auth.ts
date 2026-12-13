@@ -8,11 +8,13 @@
 
 import { normalizeShowcase } from "./achievement-defs";
 import { normalizeLayout } from "./layout-prefs";
+import { normalizeNotifyPrefs } from "./notify-prefs";
 import { markActiveDay } from "./active-days";
 import { clientIp } from "./rate-limit";
 import { bindings } from "./storage";
 import { activeUntil } from "./timeouts";
 import { ensureSchema } from "./schema";
+import { accountsCookieForSignIn } from "./multi-account";
 import {
   isSafeProfileImage,
   normalizePrideBadges,
@@ -25,6 +27,7 @@ import {
   normalizeProfileActivity,
   normalizeProfileStyle,
 } from "./users";
+import { avatarForShownName } from "./avatar-initial";
 
 export { AVATAR_COLORS } from "./users";
 export type { PublicUser } from "./users";
@@ -77,15 +80,17 @@ export interface User {
   ui_mode?: string | null;
   /** JSON from lib/layout-prefs.ts; null is the default layout. */
   layout_prefs?: string | null;
+  /** JSON from lib/notify-prefs.ts; null is no quiet hours and no keywords. */
+  notify_prefs?: string | null;
 }
 
 const USER_COLUMN_NAMES = [
   "id", "username", "display_name", "avatar", "avatar_url", "banner_url", "bio",
   "pronouns", "tagline", "custom_status", "pride_badges", "achievement_showcase", "spotify_activity", "activity", "lastfm_username",
   "social_links", "avatar_frame", "profile_effect", "nameplate", "profile_frame", "profile_style", "color", "is_admin", "can_invite", "status",
-  "custom_css", "custom_theme", "quick_reactions", "hidden_emojis", "email",
+  "custom_css", "custom_theme", "quick_reactions", "hidden_emojis", "disabled_modules", "email",
   "email_prompt_skipped", "created_at", "last_seen_at", "suspended_at", "signup_source",
-  "ui_mode", "layout_prefs",
+  "ui_mode", "layout_prefs", "notify_prefs",
 ] as const;
 
 /** Every column the user serializers read, for `SELECT ${userColumns("u")} …`. */
@@ -121,6 +126,9 @@ function spotifyActivity(value: string | null | undefined): SpotifyActivity | nu
     ...(typeof parsed.isPlaying === "boolean" ? { isPlaying: parsed.isPlaying } : {}),
     ...(typeof parsed.url === "string" && /^https:\/\//i.test(parsed.url) ? { url: parsed.url } : {}),
     ...(typeof parsed.updatedAt === "number" ? { updatedAt: parsed.updatedAt } : {}),
+    // Listen along needs to know the song can be followed; the position is
+    // read by /api/listen when someone actually follows.
+    ...(typeof parsed.trackId === "string" && /^[0-9A-Za-z]{22}$/.test(parsed.trackId) ? { trackId: parsed.trackId } : {}),
   };
 }
 
@@ -163,6 +171,8 @@ function profileFields(user: User) {
     customCss: user.custom_css || null,
     // Instance admins' profile CSS is used as written (see scopeProfileCss).
     customTheme: user.custom_theme || null,
+    // People who came from another Hoffle (docs/federation.md): their home instance.
+    ...(user.signup_source?.startsWith("federation:") ? { home: user.signup_source.slice("federation:".length) } : {}),
   };
 }
 
@@ -221,6 +231,7 @@ export function publicUser(user: User): PublicUser {
     ...(user.signup_source === "guest" ? { isGuest: true } : {}),
     uiMode: user.ui_mode === "simple" ? "simple" : "full",
     layout: normalizeLayout(user.layout_prefs),
+    notify: normalizeNotifyPrefs(user.notify_prefs),
   };
 }
 
@@ -254,6 +265,7 @@ export function memberFromRow(
   return {
     ...profile,
     displayName: nickname || profile.displayName,
+    avatar: avatarForShownName(profile.avatar, profile.displayName, nickname),
     globalName: profile.displayName,
     nickname,
     avatarUrl: serverAvatarUrl || profile.avatarUrl,
@@ -430,8 +442,29 @@ export async function currentSessionId(request: Request): Promise<string | null>
 }
 
 /**
+ * Builds Set-Cookie headers for a new session, updating both the active
+ * `hoffle_session` cookie and the encrypted multi-account `hoffle_accounts` vault.
+ */
+export async function sessionResponseHeaders(
+  db: D1Database,
+  request: Request,
+  userId: string,
+  token: string,
+): Promise<Headers> {
+  const headers = new Headers();
+  headers.append("Set-Cookie", sessionCookie(request, token));
+  try {
+    const accountsCookie = await accountsCookieForSignIn(db, request, userId, token);
+    headers.append("Set-Cookie", accountsCookie);
+  } catch {
+    // Vault update failure never blocks sign-in itself.
+  }
+  return headers;
+}
+
+/**
  * Signs a user in: a new session and the cookie for it. Every way of signing
- * in (password, a second factor, a passkey, a reset link, signing up) ends here.
+ * in (password, a second factor, a passkey, a reset link, signing up, OAuth) ends here.
  */
 export async function signedInResponse(
   db: D1Database,
@@ -441,10 +474,8 @@ export async function signedInResponse(
 ): Promise<Response> {
   await touchUser(db, user.id);
   const token = await createSession(db, user.id, request);
-  return Response.json(
-    { user: publicUser(user), ...extra },
-    { headers: { "Set-Cookie": sessionCookie(request, token) } },
-  );
+  const headers = await sessionResponseHeaders(db, request, user.id, token);
+  return Response.json({ user: publicUser(user), ...extra }, { headers });
 }
 
 export async function destroySession(

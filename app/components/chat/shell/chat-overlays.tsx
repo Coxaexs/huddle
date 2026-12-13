@@ -8,9 +8,10 @@ import { QuickSwitcher, type QuickSwitcherTarget } from "../../quick-switcher";
 import { GroupDmDialog } from "../../group-dm-dialog";
 import { InviteDialog } from "../../invite-dialog";
 import { KeyboardShortcutsDialog } from "../../keyboard-shortcuts-dialog";
+import { HelpDialogHost } from "../../help-dialog-host";
 import { practiceRoll, TutorialPill, WelcomeTutorial } from "../../welcome-tutorial";
 import { ToastContainer } from "../../toast";
-import { AchievementCenter } from "../../achievement-center";
+import { AchievementLayer, BuddyLayer } from "../../optional-layers";
 import { DeviceSwitchPrompt } from "../../device-switch-prompt";
 import { RemoteVoiceAudio } from "../../remote-voice-audio";
 import { SynthJamAudio } from "../../synth-jam-audio";
@@ -31,6 +32,8 @@ import { UserMenuLayer, RailMenuLayer, FolderMenuLayer, ChannelMenuLayer } from 
 import { StreamPreviewPopover } from "../stream-preview-popover";
 import type { ShellRenderState } from "./chat-shell-renderers";
 import { deferred } from "./deferred";
+import { PlayPrompts } from "../../play-prompts";
+import { ListenAlong } from "../../listen-along";
 import { ChannelPermissionsDialog } from "../../channel-permissions-dialog";
 import { DiscordMoveDialog } from "../../discord-move-dialog";
 
@@ -38,7 +41,6 @@ const ProfileCard = deferred(() => import("../../profile-card").then((m) => m.Pr
 const PdfViewer = deferred(() => import("../../pdf-viewer").then((m) => m.PdfViewer));
 const SettingsDialog = deferred(() => import("../../settings-dialog").then((m) => m.SettingsDialog));
 const ServerSettingsDialog = deferred(() => import("../../server-settings-dialog").then((m) => m.ServerSettingsDialog));
-const BlahajBuddy = deferred(() => import("../../blahaj-buddy").then((m) => m.BlahajBuddy));
 
 /** Everything ChatShell layers over the page: voice audio, menus, dialogs, viewers, toasts and the floating stream preview. */
 /** Made less than a day ago: too soon to ask for an email. */
@@ -61,7 +63,7 @@ export function renderChatOverlays(v: ShellRenderState) {
     groupDialog, groupDmMenu, inviteDialog, setInviteDialog, setDms, handleAcceptFriend, handleAddFriend, handleBlockUser,
     handleForwardMessage, handleRemoveFriend, handleShareThemeToChat, handleUnblockUser, hub,
     inDmHome, incomingDmCall, incomingFriendUserIds, leaveGroupDm, leaveServer, lightbox,
-    livingRoom, loadMembers, loadServers, markServerRead, markWelcomeChecked, markdownModalOpen,
+    livingRoom, loadMembers, loadServers, markAllRead, markServerRead, markWelcomeChecked, markdownModalOpen,
     members, membersById, messages, moderateMember, moveMember, disconnectMember, msnContacts, msnTheme,
     musicBotActions, myPermissions, openDm, openProfile, openVoiceChannel, outgoingFriendUserIds,
     pdfViewer, pipDismissed, placeContact, pollDialogOpen, prefFor, presenceOf, profileCardTarget,
@@ -278,6 +280,7 @@ export function renderChatOverlays(v: ShellRenderState) {
         setRailMenu={setRailMenu}
         unread={unread}
         markServerRead={markServerRead}
+        markAllRead={markAllRead}
         folderIdOf={folderIdOf}
         saveServerFolders={saveServerFolders}
         serverFolders={serverFolders}
@@ -398,9 +401,6 @@ export function renderChatOverlays(v: ShellRenderState) {
           onMicTestHold={voice.holdForMicTest}
           screenShareAudio={voice.screenShareAudio}
           onScreenShareAudioChange={voice.setScreenShareAudio}
-          server={inDmHome ? null : activeServer}
-          members={members}
-          canManageServer={canManageServer}
         />
       )}
 
@@ -409,6 +409,7 @@ export function renderChatOverlays(v: ShellRenderState) {
           key={activeServer.id}
           serverId={activeServer.id}
           serverName={activeServer.name}
+          roles={activeServer.roles}
           onDone={() => markWelcomeChecked(activeServer.id)}
           onLeave={() => {
             markWelcomeChecked(activeServer.id);
@@ -613,7 +614,8 @@ export function renderChatOverlays(v: ShellRenderState) {
       )}
 
       <OnboardingDirectoryDialog
-        open={directoryOpen}
+        open={Boolean(directoryOpen)}
+        initialTab={typeof directoryOpen === "string" ? directoryOpen : undefined}
         onClose={() => setDirectoryOpen(false)}
         onServersUpdated={setServers}
         onSelectServer={(serverId, channelId) => {
@@ -628,21 +630,38 @@ export function renderChatOverlays(v: ShellRenderState) {
         open={shortcutsOpen}
         onClose={() => setShortcutsOpen(false)}
       />
+      <HelpDialogHost
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+        onOpenTutorial={() => {
+          setSettingsOpen(false);
+          setTutorial({ page: 0, folded: false });
+        }}
+      />
 
       <PollDialog
         open={pollDialogOpen}
         onClose={() => setPollDialogOpen(false)}
-        onSubmit={async (question, options, isPrivate) => {
+        onSubmit={async (question, options, isPrivate, grid) => {
           if (!activeChannelId) return;
           try {
             await apiFetch("/api/polls", {
               method: "POST",
-              body: JSON.stringify({
-                channelId: activeChannelId,
-                question,
-                options,
-                isPrivate,
-              }),
+              body: JSON.stringify(
+                grid
+                  ? {
+                      channelId: activeChannelId,
+                      question,
+                      kind: "when2meet",
+                      grid,
+                      isPrivate,
+                    }
+                  : {
+                      channelId: activeChannelId,
+                      question,
+                      options,
+                      isPrivate,
+                    },
+              ),
             });
           } catch (err) {
             setNotice(err instanceof Error ? err.message : "Failed to create poll");
@@ -685,9 +704,11 @@ export function renderChatOverlays(v: ShellRenderState) {
         composerRef={composerRef}
       />
 
-      <BlahajBuddy onRollCommand={(command) => void runCommand(command)} />
+      <BuddyLayer onRollCommand={(command) => void runCommand(command)} />
       <ToastContainer />
-      <AchievementCenter userId={user?.id ?? null} />
+      <AchievementLayer userId={user?.id ?? null} />
+      {user && <ListenAlong />}
+      {user && <PlayPrompts />}
       <DeviceSwitchPrompt
         inCall={Boolean(voice.channelId)}
         activeMicrophone={voice.activeMicrophone}

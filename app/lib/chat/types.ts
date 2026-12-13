@@ -30,6 +30,8 @@ export interface Message {
   time: string;
   /** Your own message, shown before the server has it; its id starts with "pending-". */
   pending?: boolean;
+  /** End-to-end encryption status for DM messages decrypted on this device. */
+  e2ee?: "decrypted" | "undecryptable";
   /** Image descriptions by image URL. */
   imageAlts?: Record<string, string>;
   /** ISO timestamp, used to group bursts of messages from the same author. */
@@ -82,6 +84,8 @@ export interface Message {
     followedFrom?: { serverId: string; serverName: string; channelId: string; channelName: string; messageId: string };
     /** Voice messages: length, a precomputed waveform (0–100 bars), and the transcript once someone asked for it. */
     voice?: { durationMs?: number; waveform?: number[]; transcript?: string };
+    /** In-character identity overlay while keeping real user attribution intact. */
+    ic?: { name: string; portraitUrl?: string | null; color?: string | null };
     /** Theme share cards */
     themeShare?: Theme;
     /** A Messenger-style nudge: shakes the recipient's window. */
@@ -92,10 +96,24 @@ export interface Message {
     wink?: string;
     /** A conversation game (lib/games.ts), played inside this message. */
     game?: GameState;
+    /** A Play together invite into a real game (lib/play-together.ts). */
+    play?: import("@/lib/play-together").PlayInvite;
+    /** A "Join the Jam" card: a Spotify Jam invite link (app/api/(features)/listen). */
+    jam?: { host: { id: string; name: string }; url: string };
+    /** A "listen along with me" invite (app/api/(features)/listen). */
+    listen?: {
+      host: { id: string; name: string };
+      song: string;
+      artist: string;
+      albumArt?: string;
+      trackId: string;
+    };
     /** Sent automatically while its author was away (MSN auto-message). */
     autoReply?: boolean;
     /** Poll cards. */
     pollId?: string;
+    pollKind?: "standard" | "when2meet";
+    grid?: { days: string[]; slots: string[]; timezone?: string };
     /** /ask answers: the web results the answer cites. */
     sources?: Array<{ title: string; url: string }>;
     question?: string;

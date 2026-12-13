@@ -199,8 +199,12 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
     this.analysis = 0;
     this.analysisPeriod = UNVOICED_PERIOD;
 
+    // A character's voice: every sound moved by the same semitones (null: tune to notes).
+    this.fixed = null;
+
     this.port.onmessage = (event) => {
       const data = event.data || {};
+      if ("fixed" in data) this.fixed = Number.isFinite(data.fixed) ? Math.max(-7, Math.min(7, data.fixed)) : null;
       if (typeof data.strength === "number") this.strength = Math.max(0, Math.min(1, data.strength));
       if ("scale" in data) {
         this.scale = Array.isArray(data.scale) && data.scale.length ? new Set(data.scale.map((pc) => ((pc % 12) + 12) % 12)) : null;
@@ -417,6 +421,9 @@ class PitchTuneProcessor extends AudioWorkletProcessor {
     }
     this.shift += (target - this.shift) * this.retune;
     if (!this.voiced && Math.abs(this.shift) < 0.002) this.shift = 0;
+    // A character's voice keeps one shift throughout; the detector above still
+    // gives the grains their period, which keeps the voice's own formants.
+    if (this.fixed !== null) this.shift = this.fixed;
     this.ratio = Math.pow(2, this.shift / 12);
   }
 

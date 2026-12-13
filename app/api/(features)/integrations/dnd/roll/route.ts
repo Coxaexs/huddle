@@ -2,7 +2,8 @@ import { currentUser, unauthorized } from "@/lib/auth";
 import { channelAccess } from "@/lib/access";
 import { channelKindInfo } from "@/lib/channel-kinds";
 import { channelAudience } from "@/lib/dms";
-import { publishMessage, publishMessageEvent } from "@/lib/hub-client";
+import { publishMessage, publishMessageEvent, dndTable } from "@/lib/hub-client";
+import { resolveCheckCommand } from "@/lib/dnd-skills";
 import { can, Permission } from "@/lib/permissions";
 import { limitUser, WRITE_RATE_LIMITS } from "@/lib/rate-limit";
 import { blockIfTimedOut } from "@/lib/timeouts";
@@ -17,7 +18,7 @@ import { DICE_STYLE_WORDS, resolveDiceStyle } from "@/lib/dice-styles";
 import { randomDie, randomSeed } from "@/lib/fair-dice";
 import { parseRouse, parseV5 } from "@/lib/v5-dice";
 import { rollRouse, rollV5 } from "@/lib/v5-roll";
-import { getGameSystem, rollBot } from "@/lib/dnd-rules";
+import { getGameSystem, rollBot, serverDmUserIds } from "@/lib/dnd-rules";
 import { notifyDndTable, rollFaces } from "@/lib/dnd-table";
 
 export const dynamic = "force-dynamic";
@@ -171,6 +172,7 @@ export function resolveRoll(
     dice: diceEvents,
     modifier,
     total,
+    ...(label ? { label } : {}),
     roller: { id: user.id, displayName: user.display_name },
     rollType: advantage
       ? "advantage"
@@ -211,7 +213,9 @@ export async function POST(request: Request) {
     texture?: string;
   };
   const commandWord = (body.command || "").match(/^\/([a-z]+)/i)?.[1]?.toLowerCase() || "roll";
-  const isSecret = ["gmroll", "blindroll", "gmv"].includes(commandWord);
+  const isBlind = commandWord === "blindroll";
+  const isSelfSecret = ["gmroll", "gmv"].includes(commandWord);
+  const isSecret = isBlind || isSelfSecret;
   // Vampire: The Masquerade 5th edition: a d10 pool with Hunger dice, or a Rouse check.
   const isV5 = ["v", "vroll", "vtm", "gmv"].includes(commandWord);
   const isRouse = commandWord === "rouse";
@@ -321,6 +325,16 @@ export async function POST(request: Request) {
   input = remainingTokens.join(" ").trim();
   if (!input && !isRouse) input = rawInput; // Fallback if user only typed theme name
 
+  let resolvedInitiative = false;
+  if (!isV5 && !isRouse && !/\d*d\d+/i.test(input)) {
+    const { character } = await dndTable({ op: "character-get", userId: user.id }).catch(() => ({ character: null }));
+    const check = resolveCheckCommand(input, character ?? null);
+    if (check) {
+      input = `${check.expression} ${check.label}`;
+      resolvedInitiative = Boolean(check.isInitiative);
+    }
+  }
+
   const rawTheme =
     parsedTheme ||
     (body.theme && allowedThemes.includes(body.theme.toLowerCase()) ? body.theme.toLowerCase() : "default");
@@ -393,11 +407,20 @@ export async function POST(request: Request) {
   const textChannelId = body.textChannelId?.slice(0, 64) || "";
   // V5 dice always answer as the Storyteller; at a Vampire table every roll does.
   let storyteller = isV5 || isRouse;
+  let blindDmIds: string[] = [];
   if (db) {
     await ensureSchema(db);
-    if (!storyteller && (textChannelId || voiceChannelId)) {
-      const serverId = (await findChannel(db, textChannelId || voiceChannelId))?.server_id;
-      if (serverId) storyteller = (await getGameSystem(db, serverId)) === "vtm5";
+    const lookupChannelId = textChannelId || voiceChannelId;
+    const serverId = lookupChannelId ? (await findChannel(db, lookupChannelId))?.server_id ?? null : null;
+    if (!storyteller && serverId) {
+      storyteller = (await getGameSystem(db, serverId)) === "vtm5";
+    }
+    if (isBlind && serverId) {
+      try {
+        blindDmIds = await serverDmUserIds(db, serverId);
+      } catch {
+        blindDmIds = [];
+      }
     }
 
     // Publish to the voice room (if you're in one), so people on the stage
@@ -419,7 +442,9 @@ export async function POST(request: Request) {
             )
             .bind(recording.id, user.id)
             .first<{ decision: string }>();
-          if (consent?.decision === "accepted") {
+          // Everyone in a GM-started recording is in it (late joiners have no
+          // row yet) unless they left it.
+          if (consent?.decision !== "declined" && consent?.decision !== "withdrawn") {
             await db
               .prepare(
                 `INSERT INTO recording_dice_events
@@ -462,6 +487,38 @@ export async function POST(request: Request) {
         await publishMessageEvent(textChannelId, { t: "dice-roll", roll: shared });
       }
     }
+
+    if (isBlind && !body.preview) {
+      const blindCard = { ...fullCard, blind: true, verified: true };
+      const targetChannel = textChannelId || voiceChannelId;
+      if (serverId && targetChannel) {
+        try {
+          await db
+            .prepare(
+              `INSERT OR REPLACE INTO blind_rolls (seed, server_id, channel_id, roller_id, card_json, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(
+              roll.animationSeed,
+              serverId,
+              targetChannel,
+              user.id,
+              JSON.stringify(blindCard),
+              Date.now(),
+            )
+            .run();
+        } catch {
+          // Ignore on partial DB test mocks.
+        }
+      }
+      if (blindDmIds.length > 0 && targetChannel) {
+        await publishMessageEvent(
+          targetChannel,
+          { t: "blind-roll", channelId: targetChannel, seed: roll.animationSeed, card: blindCard },
+          blindDmIds,
+        );
+      }
+    }
   }
 
   // The D&D companion logs it on the roller's sheet, its Discord log and the bard.
@@ -472,25 +529,37 @@ export async function POST(request: Request) {
       expression: roll.expression,
       total,
       modifier,
+      ...(label ? { label } : {}),
+      rollType: roll.rollType,
       dice: rollFaces(roll),
     });
   }
 
-  if (isSecret) text = `${label ? `${label}: ` : ""}rolled in secret, behind the ${storyteller ? "Storyteller's" : "DM"} screen.`;
+  if (isSecret) {
+    text = isBlind
+      ? `${label ? `${label}: ` : ""}rolled blindly — only the ${storyteller ? "Storyteller" : "DM"} sees the result.`
+      : `${label ? `${label}: ` : ""}rolled in secret, behind the ${storyteller ? "Storyteller's" : "DM"} screen.`;
+  }
   const payload = isSecret
     ? {
         type: "roll",
-        name: "Secret roll",
+        name: isBlind ? "Blind roll" : "Secret roll",
         label: label || undefined,
         roller: user.display_name,
         rollerId: user.id,
         secret: true,
-        // Lets the roller's own browser find the result it was sent below.
+        ...(isBlind ? { blind: true } : {}),
+        // Lets the roller's own browser (or DMs for /blindroll) find the result.
         rollSeed: roll.animationSeed,
       }
     : fullCard;
-  // Only the roller gets this; their browser keeps it to show them their card.
-  const secretCard = isSecret ? { ...fullCard, verified: true } : undefined;
+  const rollerIsDm = isBlind ? blindDmIds.includes(user.id) : true;
+  // For /gmroll only the roller gets secretCard; for /blindroll ONLY a DM gets it.
+  const secretCard =
+    isSecret && (!isBlind || rollerIsDm)
+      ? { ...fullCard, ...(isBlind ? { blind: true } : {}), verified: true }
+      : undefined;
+  const replyRoll = isBlind && !rollerIsDm ? shared : roll;
 
   // The card is written here, by the server that rolled, and marked verified.
   // A browser can still post a lookalike through /api/messages, but it can
@@ -503,12 +572,12 @@ export async function POST(request: Request) {
       ...rollBot(storyteller),
     });
     if (posted instanceof Response) return posted;
-    return Response.json({ text, kind: "dnd", payload: { ...payload, verified: true }, roll, secretCard, posted: true, message: posted });
+    return Response.json({ text, kind: "dnd", payload: { ...payload, verified: true }, roll: replyRoll, secretCard, posted: true, message: posted, ...(resolvedInitiative ? { isInitiative: true } : {}) });
   }
 
   // Who answers, for the browser that posts this card itself.
   const { author, avatar } = rollBot(storyteller);
-  return Response.json({ text, kind: "dnd", payload, roll, secretCard, bot: { author, avatar } });
+  return Response.json({ text, kind: "dnd", payload, roll: replyRoll, secretCard, bot: { author, avatar }, ...(resolvedInitiative ? { isInitiative: true } : {}) });
 }
 
 
@@ -521,8 +590,9 @@ async function postVerifiedRoll(
 ): Promise<Response | ReturnType<typeof publicMessage>> {
   const access = await channelAccess(db, channelId, user, { need: [Permission.SEND_MESSAGES] });
   if (!access.ok) return access.response;
-  if (!access.channel.isDm && !channelKindInfo(access.channel.kind).text) {
-    return Response.json({ error: "Roll in a text channel." }, { status: 400 });
+  const chKind = channelKindInfo(access.channel.kind);
+  if (!access.channel.isDm && !chKind.text && !chKind.voice) {
+    return Response.json({ error: "Roll in a text or voice channel." }, { status: 400 });
   }
   if (!access.channel.isDm) {
     const timedOut = await blockIfTimedOut(db, channelId, user.id);

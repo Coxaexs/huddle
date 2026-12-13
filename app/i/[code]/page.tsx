@@ -4,10 +4,11 @@ import { InvitePage, inviteLang, inviteMetaText } from "../../components/invite-
 import { APP_URL } from "../../components/site-chrome";
 import { isLandingHost } from "../../lib/landing-host";
 import { loadInvitePreview } from "@/lib/invite-preview";
+import { remoteJoinableInvite } from "@/lib/federation-join";
 import { ensureSchema } from "@/lib/schema";
 import { bindings } from "@/lib/storage";
 
-type Params = { params: Promise<{ code: string }> };
+type Params = { params: Promise<{ code: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> };
 
 async function preview(code: string) {
   const db = bindings().DB;
@@ -60,11 +61,25 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
-export default async function InviteRoute({ params }: Params) {
+/** The "join with your Hoffle account" form, when this invite's server takes people from other Hoffles. */
+async function remoteJoin(code: string, base: string, error: string | null) {
+  const db = bindings().DB;
+  if (!db) return null;
+  const invite = await remoteJoinableInvite(db, code).catch(() => null);
+  if (!invite) return null;
+  // Relative on the app's own host: /hangout/i/X and /i/X both land on the app's API.
+  const action = base ? `${base}/api/federation/start` : "../api/federation/start";
+  return { action, code: invite.code, error: error ? error.slice(0, 200) : null };
+}
+
+export default async function InviteRoute({ params, searchParams }: Params) {
   const { code } = await params;
+  const query = (await searchParams) ?? {};
   const found = await preview(code);
   const base = await appBase();
   const lang = inviteLang((await headers()).get("accept-language"));
   const joinUrl = `${base}/?invite=${encodeURIComponent(found?.code || code)}`;
-  return <InvitePage preview={found} joinUrl={joinUrl} appUrl={base || "/"} lang={lang} />;
+  const error = typeof query.federationError === "string" ? query.federationError : null;
+  const remote = found ? await remoteJoin(found.code, base, error) : null;
+  return <InvitePage preview={found} joinUrl={joinUrl} appUrl={base || "/"} lang={lang} remote={remote} />;
 }

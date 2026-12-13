@@ -5,6 +5,7 @@
  * decides whether the channel takes messages, holds a voice call, or restricts
  * posting. See `lib/channel-kinds.ts` for those rules.
  */
+import type { RolePickInfo } from "./role-picker";
 import { DM_SERVER_ID } from "./schema";
 import { serversWithMusicBot, serversWithPlayerBot } from "./music-bot";
 import { channelKindInfo, isChannelKind, type ChannelKind } from "./channel-kinds";
@@ -56,6 +57,9 @@ interface RoleRow {
   icon?: string | null;
   permissions: number;
   position: number;
+  pick_order?: number | null;
+  pick_emoji?: string | null;
+  pick_note?: string | null;
 }
 
 export interface ServerRow {
@@ -76,6 +80,7 @@ export interface ServerRow {
   vanity_code?: string | null;
   everyone_permissions?: number;
   web_public?: number;
+  discover_category?: string | null;
 }
 
 export interface PublicChannel {
@@ -121,6 +126,8 @@ export interface PublicRole {
   icon?: string | null;
   permissions: number;
   position: number;
+  /** Members can pick this role for themselves (lib/role-picker.ts). */
+  pick?: RolePickInfo | null;
 }
 
 export interface PublicServer {
@@ -133,10 +140,13 @@ export interface PublicServer {
   iconUrl?: string | null;
   bannerUrl?: string | null;
   ownerId: string | null;
+  /** When the server was made (ISO). The profile card shows its month and year. */
+  createdAt?: string;
   isPublic?: boolean;
   description?: string;
   disabledModules?: string[];
   raidMode?: boolean;
+  discoverCategory?: string;
   /** 0 none, 1 verified email, 2 + account 5 min old, 3 + member 10 min (lib/verification-level.ts). */
   verificationLevel?: number;
   /** The server's custom invite code, if it set one. */
@@ -312,7 +322,7 @@ export async function listServers(
     ),
     scoped(
       (filter) =>
-        `SELECT id, server_id, name, color, icon, permissions, position
+        `SELECT id, server_id, name, color, icon, permissions, position, pick_order, pick_emoji, pick_note
            FROM roles WHERE server_id != ?1 AND ${filter}
           ORDER BY position DESC, name ASC`,
     ),
@@ -365,6 +375,10 @@ export async function listServers(
       icon: row.icon || null,
       permissions: row.permissions,
       position: row.position,
+      pick:
+        row.pick_order === null || row.pick_order === undefined
+          ? null
+          : { order: row.pick_order, emoji: row.pick_emoji || "", note: row.pick_note || "" },
     });
     rolesByServer.set(row.server_id, list);
   }
@@ -385,6 +399,7 @@ export async function listServers(
       iconUrl: server.icon_url || null,
       bannerUrl: server.banner_url || null,
       ownerId: server.created_by,
+      ...(server.created_at ? { createdAt: server.created_at } : {}),
       ...(server.is_public !== undefined ? { isPublic: Boolean(server.is_public) } : {}),
       ...(server.description !== undefined ? { description: server.description || "" } : {}),
       ...(server.disabled_modules !== undefined ? { disabledModules } : {}),
@@ -393,6 +408,7 @@ export async function listServers(
       ...(server.vanity_code !== undefined ? { vanityCode: server.vanity_code || null } : {}),
       ...(server.everyone_permissions !== undefined ? { everyonePermissions: server.everyone_permissions || 0 } : {}),
       ...(server.web_public !== undefined ? { webPublic: Boolean(server.web_public) } : {}),
+      ...(server.discover_category ? { discoverCategory: server.discover_category } : {}),
       musicBot: musicBotServers.has(server.id),
       playerBot: playerBotServers.has(server.id),
       channels: channelsByServer.get(server.id) || [],

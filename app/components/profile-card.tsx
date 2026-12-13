@@ -1,5 +1,6 @@
 "use client";
 
+import { useModuleOn } from "@/app/lib/modules";
 import { useEffect, useRef } from "react";
 import type { PublicRole } from "@/lib/servers";
 import { bannerBackground, type Member } from "@/lib/users";
@@ -7,8 +8,9 @@ import { Avatar } from "./avatar";
 import { PrideBadges } from "./pride-badges";
 import { scopeProfileCss } from "@/lib/themes";
 import { StyledText } from "./message-body";
-import { AvatarDecoration, ProfileEffect, ProfileFrameArt } from "./cosmetics";
+import { AvatarDecoration, ProfileEffect, ProfileFrameArt } from "./cosmetics-lite";
 import { cardLook, useCardPointer } from "../lib/profile-look";
+import { useI18n } from "../lib/i18n-context";
 import { CardBackdrop, CardChrome, StyledName } from "./profile-style-parts";
 
 interface ProfileCardProps {
@@ -21,11 +23,11 @@ interface ProfileCardProps {
   onClose: () => void;
 }
 
-function memberSince(iso: string | undefined): string {
+function memberSince(iso: string | undefined, locale: string): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleDateString(undefined, {
+  return date.toLocaleDateString(locale, {
     year: "numeric",
     month: "long",
     day: "numeric",
@@ -41,6 +43,8 @@ export function ProfileCard({
   onMessage,
   onClose,
 }: ProfileCardProps) {
+  const { t, locale } = useI18n();
+  const cosmeticsOn = useModuleOn("cosmetics");
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -50,7 +54,7 @@ export function ProfileCard({
   }, [onClose]);
 
   const nameColor = roles[0]?.color;
-  const since = memberSince(member.createdAt);
+  const since = memberSince(member.createdAt, locale);
   const safeScopeId = member.id.replace(/[^a-zA-Z0-9_-]/g, "_");
   const hostRef = useRef<HTMLDivElement>(null);
   const look = cardLook(member.profileStyle, member.color);
@@ -65,7 +69,7 @@ export function ProfileCard({
     >
       <div ref={hostRef} className={`pframe-host ${look.host}`} style={look.style}>
       <div
-        className={`profile-card user-profile-scoped-${safeScopeId}${member.profileFrame && member.profileFrame !== "none" ? ` profile-frame-${member.profileFrame}` : ""}${look.card ? ` ${look.card}` : ""}`}
+        className={`profile-card user-profile-scoped-${safeScopeId}${cosmeticsOn && member.profileFrame && member.profileFrame !== "none" ? ` profile-frame-${member.profileFrame}` : ""}${look.card ? ` ${look.card}` : ""}`}
         data-user-profile={member.id}
         data-has-custom-css={Boolean(member.customCss && member.customCss.trim())}
         onClick={(event) => event.stopPropagation()}
@@ -89,12 +93,12 @@ export function ProfileCard({
           type="button"
           className="profile-close"
           onClick={onClose}
-          aria-label="Close profile"
+          aria-label={t("chat.profileCard.closeAria")}
         >
           ×
         </button>
 
-        <div className={`profile-card-avatar-wrap avatar-frame-${member.avatarFrame || "none"}`}>
+        <div className={`profile-card-avatar-wrap avatar-frame-${(cosmeticsOn && member.avatarFrame) || "none"}`}>
           <Avatar
             className="profile-avatar"
             avatar={member.avatar}
@@ -109,13 +113,13 @@ export function ProfileCard({
             <strong style={{ color: nameColor || undefined }}>
               <StyledName name={member.displayName} style={member.profileStyle} live />
             </strong>
-            {member.isAdmin && <span className="profile-badge owner">OWNER</span>}
+            {member.isAdmin && <span className="profile-badge owner">{t("chat.profileCard.owner")}</span>}
             <PrideBadges badges={member.prideBadges} compact />
             <span className={`profile-status ${online ? "online" : ""}`}>
-              {online ? "Online" : "Offline"}
+              {online ? t("chat.profileCard.online") : t("chat.profileCard.offline")}
             </span>
           </div>
-          <div className="profile-handle">@{member.username}</div>
+          <div className="profile-handle">@{member.username}{member.home ? `@${member.home}` : ""}</div>
           {member.tagline && (
             <div className="profile-tagline" title={member.tagline}>
               {member.tagline}
@@ -127,7 +131,7 @@ export function ProfileCard({
 
           {roles.length > 0 && (
             <div className="profile-section">
-              <span className="profile-label">Roles</span>
+              <span className="profile-label">{t("chat.profileCard.roles")}</span>
               <div className="profile-roles">
                 {roles.map((role) => (
                   <span
@@ -151,13 +155,13 @@ export function ProfileCard({
 
           {since && (
             <div className="profile-section">
-              <span className="profile-label">Member since</span>
+              <span className="profile-label">{t("chat.profileCard.memberSince")}</span>
               <div>{since}</div>
             </div>
           )}
 
           <button type="button" className="profile-message" onClick={onMessage}>
-            {isSelf ? "Note to Self" : "Message"}
+            {isSelf ? t("chat.profileCard.noteToSelf") : t("chat.profileCard.message")}
           </button>
         </div>
       </div>

@@ -1,0 +1,47 @@
+/* "Finish setting up" (app/components/setup-assistant.tsx). Uses the app's theme variables. */
+.sa-page { height: 100vh; height: 100dvh; overflow-y: auto; padding: 40px 20px 80px; background: var(--paper, #14121c); color: var(--ink, #eee); }
+.sa { max-width: 820px; margin: 0 auto; display: grid; gap: 18px; font-size: 15px; line-height: 1.55; }
+.sa-embedded { max-width: none; }
+.sa-head h1 { font-family: var(--font-display, Georgia, serif); font-size: clamp(28px, 4vw, 40px); line-height: 1.1; margin: 0; }
+.sa-head p { margin: 10px 0 0; opacity: .8; max-width: 60ch; }
+.sa-step { border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 18px; background: var(--panel, rgba(255,255,255,.03)); padding: 18px 20px; }
+.sa-step.is-done { border-color: color-mix(in srgb, #3ccf9e 55%, transparent); }
+.sa-step > header { display: flex; align-items: center; gap: 10px; }
+.sa-step h2 { flex: 1; margin: 0; font-size: 18px; font-weight: 700; }
+.sa-num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--lavender, #7b63e6); color: #fff; font-weight: 800; font-size: 14px; flex: none; }
+.sa-step.is-done .sa-num { background: #3ccf9e; color: #10271f; }
+.sa-icon { opacity: .7; display: grid; }
+.sa-badge { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 999px; background: rgba(255,255,255,.08); }
+.sa-badge.ok { background: rgba(60,207,158,.18); color: #3ccf9e; }
+.sa-body { margin-top: 12px; display: grid; gap: 10px; }
+.sa-body p { margin: 0; }
+.sa-ok { color: #3ccf9e; font-weight: 600; }
+.sa-error { color: #ff6f7d; font-weight: 600; }
+.sa-muted { opacity: .7; font-size: 14px; }
+.sa-label { font-size: 13px; font-weight: 700; opacity: .8; }
+.sa-cards { display: grid; gap: 12px; }
+@media (min-width: 720px) { .sa-cards { grid-template-columns: 1fr 1fr; } .sa-card-wide { grid-column: 1 / -1; } }
+.sa-card { border: 1px solid var(--line, rgba(255,255,255,.12)); border-radius: 14px; padding: 14px; display: grid; gap: 8px; align-content: start; }
+.sa-card h3 { margin: 0; font-size: 15px; font-weight: 700; }
+.sa-card p { font-size: 14px; }
+.sa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 10px; background: var(--lavender, #7b63e6); color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; text-decoration: none; width: max-content; max-width: 100%; }
+.sa-btn:disabled { opacity: .5; cursor: default; }
+.sa-btn-ghost { background: transparent; color: inherit; border: 1px solid var(--line, rgba(255,255,255,.2)); }
+.sa-link { display: inline-flex; align-items: center; gap: 6px; color: var(--lavender, #a993ff); font-weight: 600; width: max-content; }
+.sa-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.sa-row input, .sa-row textarea, .sa-grid2 input { flex: 1; min-width: 200px; height: 38px; border-radius: 10px; border: 1px solid var(--line, rgba(255,255,255,.2)); background: rgba(0,0,0,.2); color: inherit; padding: 0 12px; font: inherit; }
+.sa-row textarea { height: auto; padding: 8px 12px; font-family: ui-monospace, monospace; }
+.sa-grid2 { display: grid; gap: 10px; }
+@media (min-width: 640px) { .sa-grid2 { grid-template-columns: 1fr 1fr; } }
+.sa-grid2 label { display: grid; gap: 4px; font-size: 13px; font-weight: 700; }
+.sa-copyline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sa-copyline code { padding: 6px 10px; border-radius: 8px; background: rgba(0,0,0,.3); font-size: 14px; word-break: break-all; }
+.sa-log { margin: 0; padding: 10px; border-radius: 10px; background: rgba(0,0,0,.35); font-size: 12px; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+.sa-choices { display: grid; gap: 8px; }
+@media (min-width: 640px) { .sa-choices { grid-template-columns: repeat(3, 1fr); } }
+.sa-choice { text-align: left; display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line, rgba(255,255,255,.2)); cursor: pointer; }
+.sa-choice.is-on { border-color: var(--lavender, #7b63e6); background: color-mix(in srgb, var(--lavender, #7b63e6) 18%, transparent); }
+.sa-choice small { opacity: .7; font-size: 12px; }
+.sa-check { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.sa-foot { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.sa-loading { display: grid; place-items: center; padding: 40px; }

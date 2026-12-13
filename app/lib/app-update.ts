@@ -46,6 +46,8 @@ export interface DesktopUpdates {
   install(): void;
   /** Opens the download page in the browser (for "manual"). */
   download(): void;
+  /** Looks for a newer version now; apps from before 2.2.1 can't be asked. */
+  check(): void;
 }
 
 interface ElectronUpdates {
@@ -53,11 +55,13 @@ interface ElectronUpdates {
   onChange?: (callback: (state: unknown) => void) => () => void;
   install?: () => void;
   download?: () => void;
+  check?: () => void;
 }
 
 interface TauriApi {
   core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
   event?: { listen?: (name: string, handler: (event: { payload: unknown }) => void) => Promise<() => void> };
+  shell?: { open?: (url: string) => Promise<void> };
 }
 
 function asUpdate(value: unknown): DesktopUpdate | null {
@@ -80,6 +84,7 @@ export function desktopUpdates(): DesktopUpdates | null {
       }),
       install: () => electron.install!(),
       download: () => electron.download?.(),
+      check: () => electron.check?.(),
     };
   }
   const invoke = scope.__TAURI__?.core?.invoke;
@@ -98,7 +103,16 @@ export function desktopUpdates(): DesktopUpdates | null {
         return () => { gone = true; off?.(); };
       },
       install: () => void invoke("update_install").catch(() => undefined),
-      download: () => undefined,
+      check: () => undefined,
+      download() {
+        const target = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+          ? "mac-lite"
+          : "windows-lite";
+        const url = `https://hoffle.online/download/${target}`;
+        const open = scope.__TAURI__?.shell?.open;
+        if (open) void open(url).catch(() => window.open(url, "_blank", "noopener,noreferrer"));
+        else window.open(url, "_blank", "noopener,noreferrer");
+      },
     };
   }
   return null;

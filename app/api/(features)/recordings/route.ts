@@ -4,6 +4,7 @@ import {
   publishMessageEvent,
   publishRecordingState,
 } from "@/lib/hub-client";
+import { hasConfiguredGmRole } from "@/lib/dnd-rules";
 import { can, Permission } from "@/lib/permissions";
 import {
   activeRecording,
@@ -14,12 +15,14 @@ import {
   recordingState,
   safeScene,
   type RecordingRow,
+  recorderPost,
 } from "@/lib/recording";
 import { ensureSchema } from "@/lib/schema";
 import { findChannel, isServerMember } from "@/lib/servers";
 import { bindings } from "@/lib/storage";
 import { featureFlags } from "@/lib/features";
 import type { RecordingScene, RecordingState } from "@/lib/protocol";
+import { normalizeEdit } from "@/lib/recording-timeline";
 
 export const dynamic = "force-dynamic";
 
@@ -38,12 +41,21 @@ async function publish(db: D1Database, row: RecordingRow): Promise<RecordingStat
   return state;
 }
 
+async function canRecordServer(
+  db: D1Database,
+  userId: string,
+  serverId: string,
+): Promise<boolean> {
+  if (await can(db, userId, serverId, Permission.RECORD_SESSIONS)) return true;
+  return hasConfiguredGmRole(db, userId, serverId);
+}
+
 async function controllerAllowed(
   db: D1Database,
   userId: string,
   row: RecordingRow,
 ): Promise<boolean> {
-  return can(db, userId, row.server_id, Permission.RECORD_SESSIONS);
+  return canRecordServer(db, userId, row.server_id);
 }
 
 /** Active state for a room, or a completed-session summary by id. */
@@ -144,13 +156,17 @@ export async function POST(request: Request) {
     lockedSpeakerId?: string | null;
     eventId?: string;
     atMs?: number;
+    edit?: unknown;
+    outputs?: Array<Record<string, unknown>>;
+    filename?: string;
+    token?: string;
   };
 
   if (body.action === "setup") {
     const channelId = body.channelId?.slice(0, 64) || "";
     const channel = await findChannel(db, channelId);
     if (!channel || channel.kind !== "voice") return error("Choose a voice room.", 400);
-    if (!(await can(db, user.id, channel.server_id, Permission.RECORD_SESSIONS))) {
+    if (!(await canRecordServer(db, user.id, channel.server_id))) {
       return error("You do not have permission to record sessions here.", 403);
     }
     if (await activeRecording(db, channelId)) {
@@ -237,19 +253,23 @@ export async function POST(request: Request) {
           now,
           now,
         ),
+      // Only someone who may record here (a GM) gets this far, so the room is
+      // in from the start: nobody is asked one by one. The banner shows the
+      // recording to everyone, and anyone can still leave it (decline/withdraw).
       ...selected.map((participant) =>
         db
           .prepare(
             `INSERT INTO recording_participants
-               (session_id, user_id, display_name, required, decision)
-             VALUES (?, ?, ?, 1, 'pending')`,
+               (session_id, user_id, display_name, required, decision, decided_at)
+             VALUES (?, ?, ?, 1, 'accepted', ?)`,
           )
-          .bind(id, participant.id, participant.displayName),
+          .bind(id, participant.id, participant.displayName, now),
       ),
     ]);
     const row = (await findRecording(db, id))!;
     await appendRecordingEvent(db, row, "setup", user.id, {
       participantCount: selected.length,
+      consent: "started-by-gm",
       resolution,
       frameRate,
       theme,
@@ -275,22 +295,39 @@ export async function POST(request: Request) {
       )
       .bind(row.id, user.id)
       .first();
-    if (!participant) return error("You are not selected for this recording.", 403);
-
     const now = new Date().toISOString();
-    await db
-      .prepare(
-        `UPDATE recording_participants
-            SET decision = ?, decided_at = ?
-          WHERE session_id = ? AND user_id = ?`,
-      )
-      .bind(decision, now, row.id, user.id)
-      .run();
+    if (participant) {
+      await db
+        .prepare(
+          `UPDATE recording_participants
+              SET decision = ?, decided_at = ?
+            WHERE session_id = ? AND user_id = ?`,
+        )
+        .bind(decision, now, row.id, user.id)
+        .run();
+    } else {
+      // Someone who joined the room after setup is recorded too (the capture
+      // takes everyone in the room but those who opted out); let them opt out.
+      const live = await hubState();
+      const here = (live?.voice[row.channel_id] || []).find(
+        (person) => person.id === user.id && !person.bot && !person.recorder,
+      );
+      if (!here) return error("Join the recorded room first.", 403);
+      await db
+        .prepare(
+          `INSERT INTO recording_participants
+             (session_id, user_id, display_name, required, decision, decided_at)
+           VALUES (?, ?, ?, 0, ?, ?)`,
+        )
+        .bind(row.id, user.id, here.displayName, decision, now)
+        .run();
+    }
     await appendRecordingEvent(db, row, `consent.${decision}`, user.id);
 
-    // Withdrawal is fail-closed: stop writing immediately, but keep voice live.
+    // Leaving is fail-closed: stop writing immediately, but keep voice live.
+    // The director resumes without them (the capture skips anyone who left).
     if (
-      decision === "withdrawn" &&
+      (decision === "withdrawn" || decision === "declined") &&
       (row.status === "recording" || row.status === "countdown")
     ) {
       const accumulated = elapsedMs(row);
@@ -368,6 +405,78 @@ export async function POST(request: Request) {
     return Response.json({ ok: true });
   }
 
+  // ── Remaking the video afterwards from the timeline ───────────────────────
+  if (body.action === "edit-save") {
+    if (row.status !== "completed") return error("Edit a recording once it is complete.", 409);
+    // A day is the longest recording the editor takes; the service checks the rest.
+    const edit = normalizeEdit(body.edit, 24 * 3_600_000);
+    if (!edit) return error("That edit is not valid.", 400);
+    const saved = await recorderPost(row.id, "edit", edit);
+    if (!saved.ok) return error(saved.error, saved.status);
+    await appendRecordingEvent(db, row, "edit.saved", user.id, { segments: edit.segments.length });
+    return Response.json({ ok: true });
+  }
+
+  if (body.action === "render") {
+    if (row.status !== "completed") return error("Render a recording once it is complete.", 409);
+    const outputs = (Array.isArray(body.outputs) ? body.outputs : []).slice(0, 4).map((output) => ({
+      name: String(output.name || "").toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 48) || "episode",
+      layout: output.layout === "vertical" ? "vertical" : "landscape",
+      height: Number(output.height) || undefined,
+      fps: Number(output.fps) || undefined,
+      what: output.what === "highlights" || output.what === "range" ? output.what : "all",
+      range: output.range && typeof output.range === "object" ? output.range : undefined,
+      captions: output.captions === true,
+    }));
+    if (!outputs.length) return error("Choose something to render.", 400);
+    const started = await recorderPost(row.id, "render", { outputs });
+    if (!started.ok) return error(started.error, started.status);
+    await appendRecordingEvent(db, row, "render.queued", user.id, { outputs: outputs.map((o) => o.name) });
+    return Response.json(started.data);
+  }
+
+  // ── Sharing a video by link (/video/<token>) ─────────────────────────────
+  if (body.action === "shares") {
+    const shares = await db
+      .prepare("SELECT token, filename, title, created_at AS createdAt FROM recording_shares WHERE session_id = ? AND revoked_at IS NULL ORDER BY created_at DESC")
+      .bind(row.id)
+      .all<{ token: string; filename: string; title: string; createdAt: string }>();
+    return Response.json({ shares: shares.results || [] });
+  }
+
+  if (body.action === "share") {
+    const filename = String(body.filename || "");
+    if (!/^(render-[a-z0-9-]{1,48}|session)\.mp4$/.test(filename)) return error("Only a finished video can be shared.", 400);
+    const output = await db
+      .prepare("SELECT 1 AS ok FROM recording_outputs WHERE session_id = ? AND filename = ?")
+      .bind(row.id, filename)
+      .first();
+    if (!output) return error("That video is not ready yet.", 404);
+    const existing = await db
+      .prepare("SELECT token FROM recording_shares WHERE session_id = ? AND filename = ? AND revoked_at IS NULL")
+      .bind(row.id, filename)
+      .first<{ token: string }>();
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    const token = existing?.token || btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    if (!existing) {
+      await db
+        .prepare("INSERT INTO recording_shares (token, session_id, filename, title, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(token, row.id, filename, row.title, user.id, now)
+        .run();
+      await appendRecordingEvent(db, row, "share.created", user.id, { filename });
+    }
+    return Response.json({ token, path: `/hangout/video/${token}` });
+  }
+
+  if (body.action === "unshare") {
+    await db
+      .prepare("UPDATE recording_shares SET revoked_at = ? WHERE token = ? AND session_id = ? AND revoked_at IS NULL")
+      .bind(now, String(body.token || ""), row.id)
+      .run();
+    await appendRecordingEvent(db, row, "share.revoked", user.id, {});
+    return Response.json({ ok: true });
+  }
+
   if (body.action === "delete") {
     if (!["completed", "failed", "cancelled"].includes(row.status)) {
       return error("Stop and finalize the recording before deleting its media.", 409);
@@ -396,7 +505,7 @@ export async function POST(request: Request) {
     const missing = await db
       .prepare(
         `SELECT COUNT(*) AS count FROM recording_participants
-          WHERE session_id = ? AND required = 1 AND decision != 'accepted'`,
+          WHERE session_id = ? AND required = 1 AND decision = 'pending'`,
       )
       .bind(row.id)
       .first<{ count: number }>();

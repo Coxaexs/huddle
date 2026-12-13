@@ -5,7 +5,7 @@ import { markAchievement } from "../lib/achievement-client";
 import { apiUrl } from "../lib/client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { Armchair, ChessPawn, Clapperboard, Crown, Disc3, DoorOpen, Dices, Eye, EyeOff, Flame, Fish, Footprints, Gamepad2, Landmark, Navigation, Map as MapIcon, Film, Maximize2, Minimize2, Settings2, SlidersHorizontal, Swords, Trees, UserRound, Users, X } from "lucide-react";
+import { Armchair, ChessPawn, Clapperboard, Crosshair, Crown, Disc3, DoorOpen, Dices, ExternalLink, Eye, EyeOff, Flame, Fish, Footprints, Gamepad2, Landmark, Music, Navigation, Map as MapIcon, Film, Maximize2, Minimize2, Settings2, SkipBack, SkipForward, SlidersHorizontal, Swords, Trees, UserRound, Users, X } from "lucide-react";
 import { playbackPosition, type DiceRollEvent, type PlayerState, type VoiceParticipant } from "@/lib/protocol";
 import { useClubSkin, type LivingRoom, type RoomTheme } from "../hooks/use-living-room";
 import { CLUB_DJ_SEAT, CLUB_STAGE, GM_SEAT_ID, JUMP_SIGNAL, LOUNGE_EMOTES, TABLE_CENTRE, TABLE_RADIUS, VENUE_IDS, fishingSpot, headingTo, inAnnex, routeTo, seatById, stepTo, venueById, wrapHeading, type LoungePose, type VenueId } from "../lib/living-room";
@@ -30,7 +30,8 @@ import { DeepPixelWatcher, deepPixelPlayerId, tileAt, type BoardGameState } from
 import { BoardHallMenu } from "./board-hall-menu";
 import { useDeepPixelBridge } from "../hooks/use-deeppixel-bridge";
 import { TableExtras, behindScreen, type TentSpec, type CharacterTokenSpec, type ScreenPage } from "./tabletop-extras";
-import { BoothPanel, CharacterPanel, GameMasterPanel, InitiativePanel, PAWN_NAMES, PawnsPanel, SeatFinder, WatchPanel, type WatchInfo } from "./lounge-panels";
+import { BardPanel, BoothPanel, CharacterPanel, GameMasterPanel, InitiativePanel, PAWN_NAMES, PawnsPanel, SeatFinder, WatchPanel, type WatchInfo } from "./lounge-panels";
+import { openDndCompanion } from "../lib/dnd-sso";
 import { PAWN_SQUARES, TablePawns, type PawnShow } from "./tabletop-pawns";
 import { TableOverlay, type AreaPreview } from "./tabletop-overlay";
 import { SpellFx } from "./tabletop-spellfx";
@@ -40,14 +41,15 @@ import { V5CharacterPanel, V5HeroCard, useCharacterDraft } from "./v5-sheet";
 import { useGameSystem } from "../lib/game-system";
 import { rouseRaisesHunger } from "@/lib/v5-sheet";
 import { V5_MAX_HUNGER } from "@/lib/v5-dice";
-import { areaColour, castDice, inArea, rangeFeet, type SpellInfo } from "@/lib/dnd-spells";
+import { areaColour, castDice, inArea, rangeFeet, spellLingers, type SpellInfo } from "@/lib/dnd-spells";
+import { TableAreaList } from "./table-areas";
 import type { Terrain } from "../lib/map-terrain";
 import {
   SCREEN_SIZES, buildScreenPage, pageForSystem, readLegacySheet, readNotes, readPlayerScreenOpen, readScreenChoice, saveNotes, savePlayerScreenOpen, saveScreenChoice, sheetOf,
   type ScreenPageId, type ScreenRole,
 } from "../lib/gm-screen";
 import { isFullscreen, onFullscreenChange, toggleFullscreen as toggleElementFullscreen } from "../lib/fullscreen";
-import { DEFAULT_SQUARES, LOUNGE_SWITCHES, TABLE_MOODS, addInitiative, clampPawnSpot, currentEntry, watchPosition, type AreaOp, type PawnKind, type PawnOp, type LoungeSwitches, type SpellFxEvent, type TableArea, type TableCard, type TableCharacter, type TablePawn, type WatchState } from "@/lib/lounge-shared";
+import { AREA_FLEETING_MS, DEFAULT_SQUARES, LOUNGE_SWITCHES, TABLE_MOODS, addInitiative, clampPawnSpot, currentEntry, mapFromTable, removeInitiative, stepTurn, watchPosition, type AreaOp, type PawnKind, type PawnOp, type LoungeSwitches, type SpellFxEvent, type TableArea, type TableCard, type TableCharacter, type TableFog, type TableMood, type TablePawn, type WatchState } from "@/lib/lounge-shared";
 import { attachWatchSource } from "../lib/watch-source";
 import { createRoomFollower, roomMoment } from "../lib/watch-sync";
 import { partyPlayerOn } from "../lib/tune-in";
@@ -55,6 +57,7 @@ import { SubtitleOverlay } from "./watch-subtitles";
 import { apiFetch } from "../lib/client";
 import { playCriticalFumbleSound, playCriticalSuccessSound, playDiceRollSound } from "../lib/dice-sounds";
 import { RoomAmbience } from "./living-room-ambience";
+import { tNow } from "../lib/i18n-context";
 
 /** Overhead, through your eyes, or (in the board hall) riding behind your pawn. */
 type CameraView = "overhead" | "eyes" | "pawn";
@@ -552,7 +555,44 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   }, [venueId]);
   /** The tabletop's table, once built: dice are thrown through it. */
   const diceRef = useRef<TableDice | null>(null);
-  const [panel, setPanel] = useState<"watch" | "seats" | "initiative" | "character" | "booth" | "gm" | "pawns" | "decks" | "lights" | null>(null);
+  const overlayRef = useRef<TableOverlay | null>(null);
+  const [panel, setPanel] = useState<"watch" | "seats" | "initiative" | "character" | "booth" | "gm" | "pawns" | "bard" | "decks" | "lights" | null>(null);
+  const [pingMode, setPingMode] = useState(false);
+  const [drawingFog, setDrawingFog] = useState(false);
+  const fogCornerRef = useRef<{ x: number; y: number } | null>(null);
+  const [dndEdition, setDndEdition] = useState<"2014" | "2024" | undefined>(undefined);
+  const [hasDmRole, setHasDmRole] = useState(false);
+  const autoClaimedGmRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (venueId !== "tabletop") {
+      setPingMode(false);
+      setDrawingFog(false);
+      fogCornerRef.current = null;
+    }
+  }, [venueId]);
+  useEffect(() => {
+    if (venueId !== "tabletop" || !serverId) {
+      setHasDmRole(false);
+      return;
+    }
+    let alive = true;
+    void apiFetch<{ edition?: string; isDm?: boolean; settings?: { edition?: string } }>(`/api/integrations/dnd/settings?serverId=${encodeURIComponent(serverId)}`)
+      .then((data) => {
+        if (!alive) return;
+        const edition = data.edition ?? data.settings?.edition;
+        if (edition === "2014" || edition === "2024") {
+          setDndEdition(edition);
+        }
+        setHasDmRole(Boolean(data.isDm));
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [venueId, serverId]);
+  useEffect(() => {
+    if (venueId === "tabletop" && room.ping && overlayRef.current) {
+      overlayRef.current.addPing({ x: room.ping.x, z: room.ping.z, colour: room.ping.colour, byName: room.ping.byName });
+    }
+  }, [room.ping?.seq, venueId]);
   // The club: its lights read the music bot's feed and the room's light desk; strobes, the timing nudge and
   // the brightness are this browser's own.
   const [clubLightSettings, setClubLightSettingsState] = useState<ClubLightSettings>({ strobes: true, nudgeMs: 0, brightness: 1 });
@@ -683,14 +723,19 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   /** The table's sums for the render loop: scale, tags, who is in which area, and what is being aimed or measured. */
   const tableRef = useRef<{
     cell: number; metresPerFoot: number; shows: Map<string, PawnShow>; hits: Set<string>; areaHits: Map<string, string[]>;
+    /** The areas standing now (instant spells drop out after their moment). */
+    areas: Record<string, TableArea>;
     spots: Array<{ name: string; x: number; z: number; pad: number }>;
     aiming: AreaPreview | null; ruler: { from: { x: number; z: number }; limit: number | null } | null; ring: { at: { x: number; z: number }; feet: number } | null;
     place: (x: number, z: number) => void; tapArea: (id: string) => void;
     /** A spell waiting for its target: a pawn or a spot on the map. */
     targeting: boolean; target: (x: number, z: number, pawnId: string | null) => void;
+    pingMode: boolean; ping: (x: number, z: number) => void;
+    drawingFog: boolean; drawFogCorner: (x: number, z: number) => void;
   }>({
-    cell: 0.12, metresPerFoot: 0.024, shows: new Map(), hits: new Set(), areaHits: new Map(), spots: [], aiming: null, ruler: null, ring: null,
+    cell: 0.12, metresPerFoot: 0.024, shows: new Map(), hits: new Set(), areaHits: new Map(), areas: {}, spots: [], aiming: null, ruler: null, ring: null,
     place: () => undefined, tapArea: () => undefined, targeting: false, target: () => undefined,
+    pingMode: false, ping: () => undefined, drawingFog: false, drawFogCorner: () => undefined,
   });
   /** The table's spell animations, once the room is built. */
   const spellFxRef = useRef<SpellFx | null>(null);
@@ -703,8 +748,8 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   const pawnRef = useRef<{ held: string | null; tap: (id: string) => void; moveTo: (x: number, z: number) => void; openCabinet: () => void; landed: (id: string, terrain: Terrain) => void }>({
     held: null, tap: () => undefined, moveTo: () => undefined, openCabinet: () => undefined, landed: () => undefined,
   });
-  const live = useRef({ room, participants, connectionId, speaking, screens, cameras, view, nowPlaying, serverNow, watchVolume, deafened, canProject, followPawn, screenPagesRef, playerPagesRef });
-  live.current = { room, participants, connectionId, speaking, screens, cameras, view, nowPlaying, serverNow, watchVolume, deafened, canProject, followPawn, screenPagesRef, playerPagesRef };
+  const live = useRef({ room, participants, connectionId, speaking, screens, cameras, view, nowPlaying, serverNow, watchVolume, deafened, canProject, followPawn, screenPagesRef, playerPagesRef, isGm: false, turnPawnIds: new Set<string>(), turnUserId: null as string | null });
+  live.current = { ...live.current, room, participants, connectionId, speaking, screens, cameras, view, nowPlaying, serverNow, watchVolume, deafened, canProject, followPawn, screenPagesRef, playerPagesRef };
 
   // The room's recorded sounds, placed in 3D and heard from where you are.
   const ambience = useRef<RoomAmbience | null>(null);
@@ -796,6 +841,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     const extras = venueId === "tabletop" ? new TableExtras(house, TABLE_SURFACE_Y) : null;
     const pawns = venueId === "tabletop" ? new TablePawns(house, TABLE_SURFACE_Y, parts.mapColourAt, (id, terrain) => pawnRef.current.landed(id, terrain)) : null;
     const overlay = venueId === "tabletop" ? new TableOverlay(house, TABLE_SURFACE_Y) : null;
+    overlayRef.current = overlay;
     const spellFx = venueId === "tabletop" ? new SpellFx(house, TABLE_SURFACE_Y) : null;
     spellFxRef.current = spellFx;
     // The map itself, for the pointer: a ruler or an area being aimed follows it.
@@ -945,7 +991,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       setHoverSeat(id ? { id, x: event.clientX - rect.left, y: event.clientY - rect.top } : null);
     };
 
-    const pick = (clientX: number, clientY: number) => {
+    const pick = (clientX: number, clientY: number, shiftKey = false) => {
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
       raycaster.setFromCamera(pointer, camera);
@@ -961,6 +1007,17 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         }
         if (hit.object.userData.card) {
           live.current.room.setShared("card", null);
+          return;
+        }
+        // Ping or fog drawing on the map surface.
+        if (hit.object.userData.tableMap && (shiftKey || tableRef.current.pingMode)) {
+          const at = house.worldToLocal(hit.point.clone());
+          tableRef.current.ping(at.x - TABLE_CENTRE.x, at.z - TABLE_CENTRE.z);
+          return;
+        }
+        if (hit.object.userData.tableMap && tableRef.current.drawingFog) {
+          const at = house.worldToLocal(hit.point.clone());
+          tableRef.current.drawFogCorner(at.x - TABLE_CENTRE.x, at.z - TABLE_CENTRE.z);
           return;
         }
         // A spell waiting for its target: a pawn, or a spot on the map.
@@ -1154,7 +1211,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     const onUp = (event: PointerEvent) => {
       touches.delete(event.pointerId);
       if (touches.size < 2) pinch = null;
-      if (drag && !drag.moved) pick(event.clientX, event.clientY);
+      if (drag && !drag.moved) pick(event.clientX, event.clientY, event.shiftKey);
       drag = null;
     };
     const onWheel = (event: WheelEvent) => {
@@ -1632,23 +1689,33 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         const pose = r.poses.get(turn.connectionId);
         if (body) marker = { x: body.group.position.x, y: body.group.position.y + body.shown.lift + body.size * 0.5 + 0.5, z: body.group.position.z };
         else if (pose) marker = { x: pose.x, y: venue.floorY(pose.x, pose.z) + 1.7, z: pose.z };
+      } else if (turn) {
+        const linked = turn.pawnId ? shared.pawns[turn.pawnId] : undefined;
+        const firstMonster = linked ?? Object.values(shared.pawns).find((p) => !p.hero && (!turn.name || p.label.toLowerCase() === turn.name.toLowerCase()));
+        if (firstMonster) {
+          marker = { x: TABLE_CENTRE.x + firstMonster.x, y: thisSurfacePlus(), z: TABLE_CENTRE.z + firstMonster.z };
+        }
       }
+      function thisSurfacePlus() { return TABLE_SURFACE_Y + 0.48; }
       extras.setTurn(marker);
       extras.update(t);
       if (pawns) {
         const turnOwner = turn?.connectionId ? live.current.participants.find((p) => p.connectionId === turn.connectionId)?.id ?? null : null;
         const table = tableRef.current;
         pawns.setCell(table.cell);
-        pawns.set(shared.pawns, pawnRef.current.held, turnOwner, table.shows, table.hits);
+        pawns.set(shared.pawns, pawnRef.current.held, turnOwner, table.shows, table.hits, live.current.turnPawnIds);
         pawns.update(t, dt);
         if (pawns.busy()) poke();
         if (overlay) {
           overlay.setScale(table.metresPerFoot);
           overlay.setSpots(table.spots);
-          overlay.setAreas(shared.areas, table.areaHits);
+          overlay.setAreas(table.areas, table.areaHits);
+          overlay.setFog(shared.fog ?? null, { isGm: live.current.isGm, turns: shared.tablemap?.turns ?? 0, zoom: shared.tablemap?.zoom ?? 1 });
           overlay.setPreview(table.aiming);
           overlay.setRuler(table.ruler?.from ?? null, table.ruler?.limit ?? null);
           overlay.setMoveRing(table.ring?.at ?? null, table.ring?.feet ?? 0);
+          overlay.tick(t, dt);
+          if (overlay.busy()) poke();
           overlay.update();
         }
         if (spellFx) {
@@ -1960,6 +2027,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       extras?.dispose();
       pawns?.dispose();
       overlay?.dispose();
+      if (overlayRef.current === overlay) overlayRef.current = null;
       spellFx?.dispose();
       if (spellFxRef.current === spellFx) spellFxRef.current = null;
       rod?.dispose();
@@ -2020,6 +2088,12 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   const gmPresent = Boolean(room.shared.gm && participants.some((p) => p.connectionId === room.shared.gm?.connectionId));
   const canEditMap = isGm || !gmPresent;
   const inGmChair = Boolean(connectionId && room.poses.get(connectionId)?.seat === GM_SEAT_ID);
+  useEffect(() => {
+    if (venueId !== "tabletop" || !hasDmRole || !connectionId || !serverId || gmPresent) return;
+    if (autoClaimedGmRef.current === serverId) return;
+    autoClaimedGmRef.current = serverId;
+    room.setShared("gm", { connectionId, name: myName });
+  }, [venueId, hasDmRole, connectionId, serverId, gmPresent, myName, room]);
 
   // Pawns: mine to move, and anyone's for the game master (the hub holds everyone to the same).
   const myUserId = myPerson?.id ?? null;
@@ -2102,23 +2176,68 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   /** What each tag says to me: the party's hit points in numbers; a monster's only to its game master, "Bloodied" to the rest. */
   const pawnShows = useMemo(() => {
     const shows = new Map<string, PawnShow>();
+    const combatNow = room.shared.initiative;
+    const activeTurn = currentEntry(combatNow);
+    const fogNow = room.shared.fog ?? null;
+    const tTurns = room.shared.tablemap?.turns ?? 0;
+    const tZoom = room.shared.tablemap?.zoom ?? 1;
     for (const pawn of Object.values(tablePawns)) {
       const sheet = pawn.hero ? characters[pawn.owner] : undefined;
       const monster = !pawn.hero && pawn.owner === gmUserId;
+      const turnMatch = Boolean(
+        combatNow && activeTurn && (
+          activeTurn.pawnId === pawn.id ||
+          (activeTurn.connectionId && participants.find((p) => p.connectionId === activeTurn.connectionId)?.id === pawn.owner && pawn.hero) ||
+          (!activeTurn.connectionId && !pawn.hero && activeTurn.name && pawn.label.toLowerCase() === activeTurn.name.toLowerCase())
+        ),
+      );
+      const hiddenByFog = Boolean(!isGm && fogNow?.enabled && overlayRef.current?.isFogged(pawn.x, pawn.z, fogNow, tTurns, tZoom));
       shows.set(pawn.id, {
         name: (sheet?.name || pawn.label || pawn.ownerName).slice(0, 24),
         hp: sheet ? sheet.hp ?? sheet.maxHp : pawn.hp,
         maxHp: sheet ? sheet.maxHp : pawn.maxHp,
         numbers: !monster || isGm,
+        conditions: pawn.conditions ?? sheet?.conditions,
+        elevation: pawn.elevation,
+        isTurn: turnMatch,
+        hiddenByFog,
       });
     }
     return shows;
-  }, [tablePawns, characters, gmUserId, isGm]);
-  /** Who stands in each spell's area (a caster is not caught in their own cone or aura). */
+  }, [tablePawns, characters, gmUserId, isGm, room.shared.initiative, room.shared.fog, room.shared.tablemap, participants]);
+  // An instant spell stands a moment (everyone sees who it caught), then goes by
+  // itself. Timed on this page's clock, which a recording's render replays too.
+  const fleetingSeen = useRef(new Map<string, number>());
+  const [fleetingTick, setFleetingTick] = useState(0);
+  const visibleAreas = useMemo(() => {
+    const now = performance.now();
+    const out: Record<string, TableArea> = {};
+    for (const [id, area] of Object.entries(room.shared.areas)) {
+      if (area.fleeting) {
+        const seen = fleetingSeen.current.get(id) ?? now;
+        fleetingSeen.current.set(id, seen);
+        if (now - seen >= AREA_FLEETING_MS) continue;
+      }
+      out[id] = area;
+    }
+    return out;
+    // fleetingTick: re-read when the next one's moment is over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [room.shared.areas, fleetingTick]);
+  useEffect(() => {
+    const now = performance.now();
+    const left = Object.values(visibleAreas)
+      .filter((area) => area.fleeting)
+      .map((area) => AREA_FLEETING_MS - (now - (fleetingSeen.current.get(area.id) ?? now)));
+    if (!left.length) return;
+    const timer = window.setTimeout(() => setFleetingTick((n) => n + 1), Math.max(50, Math.min(...left) + 30));
+    return () => window.clearTimeout(timer);
+  }, [visibleAreas]);
+  /** Who stands in each spell's area (a caster is not caught in their own cone or aura; a flyer may be over it). */
   const areaHits = useMemo(() => {
     const byArea = new Map<string, string[]>();
     const hit = new Set<string>();
-    for (const area of Object.values(room.shared.areas)) {
+    for (const area of Object.values(visibleAreas)) {
       const names: string[] = [];
       for (const pawn of Object.values(tablePawns)) {
         if (area.fromSelf && Math.hypot(pawn.x - area.ox, pawn.z - area.oz) < 0.01) continue;
@@ -2129,7 +2248,10 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       byArea.set(area.id, names);
     }
     return { byArea, hit };
-  }, [room.shared.areas, tablePawns, metresPerFoot, cell, pawnShows]);
+  }, [visibleAreas, tablePawns, metresPerFoot, cell, pawnShows]);
+  // Who an area caught, kept after it goes so the spell's card still says.
+  const castHits = useRef(new Map<string, string[]>());
+  for (const [id, names] of areaHits.byArea) castHits.current.set(id, names);
   const pawnSpots = useMemo(() => Object.values(tablePawns).map((pawn) => ({
     name: pawnShows.get(pawn.id)?.name ?? pawn.ownerName, x: pawn.x, z: pawn.z, pad: (PAWN_SQUARES[pawn.kind] * cell) / 2 * 0.9,
   })), [tablePawns, pawnShows, cell]);
@@ -2146,8 +2268,23 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     return Math.round(Math.hypot(pawn.x - from.x, pawn.z - from.z) / metresPerFoot / 5) * 5;
   };
   const turnUserId = turnEntry?.connectionId ? participants.find((p) => p.connectionId === turnEntry.connectionId)?.id ?? null : null;
-  /** Whether it is this pawn's turn: its player's, or (a monster's turn) the game master's monsters. */
-  const onTurn = (pawn: TablePawn) => (turnEntry?.connectionId ? pawn.owner === turnUserId : !pawn.hero && pawn.owner === gmUserId);
+  /** Whether it is this pawn's turn: its player's, linked monster's, or the GM's monsters. */
+  const onTurn = (pawn: TablePawn) => {
+    if (turnEntry?.pawnId) return turnEntry.pawnId === pawn.id;
+    if (turnEntry?.connectionId) return pawn.owner === turnUserId;
+    return !pawn.hero && (!turnEntry?.name || pawn.label.toLowerCase() === turnEntry.name.toLowerCase() || pawn.owner === gmUserId);
+  };
+  const turnPawnIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!combat || !turnEntry) return ids;
+    for (const pawn of Object.values(tablePawns)) {
+      if (pawnShows.get(pawn.id)?.isTurn) ids.add(pawn.id);
+    }
+    return ids;
+  }, [combat, turnEntry, tablePawns, pawnShows]);
+  live.current.isGm = isGm;
+  live.current.turnPawnIds = turnPawnIds;
+  live.current.turnUserId = turnUserId;
   const held = heldPawn ? tablePawns[heldPawn] : undefined;
 
   // Casting: spells with an area are aimed at the map first; the slot is spent when it lands.
@@ -2236,7 +2373,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   };
   const sendArea = (op: AreaOp) => room.setShared("area", op);
   tableRef.current = {
-    cell, metresPerFoot, shows: pawnShows, hits: areaHits.hit, areaHits: areaHits.byArea, spots: pawnSpots,
+    cell, metresPerFoot, shows: pawnShows, hits: areaHits.hit, areaHits: areaHits.byArea, areas: visibleAreas, spots: pawnSpots,
     aiming: aiming?.preview ?? null,
     ruler: targeting ? { from: targeting.from, limit: rangeFeet(targeting.spell.range) || null }
       : held ? { from: { x: held.x, z: held.z }, limit: combat ? Math.max(0, speedOf(held) - movedFeet(held)) : null } : null,
@@ -2248,7 +2385,10 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       const reach = rangeFeet(spell.range);
       const far = Math.hypot(x - preview.ox, z - preview.oz) / metresPerFoot;
       const warning = !preview.fromSelf && reach !== null && far > reach + 2.5 ? `That point is about ${Math.round(far / 5) * 5} ft away; ${spell.name} reaches ${reach} ft.` : null;
-      sendArea({ op: "put", id, spell: spell.name, shape: preview.shape, size: preview.size, width: preview.width, fromSelf: preview.fromSelf, x, z, ox: preview.ox, oz: preview.oz, colour: preview.colour, note });
+      // Fireball and the like are a moment; Web or Spirit Guardians stay until taken off.
+      const fleeting = !spellLingers(spell);
+      sendArea({ op: "put", id, spell: spell.name, shape: preview.shape, size: preview.size, width: preview.width, fromSelf: preview.fromSelf, x, z, ox: preview.ox, oz: preview.oz, colour: preview.colour, note, ...(fleeting ? { fleeting: true } : {}) });
+      if (fleeting) window.setTimeout(() => sendArea({ op: "remove", id }), AREA_FLEETING_MS);
       fireSpell({
         spell: spell.name, from: { x: preview.ox, z: preview.oz }, to: { x, z }, count: 1,
         area: { shape: preview.shape, size: preview.size, width: preview.width, fromSelf: preview.fromSelf },
@@ -2275,6 +2415,13 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         const spot = clampPawnSpot(to.x, to.z);
         sendPawn({ op: "put", id: myHero.id, kind: myHero.kind, colour: myHero.colour, x: spot.x, z: spot.z, facing: myHero.facing, label: myHero.label });
       }
+      // Fly and Levitate lift whoever they touch: your own pawn, or any pawn for the game master.
+      const lift = /^fly$/i.test(spell.name) ? 30 : /^levitate$/i.test(spell.name) ? 10 : 0;
+      const lifted = lift ? pawn ?? myHero ?? undefined : undefined;
+      if (lifted) {
+        if (isGm || lifted.owner === myUserId) sendPawn({ op: "meta", id: lifted.id, elevation: Math.max(lifted.elevation ?? 0, lift) });
+        else flashHint(`${nameOf(lifted)} rises with the ↑ on their own pawn's card.`);
+      }
       setCast({ spell, slotLevel, dice, areaId: null, warning, target: pawn ? nameOf(pawn) : null });
       setTargeting(null);
     },
@@ -2284,6 +2431,38 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       if (!isGm && area.owner !== myUserId) { flashHint(`That ${area.spell} is ${area.ownerName}'s.`); return; }
       sendArea({ op: "remove", id });
       flashHint(`${area.spell} taken off the map.`);
+    },
+    pingMode,
+    ping: (x, z) => {
+      const spot = clampPawnSpot(x, z);
+      const id = `pg${Math.random().toString(36).slice(2, 9)}`;
+      room.setShared("ping", {
+        id,
+        x: spot.x,
+        z: spot.z,
+        colour: myPerson?.color || "#fbbf24",
+        byName: myName,
+      });
+      setPingMode(false);
+    },
+    drawingFog,
+    drawFogCorner: (x, z) => {
+      const pt = mapFromTable(x, z, 1.6, room.shared.tablemap?.turns ?? 0, room.shared.tablemap?.zoom ?? 1);
+      if (!fogCornerRef.current) {
+        fogCornerRef.current = pt;
+        flashHint("Click the opposite corner on the map to place fog.", 5000);
+        return;
+      }
+      const a = fogCornerRef.current;
+      fogCornerRef.current = null;
+      const rx = Math.max(0, Math.min(a.x, pt.x));
+      const ry = Math.max(0, Math.min(a.y, pt.y));
+      const rw = Math.max(2, Math.abs(pt.x - a.x));
+      const rh = Math.max(2, Math.abs(pt.y - a.y));
+      const cur: TableFog = room.shared.fog ?? { enabled: true, rects: [] };
+      const id = `fg${Math.random().toString(36).slice(2, 9)}`;
+      room.setShared("fog", { enabled: true, rects: [...cur.rects, { id, x: rx, y: ry, w: rw, h: rh }].slice(0, 80) });
+      flashHint("Fog zone placed.", 2500);
     },
   };
   const party = participants.flatMap((p) => {
@@ -2371,7 +2550,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     setRollNote(`Looking up ${query}…`);
     try {
       const data = await apiFetch<{ text?: string; payload?: { type?: string; name?: string; subtitle?: string; facts?: Array<{ label: string; value: string }>; sections?: Array<{ title: string; body: string }> } }>(
-        "/api/integrations/dnd/lookup", { method: "POST", body: JSON.stringify({ kind, query }) },
+        "/api/integrations/dnd/lookup", { method: "POST", body: JSON.stringify({ kind, query, ...(room.roomId ? { channelId: room.roomId } : {}) }) },
       );
       const payload = data.payload;
       if (!payload || payload.type === "suggest" || !payload.name) { setRollNote(data.text || "Nothing found."); return; }
@@ -2454,63 +2633,78 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       <style>{LIVING_ROOM_CSS}</style>
       <div ref={mountRef} className="living-room-canvas" />
       {controlsHidden && (
-        <button type="button" className="living-room-reveal" onClick={() => setControlsHidden(false)} title="Show controls (H)" aria-label="Show controls"><Eye size={16} /></button>
+        <button type="button" className="living-room-reveal" onClick={() => setControlsHidden(false)} title={tNow("lr.showControlsTitle")} aria-label={tNow("lr.showControlsAria")}><Eye size={16} /></button>
       )}
       {!controlsHidden && <div className="living-room-top">
         <div className="living-room-title">
           {(() => { const Icon = VENUE_ICONS[venueId]; return <Icon size={16} />; })()}
           <span>{VENUE_NAMES[venueId]}</span>
-          {atDecks ? <small>· at the decks</small> : seatName ? <small>· {venueId === "cinema" ? seatName : `on the ${seatName.toLowerCase()}`}</small> : me?.seat === "floor" ? <small>· on the floor</small> : null}
-          {tvShowing && <small>· {venueId === "lounge" ? "TV" : "Screen"}: {tvShowing}</small>}
+          {atDecks ? <small>{tNow("lr.atDecks")}</small> : seatName ? <small>{venueId === "cinema" ? `· ${seatName}` : tNow("lr.onSeat", { seat: seatName.toLowerCase() })}</small> : me?.seat === "floor" ? <small>{tNow("lr.onFloor")}</small> : null}
+          {tvShowing && <small>· {venueId === "lounge" ? tNow("lr.tvLabel") : tNow("lr.screenLabel")}: {tvShowing}</small>}
         </div>
         <div className="living-room-tools">
           {VENUE_IDS.map((id) => {
             const Icon = VENUE_ICONS[id];
             return (
-              <button key={id} type="button" className={venueId === id ? "active" : ""} onClick={() => room.setVenue(id)} title={VENUE_NAMES[id]} aria-label={`Go to the ${VENUE_NAMES[id].toLowerCase()}`} aria-pressed={venueId === id}>
+              <button key={id} type="button" className={venueId === id ? "active" : ""} onClick={() => room.setVenue(id)} title={VENUE_NAMES[id]} aria-label={tNow("lr.goToVenueAria", { venue: VENUE_NAMES[id].toLowerCase() })} aria-pressed={venueId === id}>
                 <Icon size={16} />
               </button>
             );
           })}
           <span className="living-room-sep" aria-hidden="true" />
           {/* A film plays on whichever screen the room is in, so anyone can start or stop it from any room. */}
-          <button type="button" className={panel === "watch" || room.shared.watch ? "active" : ""} onClick={() => setPanel(panel === "watch" ? null : "watch")} title="Watch together" aria-label="Watch together" aria-expanded={panel === "watch"}><Film size={16} /></button>
+          <button type="button" className={panel === "watch" || room.shared.watch ? "active" : ""} onClick={() => setPanel(panel === "watch" ? null : "watch")} title={tNow("lr.watchTogether")} aria-label={tNow("lr.watchTogether")} aria-expanded={panel === "watch"}><Film size={16} /></button>
           {venueId === "cinema" && canProject && (inBooth
-            ? <button type="button" className={panel === "booth" ? "active" : ""} onClick={() => setPanel(panel === "booth" ? null : "booth")} title="Projection booth controls" aria-label="Projection booth controls" aria-expanded={panel === "booth"}><SlidersHorizontal size={16} /></button>
-            : <button type="button" onClick={goToBooth} title="Go to the projection booth (the door at the back of the hall)" aria-label="Go to the projection booth"><DoorOpen size={16} /></button>)}
+            ? <button type="button" className={panel === "booth" ? "active" : ""} onClick={() => setPanel(panel === "booth" ? null : "booth")} title={tNow("lr.boothControls")} aria-label={tNow("lr.boothControls")} aria-expanded={panel === "booth"}><SlidersHorizontal size={16} /></button>
+            : <button type="button" onClick={goToBooth} title={tNow("lr.goToBoothTitle")} aria-label={tNow("lr.goToBoothAria")}><DoorOpen size={16} /></button>)}
           {venueId === "cinema" && (
-            <button type="button" className={panel === "seats" ? "active" : ""} onClick={() => setPanel(panel === "seats" ? null : "seats")} title="Who is where" aria-label="Who is where" aria-expanded={panel === "seats"}><Users size={16} /></button>
+            <button type="button" className={panel === "seats" ? "active" : ""} onClick={() => setPanel(panel === "seats" ? null : "seats")} title={tNow("lr.whoIsWhere")} aria-label={tNow("lr.whoIsWhere")} aria-expanded={panel === "seats"}><Users size={16} /></button>
           )}
           {venueId === "club" && (atDecks
-            ? <button type="button" className={panel === "decks" ? "active" : ""} onClick={() => setPanel(panel === "decks" ? null : "decks")} title="The decks: mix, remix, sampler" aria-label="The decks" aria-expanded={panel === "decks"}><Disc3 size={16} /></button>
-            : !djHolder && <button type="button" onClick={takeDecks} title="Take the decks" aria-label="Take the decks"><Disc3 size={16} /></button>)}
+            ? <button type="button" className={panel === "decks" ? "active" : ""} onClick={() => setPanel(panel === "decks" ? null : "decks")} title={tNow("lr.theDecksTitle")} aria-label={tNow("lr.theDecksAria")} aria-expanded={panel === "decks"}><Disc3 size={16} /></button>
+            : !djHolder && <button type="button" onClick={takeDecks} title={tNow("lr.takeDecks")} aria-label={tNow("lr.takeDecks")}><Disc3 size={16} /></button>)}
           {venueId === "tabletop" && (
             <>
-              <button type="button" className={panel === "initiative" || room.shared.initiative ? "active" : ""} onClick={() => setPanel(panel === "initiative" ? null : "initiative")} title="Initiative" aria-label="Initiative" aria-expanded={panel === "initiative"}><Swords size={16} /></button>
-              <button type="button" className={panel === "character" ? "active" : ""} onClick={() => setPanel(panel === "character" ? null : "character")} title="My character" aria-label="My character" aria-expanded={panel === "character"}><UserRound size={16} /></button>
-              <button type="button" className={panel === "gm" || isGm ? "active" : ""} onClick={() => setPanel(panel === "gm" ? null : "gm")} title="Game master: the GM's chair, the battle map and your screen" aria-label="Game master" aria-expanded={panel === "gm"}><Crown size={16} /></button>
-              <button type="button" className={panel === "pawns" || heldPawn ? "active" : ""} onClick={() => setPanel(panel === "pawns" ? null : "pawns")} title="Miniatures: take a pawn to the table" aria-label="Miniatures" aria-expanded={panel === "pawns"}><ChessPawn size={16} /></button>
+              <button type="button" className={panel === "initiative" || room.shared.initiative ? "active" : ""} onClick={() => setPanel(panel === "initiative" ? null : "initiative")} title={tNow("lr.initiative")} aria-label={tNow("lr.initiative")} aria-expanded={panel === "initiative"}><Swords size={16} /></button>
+              <button type="button" className={panel === "character" ? "active" : ""} onClick={() => setPanel(panel === "character" ? null : "character")} title={tNow("livingRoom.myCharacter")} aria-label={tNow("livingRoom.myCharacter")} aria-expanded={panel === "character"}><UserRound size={16} /></button>
+              <button type="button" className={panel === "gm" || isGm ? "active" : ""} onClick={() => setPanel(panel === "gm" ? null : "gm")} title={tNow("lr.gmTitle")} aria-label={tNow("livingRoom.gameMaster")} aria-expanded={panel === "gm"}><Crown size={16} /></button>
+              <button type="button" className={panel === "pawns" || heldPawn ? "active" : ""} onClick={() => setPanel(panel === "pawns" ? null : "pawns")} title={tNow("lr.miniaturesTitle")} aria-label={tNow("livingRoom.miniatures")} aria-expanded={panel === "pawns"}><ChessPawn size={16} /></button>
+              <button type="button" className={pingMode ? "active" : ""} onClick={() => { setPingMode(!pingMode); if (!pingMode) flashHint(tNow("lr.pingHint"), 4000); }} title={tNow("lr.pingMapTitle")} aria-label={tNow("lr.pingMapAria")} aria-pressed={pingMode}><Crosshair size={16} /></button>
+              <button type="button" className={panel === "bard" ? "active" : ""} onClick={() => setPanel(panel === "bard" ? null : "bard")} title={tNow("lr.bardAtmosphere")} aria-label={tNow("lr.bardAtmosphere")} aria-expanded={panel === "bard"}><Music size={16} /></button>
+              <button type="button" onClick={() => void openDndCompanion("/vtt", serverId)} title={tNow("lr.openTavernTitle")} aria-label={tNow("lr.openTavernAria")}><ExternalLink size={16} /></button>
             </>
           )}
           {venueId === "boardhall" && (
             <>
-              <button type="button" className="living-room-play" onClick={() => onPlayBoardGame?.()} disabled={!onPlayBoardGame} title={boardGameId ? "Open the game to play" : "Start a DeepPixel game for the room"} aria-label={boardGameId ? "Open the game" : "Start a game"}><Gamepad2 size={16} /><span>Play</span></button>
-              <button type="button" className={followPawn ? "active" : ""} onClick={() => setFollowPawn((on) => !on)} title="Walk with my pawn: when it moves, you walk over to it" aria-label="Walk with my pawn" aria-pressed={followPawn}><Footprints size={16} /></button>
+              <button type="button" className="living-room-play" onClick={() => onPlayBoardGame?.()} disabled={!onPlayBoardGame} title={boardGameId ? tNow("lr.openGameTitle") : tNow("lr.startGameTitle")} aria-label={boardGameId ? tNow("lr.openGameAria") : tNow("lr.startGameAria")}><Gamepad2 size={16} /><span>{tNow("livingRoom.play")}</span></button>
+              <button type="button" className={followPawn ? "active" : ""} onClick={() => setFollowPawn((on) => !on)} title={tNow("lr.walkWithPawnTitle")} aria-label={tNow("livingRoom.walkWithPawn")} aria-pressed={followPawn}><Footprints size={16} /></button>
             </>
           )}
           <span className="living-room-sep" aria-hidden="true" />
-          <button type="button" className={view === "overhead" ? "active" : ""} onClick={() => setView("overhead")} title="Overhead view" aria-label="Overhead view"><MapIcon size={16} /></button>
-          <button type="button" className={view === "eyes" ? "active" : ""} onClick={() => setView("eyes")} title="Through your eyes" aria-label="First-person view"><Eye size={16} /></button>
-          {venueId === "boardhall" && <button type="button" className={view === "pawn" ? "active" : ""} onClick={() => setView("pawn")} title="Behind my pawn" aria-label="Pawn view"><Navigation size={16} /></button>}
-          {venueId === "lounge" && <button type="button" className={room.settings.ambience ? "active" : ""} onClick={() => room.setSettings({ ambience: !room.settings.ambience })} title="Room sounds (only you hear them)" aria-label="Room sounds" aria-pressed={room.settings.ambience}><Flame size={16} /></button>}
-          <button type="button" className={settingsOpen ? "active" : ""} onClick={() => setSettingsOpen((open) => !open)} title="Living Room settings" aria-label="Living Room settings" aria-expanded={settingsOpen}><Settings2 size={16} /></button>
-          <button type="button" onClick={toggleFullscreen} title={fullscreen ? "Exit full screen" : "Full screen"} aria-label={fullscreen ? "Exit full screen" : "Full screen"}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
-          <button type="button" onClick={() => { setControlsHidden(true); setSettingsOpen(false); }} title="Hide controls (H)" aria-label="Hide controls"><EyeOff size={16} /></button>
+          <button type="button" className={view === "overhead" ? "active" : ""} onClick={() => setView("overhead")} title={tNow("livingRoom.overheadView")} aria-label={tNow("livingRoom.overheadView")}><MapIcon size={16} /></button>
+          <button type="button" className={view === "eyes" ? "active" : ""} onClick={() => setView("eyes")} title={tNow("livingRoom.throughYourEyes")} aria-label={tNow("livingRoom.firstPersonView")}><Eye size={16} /></button>
+          {venueId === "boardhall" && <button type="button" className={view === "pawn" ? "active" : ""} onClick={() => setView("pawn")} title={tNow("livingRoom.behindPawn")} aria-label={tNow("livingRoom.behindPawn")}><Navigation size={16} /></button>}
+          {venueId === "lounge" && <button type="button" className={room.settings.ambience ? "active" : ""} onClick={() => room.setSettings({ ambience: !room.settings.ambience })} title={tNow("livingRoom.roomSounds")} aria-label={tNow("livingRoom.roomSounds")} aria-pressed={room.settings.ambience}><Flame size={16} /></button>}
+          <button type="button" className={settingsOpen ? "active" : ""} onClick={() => setSettingsOpen((open) => !open)} title={tNow("livingRoom.settings")} aria-label={tNow("livingRoom.settings")} aria-expanded={settingsOpen}><Settings2 size={16} /></button>
+          <button type="button" onClick={toggleFullscreen} title={fullscreen ? tNow("livingRoom.exitFullScreen") : tNow("livingRoom.fullScreen")} aria-label={fullscreen ? tNow("livingRoom.exitFullScreen") : tNow("livingRoom.fullScreen")}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
+          <button type="button" onClick={() => { setControlsHidden(true); setSettingsOpen(false); }} title={tNow("livingRoom.hideControls")} aria-label={tNow("livingRoom.hideControls")}><EyeOff size={16} /></button>
         </div>
       </div>}
+      {!controlsHidden && venueId === "tabletop" && combat && combat.entries.length > 0 && turnEntry && (
+        <div className="lr-combat-banner" role="region" aria-label={tNow("lr.combatTurnAria")}>
+          <small>{tNow("lr.round", { round: combat.round })}</small>
+          <strong>▶ {turnEntry.name} ({turnEntry.value})</strong>
+          {(!room.shared.gm || isGm || turnEntry.connectionId === connectionId) && (
+            <span className="lr-row">
+              <button type="button" onClick={() => room.setShared("initiative", stepTurn(combat, -1))} title={tNow("lr.prevTurn")} aria-label={tNow("lr.prevTurn")}><SkipBack size={13} /></button>
+              <button type="button" className="primary" onClick={() => room.setShared("initiative", stepTurn(combat, 1))} title={tNow("lr.nextTurn")} aria-label={tNow("lr.nextTurn")}><SkipForward size={13} /></button>
+            </span>
+          )}
+        </div>
+      )}
       {room.shared.watch?.url && <SubtitleOverlay url={room.shared.watch.url} time={() => watchApi.current.time()} className="watch-subtitles-room" />}
       {watchInfo.error && <div className="watch-surface-problem watch-room-note">{watchInfo.error}</div>}
-      {watchInfo.buffering && !watchInfo.error && <div className="watch-surface-note watch-room-note">Loading the film…</div>}
+      {watchInfo.buffering && !watchInfo.error && <div className="watch-surface-note watch-room-note">{tNow("livingRoom.loadingFilm")}</div>}
       {!controlsHidden && venueId === "meadow" && (canFish || fishing.phase !== "idle" || lastCatch) && (
         <FishingPanel
           phase={fishing} canFish={canFish} lastCatch={lastCatch} tackle={tackle}
@@ -2561,7 +2755,12 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
             <InitiativePanel
               initiative={room.shared.initiative} gm={room.shared.gm} myId={connectionId} myName={myName}
               setInitiative={(value) => room.setShared("initiative", value)} setGm={(value) => room.setShared("gm", value)}
-              onRollMine={() => { pendingInitiative.current = true; onCommand?.("/roll 1d20"); }} onClose={() => setPanel(null)}
+              onRollMine={() => {
+                pendingInitiative.current = true;
+                const bonus = myCharacterNow?.initiativeBonus ?? Math.floor(((myCharacterNow?.abilities?.[1] ?? 10) - 10) / 2);
+                onCommand?.(`/roll 1d20${bonus >= 0 ? `+${bonus}` : bonus} Initiative`);
+              }}
+              onClose={() => setPanel(null)}
             />
           )}
           {panel === "gm" && (
@@ -2571,6 +2770,17 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
               setGm={(value) => room.setShared("gm", value)}
               map={room.shared.tablemap} canEditMap={canEditMap} setMap={(value) => room.setShared("tablemap", value)}
               squares={squares} setSquares={(value) => room.setShared("grid", { squares: value })}
+              fog={room.shared.fog}
+              setFog={(value) => room.setShared("fog", value)}
+              drawingFog={drawingFog}
+              onToggleDrawFog={() => {
+                setDrawingFog((v) => {
+                  fogCornerRef.current = null;
+                  if (!v) flashHint("Click two opposite corners on the map to hide a fog zone.", 5000);
+                  return !v;
+                });
+              }}
+              onOpenCompanion={(route) => void openDndCompanion(route, serverId)}
               choice={gmPages} setChoice={setScreenChoice} notes={gmNotes} setNotes={setGmNotes} system={gameSystem}
               folded={Boolean(room.shared.gm?.folded)} setFolded={(folded) => room.shared.gm && room.setShared("gm", { ...room.shared.gm, folded })}
               onClose={() => setPanel(null)}
@@ -2578,9 +2788,45 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
           )}
           {panel === "pawns" && venueId === "tabletop" && (
             <PawnsPanel
-              pawns={room.shared.pawns} myUserId={myUserId} isGm={isGm} held={heldPawn}
-              onTake={takePawn} onHold={(id) => { if (id) pawnRef.current.tap(id); else setHeldPawn(null); }}
+              pawns={room.shared.pawns} myUserId={myUserId} isGm={isGm} held={heldPawn} channelId={room.roomId}
+              onTake={takePawn}
+              onSpawnMonster={(spec) => {
+                const id = `m${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-3)}`;
+                const count = Object.values(room.shared.pawns).length;
+                const angle = (count % 10) * (Math.PI / 5);
+                const x = Math.round(Math.sin(angle) * 0.45 * 1000) / 1000;
+                const z = Math.round(Math.cos(angle) * 0.45 * 1000) / 1000;
+                myLastPawn.current = id;
+                sendPawn({
+                  op: "put",
+                  id,
+                  kind: spec.kind,
+                  colour: spec.colour,
+                  x,
+                  z,
+                  facing: Math.atan2(-x, z),
+                  label: spec.name.slice(0, 24),
+                  size: spec.size,
+                  ...(spec.hp > 0 ? { hp: spec.hp, maxHp: spec.hp } : {}),
+                  ...(spec.portraitUrl ? { portraitUrl: spec.portraitUrl } : {}),
+                });
+                setHeldPawn(id);
+                flashHint(`${spec.name} (${spec.hp} HP) spawned. Click the map to move it.`, 5000);
+              }}
+              onHold={(id) => { if (id) pawnRef.current.tap(id); else setHeldPawn(null); }}
               onPutBack={(id) => sendPawn({ op: "remove", id })} onClear={() => sendPawn({ op: "clear" })} onClose={() => setPanel(null)}
+            />
+          )}
+          {panel === "bard" && venueId === "tabletop" && (
+            <BardPanel
+              channelId={room.roomId}
+              mood={switchesOf(room.shared.lounge).mood}
+              onMood={(mood: TableMood) => {
+                const cur = switchesOf(room.shared.lounge);
+                room.setShared("lounge", { ...cur, mood });
+              }}
+              onOpenCompanion={(route) => void openDndCompanion(route, serverId)}
+              onClose={() => setPanel(null)}
             />
           )}
           {panel === "character" && vampire && (
@@ -2595,6 +2841,8 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
               mine={myPerson ? room.shared.characters[myPerson.id] ?? null : null} fallbackName={myName}
               setMine={(value) => room.setShared("character", value)} onClose={() => setPanel(null)}
               legacy={legacySheet}
+              edition={dndEdition}
+              onOpenCompanion={(route) => void openDndCompanion(route, serverId)}
               screen={{ open: playerScreenOpen, setOpen: setPlayerScreenOpen, choice: playerChoice, setChoice: setPlayerChoice, notes: playerNotes, setNotes: setPlayerNotes }}
             />
           )}
@@ -2611,18 +2859,43 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         {held && (() => {
           const mine = held.owner === myUserId;
           const heroSheet = held.hero ? characters[held.owner] : undefined;
+          const canEdit = held.hero ? mine : mine || isGm;
+          const inInit = Boolean(combat?.entries.some((e) => e.pawnId === held.id || (e.name.toLowerCase() === nameOf(held).toLowerCase() && !e.connectionId)));
           return (
             <HeldPawnCard
               name={nameOf(held)}
               hp={heroSheet ? heroSheet.hp ?? heroSheet.maxHp : held.hp} maxHp={heroSheet ? heroSheet.maxHp : held.maxHp}
-              canEditHp={held.hero ? mine : mine || isGm}
+              canEditHp={canEdit}
               setHp={held.hero ? (hp) => heroSheet && setMine({ ...heroSheet, hp }) : (hp, maxHp) => sendPawn({ op: "hp", id: held.id, hp, maxHp })}
               moved={combat ? movedFeet(held) : null} speed={speedOf(held)}
               offTurn={combat && turnEntry && !onTurn(held) ? turnEntry.name : null}
+              conditions={held.conditions ?? heroSheet?.conditions ?? []}
+              elevation={held.elevation ?? 0}
+              size={held.size ?? PAWN_SQUARES[held.kind]}
+              inInitiative={inInit}
+              onUpdateMeta={canEdit ? (patch) => sendPawn({ op: "meta", id: held.id, ...patch }) : undefined}
+              onAddToInitiative={canEdit ? () => {
+                const rolled = Math.floor(Math.random() * 20) + 1;
+                const id = `p${held.id.slice(0, 12)}`;
+                room.setShared("initiative", addInitiative(combat, { id, name: nameOf(held), value: rolled, pawnId: held.id }));
+                flashHint(`${nameOf(held)} rolled ${rolled} for initiative.`, 3000);
+              } : undefined}
+              onRemove={canEdit ? () => {
+                if (combat) {
+                  const found = combat.entries.find((e) => e.pawnId === held.id);
+                  if (found) room.setShared("initiative", removeInitiative(combat, found.id));
+                }
+                sendPawn({ op: "remove", id: held.id });
+                setHeldPawn(null);
+              } : undefined}
               onLetGo={() => setHeldPawn(null)}
             />
           );
         })()}
+        <TableAreaList
+          areas={Object.values(visibleAreas)} hits={areaHits.byArea} isGm={isGm} myUserId={myUserId}
+          onRemove={(id) => sendArea({ op: "remove", id })} onClear={() => sendArea({ op: "clear" })}
+        />
         {vampire ? (myVampire?.v5 ? (
           <V5HeroCard character={myVampire} onChange={updateVampire} onEdit={() => setPanel("character")} onCommand={onCommand} />
         ) : !isGm && panel !== "character" ? (
@@ -2632,8 +2905,9 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
             character={myCharacterNow} onChange={setMine} onEdit={() => setPanel("character")}
             onCast={castSpell} onStopAiming={() => { setAimingState(null); setTargeting(null); }}
             aiming={aiming ? { name: aiming.spell.name, what: "click the map where it goes" } : targeting ? { name: targeting.spell.name, what: /^(misty step|dimension door|thunder step)$/i.test(targeting.spell.name) ? "click where you go" : "click a pawn or a spot" } : null}
-            cast={cast ? { ...cast, areaId: cast.areaId && room.shared.areas[cast.areaId] ? cast.areaId : null, inIt: cast.areaId ? areaHits.byArea.get(cast.areaId) : undefined } : null}
-            onRoll={(dice) => onCommand?.(`/roll ${dice}`)} onTakeOff={(id) => sendArea({ op: "remove", id })} onDismissCast={() => setCast(null)}
+            cast={cast ? { ...cast, areaId: cast.areaId && visibleAreas[cast.areaId] ? cast.areaId : null, inIt: cast.areaId ? areaHits.byArea.get(cast.areaId) ?? castHits.current.get(cast.areaId) : undefined } : null}
+            onRoll={(dice) => onCommand?.(`/roll ${dice}`)} onCommand={onCommand} onOpenCompanion={(route) => void openDndCompanion(route, serverId)} edition={dndEdition}
+            onTakeOff={(id) => sendArea({ op: "remove", id })} onDismissCast={() => setCast(null)}
           />
         ) : !isGm && panel !== "character" ? (
           <button type="button" className="lr-hero-make" onClick={() => setPanel("character")}><UserRound size={14} /> Make my character</button>
@@ -2643,13 +2917,13 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         <div className="living-room-hint" onClick={() => setHint(null)}>{hint}</div>
       )}
       {settingsOpen && !controlsHidden && (
-        <div className="living-room-settings" role="dialog" aria-label="Living Room settings">
+        <div className="living-room-settings" role="dialog" aria-label={tNow("lr.settingsAria")}>
           <label className="living-room-switch">
-            <span><strong>Spatial voices</strong><small>{venueId === "cinema" ? "Hear people from where they sit. Off by default here, so everyone is one volume while you watch." : "Hear people from where they are in the room. Off: everyone sounds like a normal call."}</small></span>
+            <span><strong>{tNow("lr.spatialVoices")}</strong><small>{venueId === "cinema" ? tNow("lr.spatialCinemaDesc") : tNow("lr.spatialRoomDesc")}</small></span>
             <input type="checkbox" checked={room.settings.spatial} onChange={(event) => room.setSettings({ spatial: event.target.checked })} />
           </label>
           <label className="living-room-slider">
-            <span>Room echo: {Math.round((room.settings.echo ?? 0.5) * 100)}%</span>
+            <span>{tNow("lr.roomEcho", { pct: Math.round((room.settings.echo ?? 0.5) * 100) })}</span>
             <input
               type="range"
               min={0}
@@ -2657,60 +2931,65 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
               step={0.01}
               value={room.settings.echo ?? 0.5}
               disabled={!room.settings.spatial}
-              aria-label="Room echo"
+              aria-label={tNow("lr.roomEchoAria")}
               onChange={(event) => room.setSettings({ echo: Number(event.target.value) })}
             />
           </label>
           <div className="living-room-slider">
-            <span>Graphics{(room.settings.graphics ?? "auto") === "auto" ? ` · now ${graphicsNow}` : ""}</span>
-            <div className="lr-graphics" role="group" aria-label="Graphics">
-              {(["auto", "high", "medium", "low"] as const).map((choice) => (
+            <span>{tNow("lr.graphics")}{(room.settings.graphics ?? "auto") === "auto" ? tNow("lr.graphicsNow", { now: graphicsNow }) : ""}</span>
+            <div className="lr-graphics" role="group" aria-label={tNow("lr.graphics")}>
+              {([
+                ["auto", "lr.graphicsAuto"],
+                ["high", "lr.graphicsHigh"],
+                ["medium", "lr.graphicsMedium"],
+                ["low", "lr.graphicsLow"],
+              ] as const).map(([choice, key]) => (
                 <button key={choice} type="button" aria-pressed={(room.settings.graphics ?? "auto") === choice} onClick={() => room.setSettings({ graphics: choice })}>
-                  {choice[0].toUpperCase() + choice.slice(1)}
+                  {tNow(key)}
                 </button>
               ))}
             </div>
           </div>
           <label className="living-room-switch">
-            <span><strong>Music from the TV</strong><small>{venueId === "lounge" ? "The music bot plays from the TV over the fireplace." : "The music bot plays from the screen."}</small></span>
+            <span><strong>{tNow("lr.musicFromTv")}</strong><small>{venueId === "lounge" ? tNow("lr.musicTvLoungeDesc") : tNow("lr.musicTvRoomDesc")}</small></span>
             <input type="checkbox" checked={room.settings.tvMusic} onChange={(event) => room.setSettings({ tvMusic: event.target.checked })} />
           </label>
           {venueId === "lounge" && <label className="living-room-switch">
-            <span><strong>Room sounds</strong><small>Recorded fire, rain, wind or city, depending on the theme. Only you hear them.</small></span>
+            <span><strong>{tNow("lr.roomSounds")}</strong><small>{tNow("lr.roomSoundsDesc")}</small></span>
             <input type="checkbox" checked={room.settings.ambience} onChange={(event) => room.setSettings({ ambience: event.target.checked })} />
           </label>}
           {venueId === "lounge" && <label className="living-room-slider">
-            <span>Room sound volume</span>
+            <span>{tNow("lr.roomSoundVolume")}</span>
             <input type="range" min={0} max={1} step={0.01} value={room.settings.ambienceVolume} disabled={!room.settings.ambience}
               onChange={(event) => room.setSettings({ ambienceVolume: Number(event.target.value) })} />
           </label>}
           {venueId === "club" && (
             <>
               <label className="living-room-switch">
-                <span><strong>Strobes</strong><small>The flashes on drops and builds (never more than three a second). Off for no flashing at all.</small></span>
+                <span><strong>{tNow("lr.strobes")}</strong><small>{tNow("lr.strobesDesc")}</small></span>
                 <input type="checkbox" checked={clubLightSettings.strobes} onChange={(event) => setClubLightSettings({ strobes: event.target.checked })} />
               </label>
               <label className="living-room-slider">
-                <span>Light brightness: {Math.round(clubLightSettings.brightness * 100)}%</span>
-                <input type="range" min={0.3} max={1.5} step={0.05} value={clubLightSettings.brightness} aria-label="Light brightness"
+                <span>{tNow("lr.lightBrightness", { pct: Math.round(clubLightSettings.brightness * 100) })}</span>
+                <input type="range" min={0.3} max={1.5} step={0.05} value={clubLightSettings.brightness} aria-label={tNow("lr.lightBrightnessAria")}
                   onChange={(event) => setClubLightSettings({ brightness: Number(event.target.value) })} />
               </label>
               <label className="living-room-slider">
-                <span>Light timing: {clubLightSettings.nudgeMs > 0 ? `${clubLightSettings.nudgeMs} ms later` : clubLightSettings.nudgeMs < 0 ? `${-clubLightSettings.nudgeMs} ms sooner` : "as sent"}</span>
-                <input type="range" min={-150} max={400} step={10} value={clubLightSettings.nudgeMs} aria-label="Light timing"
+                <span>{tNow("lr.lightTiming", { val: clubLightSettings.nudgeMs > 0 ? tNow("lr.timingLater", { ms: clubLightSettings.nudgeMs }) : clubLightSettings.nudgeMs < 0 ? tNow("lr.timingSooner", { ms: -clubLightSettings.nudgeMs }) : tNow("lr.timingAsSent") })}</span>
+                <input type="range" min={-150} max={400} step={10} value={clubLightSettings.nudgeMs} aria-label={tNow("lr.lightTimingAria")}
                   onChange={(event) => setClubLightSettings({ nudgeMs: Number(event.target.value) })} />
-                <small className="lr-note">Bluetooth headphones play late: slide right until the floor hits with the kick.</small>
+                <small className="lr-note">{tNow("lr.bluetoothHint")}</small>
               </label>
             </>
           )}
           {venueId === "cinema" && (
             <>
               <label className="living-room-switch">
-                <span><strong>Auto-dim lights</strong><small>Lights dim automatically when a video or screen share plays.</small></span>
+                <span><strong>{tNow("lr.autoDimLights")}</strong><small>{tNow("lr.autoDimDesc")}</small></span>
                 <input type="checkbox" checked={cinemaLightsRef.current?.autoDim ?? true} onChange={(event) => cinemaLightsRef.current?.setAutoDim(event.target.checked)} />
               </label>
               <label className="living-room-slider">
-                <span>Light level: {Math.round((cinemaLightsRef.current?.level ?? 1) * 100)}%</span>
+                <span>{tNow("lr.lightLevel", { pct: Math.round((cinemaLightsRef.current?.level ?? 1) * 100) })}</span>
                 <input type="range" min={0} max={1} step={0.01} value={cinemaLightsRef.current?.level ?? 1}
                   onChange={(event) => cinemaLightsRef.current?.setLevel(Number(event.target.value))} />
               </label>
@@ -2719,37 +2998,43 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         </div>
       )}
       {!controlsHidden && venueId === "tabletop" && (
-        <div className="living-room-dice" role="group" aria-label="Dice tray">
+        <div className="living-room-dice" role="group" aria-label={tNow("lr.diceTrayAria")}>
           <div className="living-room-dice-row">
             {[4, 6, 8, 10, 12, 20, 100].map((sides) => (
-              <button key={sides} type="button" onClick={() => rollNow(`/roll 1d${sides}${sides === 20 ? rollMode : ""}`)} title={`Roll a d${sides}${sides === 20 && rollMode ? (rollMode === " adv" ? " with advantage" : " with disadvantage") : ""}`}>d{sides}</button>
+              <button key={sides} type="button" onClick={() => rollNow(`/roll 1d${sides}${sides === 20 ? rollMode : ""}`)} title={tNow("lr.rollDieTitle", { sides, suffix: sides === 20 && rollMode ? (rollMode === " adv" ? tNow("lr.withAdv") : tNow("lr.withDis")) : "" })}>d{sides}</button>
             ))}
-            <button type="button" className={rollMode === " adv" ? "active" : ""} aria-pressed={rollMode === " adv"} onClick={() => setRollMode(rollMode === " adv" ? "" : " adv")} title="Advantage: d20 rolls take the better of two">Adv</button>
-            {isGm && <button type="button" className={hiddenMode ? "active" : ""} aria-pressed={hiddenMode} onClick={() => setHiddenMode(!hiddenMode)} title="Game master: roll behind your screen, so only you see the faces">Hidden</button>}
-            <button type="button" className={rollMode === " dis" ? "active" : ""} aria-pressed={rollMode === " dis"} onClick={() => setRollMode(rollMode === " dis" ? "" : " dis")} title="Disadvantage: d20 rolls take the worse of two">Dis</button>
+            <button type="button" className={rollMode === " adv" ? "active" : ""} aria-pressed={rollMode === " adv"} onClick={() => setRollMode(rollMode === " adv" ? "" : " adv")} title={tNow("lr.advTitle")}>{tNow("livingRoom.adv")}</button>
+            {isGm && <button type="button" className={hiddenMode ? "active" : ""} aria-pressed={hiddenMode} onClick={() => setHiddenMode(!hiddenMode)} title={tNow("lr.hiddenTitle")}>{tNow("livingRoom.hidden")}</button>}
+            <button type="button" className={rollMode === " dis" ? "active" : ""} aria-pressed={rollMode === " dis"} onClick={() => setRollMode(rollMode === " dis" ? "" : " dis")} title={tNow("lr.disTitle")}>{tNow("livingRoom.dis")}</button>
           </div>
           {rollNote && <small className="living-room-dice-note">{rollNote}</small>}
           <form className="living-room-dice-row" onSubmit={(event) => { event.preventDefault(); runTyped(); }}>
-            <input value={rollText} onChange={(event) => setRollText(event.target.value)} placeholder="2d6+3  ·  /spell fireball  ·  /monster goblin (floats over the table)" aria-label="Roll dice or look something up" maxLength={120} />
-            <button type="submit" disabled={!rollText.trim()}>Go</button>
+            <input value={rollText} onChange={(event) => setRollText(event.target.value)} placeholder={tNow("lr.diceInputPlaceholder")} aria-label={tNow("lr.diceInputAria")} maxLength={120} />
+            <button type="submit" disabled={!rollText.trim()}>{tNow("livingRoom.go")}</button>
           </form>
         </div>
       )}
-      {!controlsHidden && <div className="living-room-emotes" role="toolbar" aria-label="Emotes">
+      {!controlsHidden && <div className="living-room-emotes" role="toolbar" aria-label={tNow("lr.emotesAria")}>
         {LOUNGE_EMOTES.map((emoji) => (
-          <button key={emoji} type="button" onClick={() => room.emote(emoji)} aria-label={`Emote ${emoji}`}>{emoji}</button>
+          <button key={emoji} type="button" onClick={() => room.emote(emoji)} aria-label={tNow("lr.emoteAria", { emoji })}>{emoji}</button>
         ))}
         {me && (me.seat && me.seat !== "floor" ? (
-          <button type="button" className="living-room-stand" onClick={() => (atDecks ? leaveDecks() : room.move({ ...stepTo(me, { x: me.x + Math.sin(me.facing) * 0.6, z: me.z - Math.cos(me.facing) * 0.6 }, venue, canProject), facing: me.facing }))}>{atDecks ? "Leave the decks" : "Stand up"}</button>
+          <button type="button" className="living-room-stand" onClick={() => (atDecks ? leaveDecks() : room.move({ ...stepTo(me, { x: me.x + Math.sin(me.facing) * 0.6, z: me.z - Math.cos(me.facing) * 0.6 }, venue, canProject), facing: me.facing }))}>{atDecks ? tNow("livingRoom.leaveDecks") : tNow("livingRoom.standUp")}</button>
         ) : (
-          <button type="button" className="living-room-stand" onClick={room.toggleFloor} title="Sit right here, on the floor (X)">{me.seat === "floor" ? "Stand up" : "Sit here"}</button>
+          <button type="button" className="living-room-stand" onClick={room.toggleFloor} title={tNow("livingRoom.sitFloorTitle")}>{me.seat === "floor" ? tNow("livingRoom.standUp") : tNow("livingRoom.sitHere")}</button>
         ))}
       </div>}
     </div>
   );
 }
 
-const RARITY_LABEL: Record<string, string> = { junk: "Junk", common: "Common", uncommon: "Uncommon", rare: "Rare", legendary: "Legendary" };
+const RARITY_LABEL_KEYS = {
+  junk: "lr.rarity.junk",
+  common: "lr.rarity.common",
+  uncommon: "lr.rarity.uncommon",
+  rare: "lr.rarity.rare",
+  legendary: "lr.rarity.legendary",
+} as const;
 const RARITY_ORDER = ["legendary", "rare", "uncommon", "common", "junk"];
 
 /** The meadow's fishing: cast, wait, reel in when it bites; the last catch and the tackle box. */
@@ -2764,13 +3049,13 @@ function FishingPanel({ phase, canFish, lastCatch, tackle, onCast, onReel, onTac
 }) {
   const entries = tackle ? Object.values(tackle).sort((a, b) => RARITY_ORDER.indexOf(a.rarity) - RARITY_ORDER.indexOf(b.rarity) || b.best - a.best) : [];
   return (
-    <div className="lr-fish" role="group" aria-label="Fishing">
+    <div className="lr-fish" role="group" aria-label={tNow("lr.fishingAria")}>
       {phase.phase === "bite" ? (
-        <button type="button" className="lr-fish-reel bite" onClick={onReel}>🎣 Reel in! <kbd>F</kbd></button>
+        <button type="button" className="lr-fish-reel bite" onClick={onReel}>🎣 {tNow("livingRoom.reelIn")} <kbd>F</kbd></button>
       ) : phase.phase === "waiting" ? (
         <>
-          <span className="lr-fish-note">Line's out. Wait for the float to dip…</span>
-          <button type="button" className="lr-fish-reel" onClick={onReel}>Reel in <kbd>F</kbd></button>
+          <span className="lr-fish-note">{tNow("lr.linesOut")}</span>
+          <button type="button" className="lr-fish-reel" onClick={onReel}>{tNow("lr.reelInBtn")} <kbd>F</kbd></button>
         </>
       ) : (
         <>
@@ -2779,24 +3064,24 @@ function FishingPanel({ phase, canFish, lastCatch, tackle, onCast, onReel, onTac
               <span className="lr-fish-emoji">{lastCatch.emoji}</span>
               <span>
                 <strong>{lastCatch.name}</strong>
-                <small>{lastCatch.rarity === "junk" ? "Not a fish." : `${lastCatch.weight.toFixed(2)} kg`} · {RARITY_LABEL[lastCatch.rarity]}{lastCatch.record ? " · new best!" : ""}</small>
+                <small>{lastCatch.rarity === "junk" ? tNow("lr.notAFish") : `${lastCatch.weight.toFixed(2)} kg`} · {RARITY_LABEL_KEYS[lastCatch.rarity as keyof typeof RARITY_LABEL_KEYS] ? tNow(RARITY_LABEL_KEYS[lastCatch.rarity as keyof typeof RARITY_LABEL_KEYS]) : lastCatch.rarity}{lastCatch.record ? tNow("lr.newBest") : ""}</small>
               </span>
             </div>
           )}
           {phase.phase === "lost" && <span className="lr-fish-note">{phase.reason}</span>}
           {canFish
-            ? <button type="button" className="lr-fish-reel" onClick={onCast}>🎣 Cast <kbd>F</kbd></button>
-            : <span className="lr-fish-note">Fish from the jetty or the pond's edge.</span>}
+            ? <button type="button" className="lr-fish-reel" onClick={onCast}>🎣 {tNow("lr.castBtn")} <kbd>F</kbd></button>
+            : <span className="lr-fish-note">{tNow("lr.fishEdgeNote")}</span>}
         </>
       )}
-      <button type="button" className="lr-fish-box" onClick={onTackle} aria-expanded={Boolean(tackle)}>{tackle ? "Close tackle box" : "Tackle box"}</button>
+      <button type="button" className="lr-fish-box" onClick={onTackle} aria-expanded={Boolean(tackle)}>{tackle ? tNow("lr.closeTackleBox") : tNow("lr.tackleBox")}</button>
       {tackle && (
         <ul className="lr-fish-log">
-          {entries.length === 0 && <li>Nothing yet. Go catch something!</li>}
+          {entries.length === 0 && <li>{tNow("lr.tackleEmpty")}</li>}
           {entries.map((entry) => (
             <li key={entry.name} className={entry.rarity}>
               <span>{entry.emoji} {entry.name}</span>
-              <small>×{entry.count}{entry.rarity !== "junk" ? ` · best ${entry.best.toFixed(2)} kg` : ""}</small>
+              <small>×{entry.count}{entry.rarity !== "junk" ? tNow("lr.bestWeight", { weight: entry.best.toFixed(2) }) : ""}</small>
             </li>
           ))}
         </ul>
@@ -2957,6 +3242,14 @@ const LIVING_ROOM_CSS = `
 .lr-spells li { gap: 6px; }
 .lr-spells li small { opacity: 0.7; white-space: nowrap; }
 .lr-cast { display: grid; gap: 6px; padding: 7px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.06); }
+.lr-areas ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.lr-areas li { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lr-areas li > i { flex: none; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.3); }
+.lr-areas li > span { flex: 1; min-width: 0; display: grid; }
+.lr-areas li b, .lr-areas li small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lr-areas li small { opacity: 0.75; }
+.lr-areas li button { flex: none; width: 24px; min-height: 24px !important; padding: 0 !important; }
+.lr-areas .lr-hero-head button { margin-left: auto; }
 .lr-aim { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .lr-aim button { flex: none; }
 .lr-hero-make { justify-self: end; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--lr-ink); background: var(--lr-panel); border: 1px solid var(--lr-edge); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); z-index: 2; }
@@ -3045,4 +3338,22 @@ const LIVING_ROOM_CSS = `
 .lr-chip-note { align-self: center; font-size: 11px; opacity: 0.7; padding: 0 4px; }
 .lr-desk .lr-chips button { min-height: 26px; padding: 0 9px; }
 .living-room-panel button.lr-wide-plain { width: 100%; justify-content: center; }
+.lr-combat-banner { position: absolute; top: 58px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; padding: 5px 12px; border-radius: 999px; background: var(--lr-panel); border: 1px solid var(--lr-accent); color: var(--lr-ink); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); font-size: 12.5px; z-index: 3; white-space: nowrap; }
+.lr-combat-banner small { opacity: 0.75; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; font-size: 10.5px; }
+.lr-combat-banner strong { color: #ffd23c; }
+.lr-combat-banner button { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0 7px; border-radius: 999px; color: inherit; background: rgba(255, 220, 170, 0.14); }
+.lr-combat-banner button.primary { background: var(--lr-accent); color: #1b1530; }
+.lr-hero-tabs { gap: 4px; }
+.lr-hero-tabs button { flex: 1; font-size: 11px; padding: 0 6px; }
+.lr-hero-pane { display: grid; gap: 6px; padding-top: 4px; border-top: 1px solid var(--lr-edge); }
+.lr-hero-pane .lr-abilities button { flex-direction: column; padding: 3px 2px; min-height: 36px; line-height: 1.1; }
+.lr-cond-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.lr-cond-chips button { min-height: 20px !important; padding: 0 6px !important; font-size: 10px !important; border: 1px solid transparent; }
+.lr-death-saves { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.lr-death-saves .ds-ok { border: 1px solid #4ade80; }
+.lr-death-saves .ds-fail { border: 1px solid #f87171; }
+.lr-sep { width: 1px; height: 14px; background: var(--lr-edge); margin: 0 2px; }
+.lr-held select { height: 24px; padding: 0 5px; border-radius: 7px; font: inherit; font-size: 11px; color: inherit; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--lr-edge); }
+.lr-held select option { color: #1b1530; }
+.lr-bard { gap: 7px; }
 `;

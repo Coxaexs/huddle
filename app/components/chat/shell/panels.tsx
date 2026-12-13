@@ -9,16 +9,18 @@ import { MsnAdBanner, MsnWhatsNew } from "../../msn-chrome";
 import type { PublicChannel, PublicServer } from "@/lib/servers";
 import { PRESENCE, memberActivityLine, type Member, type PresenceStatus, type PublicUser } from "@/lib/users";
 import { activeUntil } from "@/lib/timeouts";
-import { Search, Bell, BellOff, CheckCheck, Pin, Settings, Users, Pencil, Plus, Trash2, LogOut, StickyNote, MessageSquare, PhoneCall, ChevronDown, X, UserPlus, Send, Timer, CalendarDays, Compass, MessageCircle, Mic } from "lucide-react";
+import { RolePickerDialog } from "../../role-picker";
+import { pickableRoles } from "@/lib/role-picker";
+import { Search, Bell, BellOff, CheckCheck, Pin, Tags, Settings, Users, Pencil, Plus, Trash2, LogOut, StickyNote, MessageSquare, PhoneCall, ChevronDown, X, UserPlus, Send, Timer, CalendarDays, Compass, MessageCircle, Mic, Globe, Sparkles } from "lucide-react";
 import { Avatar } from "../../avatar";
-import { AvatarDecoration, NameplateArt, nameplateClass } from "../../cosmetics";
+import { AvatarDecoration, NameplateArt, nameplateClass } from "../../cosmetics-lite";
 import { StyledName } from "../../profile-style-parts";
 import { MessageBody, StyledText, type MentionChannel } from "../../message-body";
 import { eventIsOpen, eventWhen } from "../../events-panel";
 import { ServerInviteCard, type ResolvedInvite } from "../../server-invite-card";
 import { railEntries, type ServerFolder } from "@/lib/server-folders";
 import { MiniMusicBar } from "../../mini-music-bar";
-import { openMusicPlayer } from "../../music-player";
+import { openMusicPlayer } from "../../music-player-store";
 import { type Message, type DmSummary } from "../../../lib/chat/types";
 import { DM_HOME } from "../../../lib/chat/constants";
 import { formatClientTime, formatClientDateTime } from "../../../lib/chat/format";
@@ -28,7 +30,9 @@ import { MiniVoiceBar } from "../mini-voice-bar";
 import { WidgetArea } from "../../widgets/widget-area";
 import { useLayoutPrefs } from "@/app/lib/layout-store";
 import { RailQuickDms } from "../rail";
+import { RemoteServersRail } from "../remote-servers-rail";
 import { StatusMenu } from "../status-menu";
+import { AddAccountModal } from "../../account-switcher";
 import { UserFooter } from "../../user-footer";
 import { type UserMenuTarget, type VoicePref } from "../../user-menu";
 import { screenQualityLabel } from "../../../hooks/use-voice";
@@ -50,17 +54,6 @@ import type { PublicCategory } from "@/lib/servers";
 import { RoleIcon } from "../../role-icon";
 import type { MsnContacts } from "@/lib/msn-contacts";
 import type { WhatsNewEntry } from "../../../hooks/use-msn-extras";
-
-/** "⌘K" on a Mac; elsewhere Ctrl+K works but the badge would only crowd the label. Decided after mount, so the first render matches the server's. */
-function SearchShortcut() {
-  const [mac, setMac] = useState(true);
-  useEffect(() => {
-    setMac(/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent));
-  }, []);
-  return mac ? (
-    <kbd className="shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded bg-white/[0.08] text-[var(--muted)]">⌘K</kbd>
-  ) : null;
-}
 
 export function ServerRail({
   inDmHome,
@@ -132,8 +125,10 @@ export function ServerRail({
   setSettingsOpen: Dispatch<SetStateAction<boolean>>;
 }) {
   const { t } = useI18n();
+  const [addAccountOpen, setAddAccountOpen] = useState(false);
   return (
-    <aside className="rail" aria-label={t("rail.servers")}>
+    <>
+      <aside className="rail" aria-label={t("rail.servers")}>
       <div className="rail-item">
         {inDmHome && <span className="rail-active-pill" />}
         <button
@@ -161,6 +156,7 @@ export function ServerRail({
           ? renderRailServer(entry.server)
           : renderRailFolder(entry.folder, entry.servers),
       )}
+      <RemoteServersRail />
       <button
         className="space-mark add-space"
         aria-label={t("rail.createServer")}
@@ -216,6 +212,7 @@ export function ServerRail({
           setPictureOpen={setPictureOpen}
           setTodayOpen={setTodayOpen}
           setSettingsOpen={setSettingsOpen}
+          onAddAccount={() => setAddAccountOpen(true)}
         />
       )}
       {/* 
@@ -244,6 +241,8 @@ export function ServerRail({
         />
       </Avatar> */}
     </aside>
+    <AddAccountModal open={addAccountOpen} onClose={() => setAddAccountOpen(false)} />
+    </>
   );
 }
 
@@ -389,8 +388,12 @@ export function ChannelSidebar({
   const { t } = useI18n();
   const simpleUi = useUiMode() === "simple";
   const musicWidgetPlaced = useLayoutPrefs().widgets.some((widget) => widget.id === "music");
+  const [rolePickerOpen, setRolePickerOpen] = useState(false);
   return (
     <aside className={`sidebar ${mobileNav ? "mobile-open" : ""}`}>
+      {rolePickerOpen && activeServer && !inDmHome && (
+        <RolePickerDialog server={activeServer} onClose={() => setRolePickerOpen(false)} />
+      )}
       {/* Mobile close button from Figma */}
       <div className="mobile-drawer-header md:hidden">
         <button
@@ -402,27 +405,52 @@ export function ChannelSidebar({
           <X size={18} />
         </button>
       </div>
-      <header className="space-header" style={{ position: "relative" }}>
-        <div>
-          <span className="eyebrow">
-            {inDmHome
-              ? t("sidebar.private")
-              : activeServer
-                ? t(activeServer.isPublic ? "sidebar.publicSpace" : "sidebar.privateSpace")
-                : null}
-          </span>
-          <h1
-            className={inDmHome ? undefined : "space-name-button"}
-            onClick={inDmHome ? undefined : () => setServerMenuOpen((o) => !o)}
-            title={inDmHome ? undefined : t("sidebar.serverMenu")}
+      <header className={`space-header ${inDmHome ? "dm-space-header" : ""}`} style={{ position: "relative" }}>
+        {inDmHome ? (
+          <button
+            type="button"
+            onClick={() => setGlobalSearchOpen(true)}
+            className="dm-find-conversation-btn"
+            title={t("sidebar.searchUsers")}
           >
-            {inDmHome ? t("sidebar.dms") : activeServer?.name || "Hoffle"}
-          </h1>
-        </div>
-        {!inDmHome && (
-          <Icon label={t("sidebar.serverMenu")} onClick={() => setServerMenuOpen((o) => !o)}>
-            •••
-          </Icon>
+            <span className="truncate">{t("sidebar.findConversation")}</span>
+          </button>
+        ) : activeServer ? (
+          <>
+            <button
+              type="button"
+              className="space-name-button discord-space-trigger"
+              onPointerDown={(e) => {
+                if (serverMenuOpen) e.stopPropagation();
+              }}
+              onClick={() => setServerMenuOpen((o) => !o)}
+              title={t("sidebar.serverMenu")}
+              aria-label={t("sidebar.serverMenu")}
+              aria-expanded={serverMenuOpen}
+            >
+              <span className="eyebrow">
+                {t(activeServer.isPublic ? "sidebar.publicSpace" : "sidebar.privateSpace")}
+              </span>
+              <span className="space-title-row">
+                {activeServer.isPublic ? (
+                  <Globe size={15} className="space-kind-badge" aria-hidden="true" />
+                ) : (
+                  <Sparkles size={15} className="space-kind-badge" aria-hidden="true" />
+                )}
+                <h1>{activeServer.name}</h1>
+                <ChevronDown size={16} className="space-chevron" aria-hidden="true" />
+              </span>
+            </button>
+            {canCreateServerInvites && (
+              <Icon label={t("sidebar.menu.createInvite")} onClick={openInviteDialog}>
+                <UserPlus size={17} />
+              </Icon>
+            )}
+          </>
+        ) : (
+          <div>
+            <h1>Hoffle</h1>
+          </div>
         )}
 
         {serverMenuOpen && !inDmHome && activeServer && (
@@ -504,6 +532,19 @@ export function ChannelSidebar({
                 <CheckCheck size={16} /> {t("sidebar.menu.markRead")}
               </span>
             </button>
+            {pickableRoles(activeServer.roles).length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setServerMenuOpen(false);
+                  setRolePickerOpen(true);
+                }}
+              >
+                <span className="flex items-center gap-2">
+                  <Tags size={16} /> {t("sidebar.menu.pickRoles")}
+                </span>
+              </button>
+            )}
             <div className="server-menu-divider" />
             <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/40">
               {t("sidebar.menu.notifications")}
@@ -592,21 +633,6 @@ export function ChannelSidebar({
       {inDmHome ? (
         <nav className="channel-nav" aria-label={t("sidebar.conversations")}>
           <div className="px-2 pt-1 pb-2">
-            <button
-              type="button"
-              onClick={() => setGlobalSearchOpen(true)}
-              className="w-full flex items-center justify-between px-3 py-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-[var(--muted)] hover:text-white transition-colors text-xs font-semibold border border-white/[0.04]"
-              title={t("sidebar.searchUsers")}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <Search size={14} className="shrink-0 text-[var(--lavender)]" />
-                <span className="truncate">{t("sidebar.findConversation")}</span>
-              </span>
-              <SearchShortcut />
-            </button>
-          </div>
-
-          <div className="px-2 pb-2">
             <button
               type="button"
               onClick={() => {
@@ -868,6 +894,7 @@ export function ChannelSidebar({
                         {kindMenu?.categoryId === category.id && renderKindMenu(category.id)}
                       </span>
                       <button
+                        className="category-delete"
                         aria-label={t("sidebar.deleteNamed", { name: category.name })}
                         title={t("sidebar.deleteCategory")}
                         onClick={() => void deleteCategory(category.id, category.name)}
@@ -1437,7 +1464,7 @@ export function MemberPanel({
   const { t } = useI18n();
   return (
     <aside
-      className={`member-panel ${membersOpen && !(inDmHome && !activeChannelId) ? "" : "closed"} ${
+      className={`member-panel ${membersOpen && !stageChannelId && !(inDmHome && !activeChannelId) ? "" : "closed"} ${
         voice.channelId && !collapsedGroups.voice ? "voice-panel-open" : ""
       }`}
     >

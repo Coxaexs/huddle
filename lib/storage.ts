@@ -32,6 +32,9 @@ export interface HuddleBindings {
   HUDDLE_ICE_SERVERS?: string;
   /** coturn's static-auth-secret: TURN entries listed without a login get one minted per person (lib/turn-login.ts). */
   HUDDLE_TURN_SECRET?: string;
+  /** Cloudflare TURN relay (lib/cloudflare-turn.ts): key id and API token from the dashboard. */
+  CLOUDFLARE_TURN_KEY_ID?: string;
+  CLOUDFLARE_TURN_API_TOKEN?: string;
   /** "1" lets users point phone notifications at LAN/compose-network ntfy servers. */
   HUDDLE_PUSH_ALLOW_PRIVATE?: string;
   /** Optional: enables GIF and sticker search (Klipy) in the composer. */
@@ -51,6 +54,11 @@ export interface HuddleBindings {
   AI_DAILY_LIMIT?: string;
   /** Last.fm API key for live scrobbler integration. */
   LASTFM_API_KEY?: string;
+  /** Steam Web API key for Play together: reads a linked host's lobby (lib/steam.ts). */
+  STEAM_WEB_API_KEY?: string;
+  /** Optional: finds Spotify track ids by name for listen along (lib/spotify-search.ts). */
+  SPOTIFY_CLIENT_ID?: string;
+  SPOTIFY_CLIENT_SECRET?: string;
   LASTFM_SECRET?: string;
   /** LiveKit SFU server WebSocket URL (e.g. wss://host/livekit or ws://host:7880) */
   LIVEKIT_URL?: string;
@@ -81,6 +89,13 @@ export interface HuddleBindings {
   TURNSTILE_SECRET_KEY?: string;
   /** Salt for the signup address hash; falls back to BOT_TOKEN. */
   IP_HASH_SALT?: string;
+  /** OAuth 2.0 providers for Google and Discord sign-in / linking (lib/oauth.ts). */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  DISCORD_OAUTH_CLIENT_ID?: string;
+  DISCORD_OAUTH_CLIENT_SECRET?: string;
+  DISCORD_CLIENT_ID?: string;
+  DISCORD_CLIENT_SECRET?: string;
 }
 
 let testBindings: HuddleBindings | null = null;

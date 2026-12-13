@@ -227,6 +227,39 @@ export async function notifyRecorder(
   }
 }
 
+/** POSTs a JSON body to the recorder service for a session (edit, render). */
+export async function recorderPost(
+  sessionId: string,
+  action: string,
+  body: unknown,
+): Promise<{ ok: true; data: unknown } | { ok: false; status: number; error: string }> {
+  const env = bindings();
+  if (!env.RECORDER_SERVICE_URL || !env.RECORDER_SERVICE_TOKEN) {
+    return { ok: false, status: 503, error: "Recorder service is not configured." };
+  }
+  try {
+    const response = await fetch(
+      `${env.RECORDER_SERVICE_URL.replace(/\/+$/, "")}/v1/sessions/${encodeURIComponent(sessionId)}/${action}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.RECORDER_SERVICE_TOKEN}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+      },
+    );
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = (data as { error?: string } | null)?.error || `Recorder service rejected ${action} (${response.status}).`;
+      return { ok: false, status: response.status, error };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, status: 503, error: "Recorder service is offline." };
+  }
+}
+
 export function isActiveStatus(status: RecordingStatus): boolean {
   return (ACTIVE as readonly string[]).includes(status);
 }

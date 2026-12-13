@@ -1,5 +1,6 @@
 "use client";
 
+import { useModuleOn } from "@/app/lib/modules";
 import type { VoiceApi } from "../../../hooks/use-voice";
 import { DraftTextarea } from "../../draft-textarea";
 import { type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
@@ -8,10 +9,13 @@ import { formatFileSize, getFileBadgeColor, getFileExtensionBadge } from "@/lib/
 import { MsnFormatToolbar, messageFontStyle } from "../../msn-chrome";
 import { TextStyleMenu } from "../../text-style-menu";
 import { GamesPicker } from "../../game-card";
+import { GameInviteButton, ListenInviteButton } from "../../game-invite-button";
+import { apiFetch } from "../../../lib/client";
+import { showToast } from "../../toast";
 import { type GameKind } from "@/lib/games";
 import { saveMessageFont, type MessageFont } from "@/lib/text-style";
 import { type Member, type PublicUser } from "@/lib/users";
-import { Image as ImageIcon, Radio, Smile, Vote, Gamepad2, Type, ChevronUp, AtSign, Send, ShieldAlert, Timer, EyeOff } from "lucide-react";
+import { Image as ImageIcon, Radio, Smile, Vote, Gamepad2, Type, ChevronUp, AtSign, Send, ShieldAlert, Timer, EyeOff, Music } from "lucide-react";
 import { Avatar } from "../../avatar";
 import { GifPicker } from "../../gif-picker";
 import { StyledText } from "../../message-body";
@@ -23,6 +27,7 @@ import { channelKindLabel, channelKindIcon } from "../channel-kind";
 import { EmojiPicker } from "../../emoji-picker";
 import { SlashMenu } from "../../slash-menu";
 import { type SlashCommand } from "../../../lib/commands";
+import { type SongSuggest } from "../../../hooks/chat-shell/use-song-suggest";
 import { VoiceRecordButton, VoiceRecordingBar } from "../../voice-message";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import type { ClientEvent, VoiceParticipant, RecordingState } from "@/lib/protocol";
@@ -42,6 +47,7 @@ export function Composer({
   setSlashIndex,
   pickCommand,
   slashMatches,
+  songSuggest,
   voice,
   mentionActive,
   tagQuery,
@@ -75,6 +81,8 @@ export function Composer({
   setEmojiOpen,
   replyTarget,
   setReplyTarget,
+  replyMention,
+  setReplyMention,
   pendingFiles,
   setPendingFiles,
   showCustomPrompt,
@@ -107,6 +115,9 @@ export function Composer({
   typingNames,
   messages,
   user,
+  myCharacterName,
+  icActive,
+  onToggleIc,
 }: {
   sendMessage: (event?: FormEvent) => Promise<void>;
   activeSlashCommand: SlashCommand | undefined;
@@ -116,6 +127,7 @@ export function Composer({
   setSlashIndex: Dispatch<SetStateAction<number>>;
   pickCommand: (index: number, fromKeyboard?: boolean) => void;
   slashMatches: SlashCommand[];
+  songSuggest?: SongSuggest;
   voice: VoiceApi;
   mentionActive: boolean;
   tagQuery: { trigger: "@" | "#"; query: string; start: number; } | null;
@@ -149,6 +161,8 @@ export function Composer({
   setEmojiOpen: Dispatch<SetStateAction<boolean>>;
   replyTarget: Message | null;
   setReplyTarget: Dispatch<SetStateAction<Message | null>>;
+  replyMention: boolean;
+  setReplyMention: Dispatch<SetStateAction<boolean>>;
   pendingFiles: PendingFile[];
   setPendingFiles: Dispatch<SetStateAction<PendingFile[]>>;
   showCustomPrompt: (options: { title: string; message?: string; defaultValue?: string; placeholder?: string; confirmText?: string; maxLength?: number; onConfirm: (value?: string) => void }) => void;
@@ -181,7 +195,11 @@ export function Composer({
   typingNames: string[];
   messages: Message[];
   user: PublicUser;
+  myCharacterName?: string | null;
+  icActive?: boolean;
+  onToggleIc?: () => void;
 }) {
+  const gamesOn = useModuleOn("games");
   const { t } = useI18n();
   // Simple interface: picture, words, emoji, send. The rest stays one "/" away.
   const simpleUi = useUiMode() === "simple";
@@ -213,6 +231,31 @@ export function Composer({
                     }
                     inVoice={Boolean(voice.channelId)}
                   />
+                )}
+
+                {songSuggest?.active && (
+                  <div className="mention-menu song-suggest-menu" role="listbox" aria-label={t("composer.songSuggest.title")}>
+                    <div className="mention-section">{t("composer.songSuggest.title")}</div>
+                    {songSuggest.songs.map((name, index) => {
+                      const active = index === songSuggest.highlighted;
+                      return (
+                        <button
+                          key={name}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          className={`mention-item ${active ? "active" : ""}`}
+                          onMouseEnter={() => songSuggest.setHighlighted(index)}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onClick={() => songSuggest.pick(name)}
+                        >
+                          <Music size={16} className="mention-channel-icon" />
+                          <span className="mention-primary">{name}</span>
+                          {active && <span className="mention-note">{t("composer.songSuggest.hint")}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
 
                 {mentionActive && (
@@ -409,6 +452,14 @@ export function Composer({
                       setGamesOpen(false);
                       void startGame(kind, solo);
                     }}
+                    onStartPlay={(game) => {
+                      setGamesOpen(false);
+                      if (!activeChannelId) return;
+                      void apiFetch("/api/play", {
+                        method: "POST",
+                        body: JSON.stringify({ action: "start", channelId: activeChannelId, game }),
+                      }).catch((err) => showToast(err instanceof Error ? err.message : String(err), "error"));
+                    }}
                     onActivities={() => {
                       setGamesOpen(false);
                       if (!voice.channelId) return;
@@ -445,13 +496,25 @@ export function Composer({
                     <span>
                       {t("composer.replyingTo", { author: replyTarget.author })}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setReplyTarget(null)}
-                      aria-label={t("composer.cancelReply")}
-                    >
-                      ×
-                    </button>
+                    <div className="reply-bar-actions">
+                      <button
+                        type="button"
+                        className={`reply-mention-toggle ${replyMention ? "on" : "off"}`}
+                        aria-pressed={replyMention}
+                        title={t(replyMention ? "composer.replyMentionOnTitle" : "composer.replyMentionOffTitle", { author: replyTarget.author })}
+                        onClick={() => setReplyMention((prev) => !prev)}
+                      >
+                        {t(replyMention ? "composer.replyMentionOn" : "composer.replyMentionOff")}
+                      </button>
+                      <button
+                        type="button"
+                        className="reply-cancel-btn"
+                        onClick={() => setReplyTarget(null)}
+                        aria-label={t("composer.cancelReply")}
+                      >
+                        ×
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -674,6 +737,10 @@ export function Composer({
                       hidden
                       onChange={chooseAttachment}
                     />
+                    <div className="composer-invite-actions">
+                      <GameInviteButton channelId={activeChannelId} user={user} />
+                      <ListenInviteButton channelId={activeChannelId} user={user} />
+                    </div>
                     <DraftTextarea
                       ref={composerRef}
                       value={draft}
@@ -777,6 +844,7 @@ export function Composer({
                           <Vote size={18} />
                           <span>{t("composer.createPoll")}</span>
                         </button>
+                        {gamesOn && (
                         <button
                           type="button"
                           className={`mobile-composer-menu-item${tb.hidden("games") ? "" : " tb-in-bar"}`}
@@ -792,6 +860,7 @@ export function Composer({
                           <Gamepad2 size={18} />
                           <span>{t("composer.playGames")}</span>
                         </button>
+                        )}
                         <button
                           type="button"
                           className={`mobile-composer-menu-item${tb.hidden("commands") ? "" : " tb-in-bar"}`}
@@ -895,6 +964,7 @@ export function Composer({
                     </button>
 
                     {/* Games button (desktop only) */}
+                    {gamesOn && (
                     <button
                       type="button"
                       {...tb.item("games", `composer-emoji-btn composer-games-btn desktop-composer-item ${gamesOpen ? "active" : ""}${inBar("games")}`)}
@@ -911,6 +981,7 @@ export function Composer({
                     >
                       <Gamepad2 size={18} />
                     </button>
+                    )}
 
                     {/* Slash command button - housed in More tools popover */}
                     <button
@@ -924,6 +995,18 @@ export function Composer({
                     >
                       /
                     </button>
+                    {/* Only while /ic mode is on, so it can be turned off; /ic turns it on. */}
+                    {myCharacterName && onToggleIc && icActive && (
+                      <button
+                        type="button"
+                        className={`gif-button ${icActive ? "active" : ""}`}
+                        aria-pressed={Boolean(icActive)}
+                        title={t("composer.icToggleTitle", { name: myCharacterName })}
+                        onClick={onToggleIc}
+                      >
+                        {t("composer.icPill", { name: myCharacterName })}
+                      </button>
+                    )}
                     {!draft.trim() && pendingFiles.length === 0 && !simpleUi ? (
                       <VoiceRecordButton
                         recorder={voiceRecorder}

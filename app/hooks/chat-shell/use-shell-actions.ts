@@ -9,16 +9,19 @@ import { pickImageFile } from "../../lib/chat/browser";
 import { formatDuration, type VoiceClip } from "../../components/voice-message";
 import { type Theme, findThemeById, applyThemeToDocument, exportThemeCode } from "@/lib/themes";
 import type { useShellHistory } from "./use-shell-history";
+import { initialOf } from "@/lib/avatar-initial";
+import { takeSilent } from "@/lib/silent-messages";
+import { encryptForDm, invalidateDmKeyBundle } from "../../lib/dm-e2ee-store";
 
 /** ChatShell, part 6 of 9. Actions: theme, games, winks and nudges, DMs and group DMs, pins, moderation, bot buttons, sending text and voice messages. */
 export function useShellActions(s: ReturnType<typeof useShellHistory>) {
   const {
     activeChannelId, activeChannelRef, activeServerId, composerRef, detachedRef, dmChannelIdsRef, hub, inDmHome,
     loadDms, membersById, messages, msnTheme, nudgeCooling, pendingCommandRef, refreshPins,
-    replyTarget, setActiveChannelId, setActiveServerId, setBannedIds, setDms, setDraft, setMembers,
+    replyTarget, replyMention, setActiveChannelId, setActiveServerId, setBannedIds, setDms, setDraft, setMembers,
     setMessages, setMobileNav, setNotice, setNudgeCooling, setReplyTarget, setStageChannelId,
     setTheme, setVoicePrefs, showCustomConfirm, showCustomPrompt, user, visibleDms, voice,
-    voiceChannels, forumDraftTags, setForumDraftTags,
+    voiceChannels, forumDraftTags, setForumDraftTags, livingRoom, icModeByChannel,
   } = s;
 
   // ------------------------------------------------------------- actions
@@ -285,6 +288,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
   }
 
   async function addToGroupDm(channelId: string, userIds: string[]) {
+    invalidateDmKeyBundle(channelId);
     const data = await apiFetch<{ conversations: DmSummary[] }>("/api/dms/groups", {
       method: "PATCH",
       body: JSON.stringify({ channelId, addUserIds: userIds }),
@@ -314,6 +318,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
   }
 
   function removeFromGroupDm(dm: DmSummary, member: { id: string; displayName: string }) {
+    invalidateDmKeyBundle(dm.channelId);
     showCustomConfirm({
       title: `Remove ${member.displayName}`,
       message: `Remove ${member.displayName} from ${dm.user.displayName}? They will lose access to its messages.`,
@@ -442,6 +447,27 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
     });
   }
 
+  /** Saves a nickname (null clears it) for someone in a server and shows it at once. */
+  async function setNickname(serverId: string, userId: string, nickname: string | null) {
+    await apiFetch(`/api/members/${userId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ serverId, nickname }),
+    });
+    setMembers((prev) =>
+      prev.map((m) =>
+        m.id === userId
+          ? {
+              ...m,
+              nickname,
+              displayName: nickname || m.globalName || m.displayName,
+              // The automatic initial follows the name shown here; a chosen one stays.
+              avatar: m.avatar === initialOf(m.displayName) ? initialOf(nickname || m.globalName || m.displayName) : m.avatar,
+            }
+          : m,
+      ),
+    );
+  }
+
   /** Set or clear someone's nickname in the active server (yours, or theirs with permission). */
   function editNickname(userId: string) {
     if (!activeServerId || activeServerId === DM_HOME) return;
@@ -458,17 +484,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
       onConfirm: async (value) => {
         const nickname = (value || "").trim() || null;
         try {
-          await apiFetch(`/api/members/${userId}`, {
-            method: "PATCH",
-            body: JSON.stringify({ serverId, nickname }),
-          });
-          setMembers((prev) =>
-            prev.map((m) =>
-              m.id === userId
-                ? { ...m, nickname, displayName: nickname || m.globalName || m.displayName }
-                : m,
-            ),
-          );
+          await setNickname(serverId, userId, nickname);
         } catch (error) {
           setNotice(error instanceof Error ? error.message : "Could not change that nickname.");
         }
@@ -578,7 +594,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
     const channelId = message.channelId || activeChannelId;
     if (!channelId) return;
     try {
-      const result = await apiFetch<{ ok: boolean; reason: string | null }>(
+      const result = await apiFetch<{ ok: boolean; reason: string | null; notice?: string }>(
         "/api/commands/component",
         {
           method: "POST",
@@ -591,7 +607,9 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
           }),
         },
       );
-      if (!result.ok) {
+      if (result.notice) {
+        setNotice(result.notice);
+      } else if (!result.ok) {
         setNotice(
           result.reason === "offline"
             ? "That bot is not connected right now."
@@ -649,6 +667,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
     const channelId = activeChannelId;
     if (!channelId) return;
     const replyTo = replyTarget?.id != null ? String(replyTarget.id) : undefined;
+    const shouldMentionReply = replyTo ? replyMention : undefined;
     const extension = clip.blob.type.includes("mp4")
       ? "m4a"
       : clip.blob.type.includes("ogg")
@@ -676,15 +695,28 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
           voice: { durationMs: Math.round(clip.durationMs), waveform: clip.waveform },
         },
         replyTo,
+        replyMention: shouldMentionReply,
       }),
     });
   }
 
-  async function sendText(text: string, attachmentKeys?: string | string[], payload?: { imageAlts?: Record<string, string> }) {
+  async function sendText(
+    text: string,
+    attachmentKeys?: string | string[],
+    payload?: { imageAlts?: Record<string, string> },
+    asCharacterOverride?: { name: string; portraitUrl?: string | null; color?: string | null } | null,
+  ) {
     if (!activeChannelId) return;
     // A new forum post takes the tags picked on the board.
     const forumTags = forumDraftTags?.channelId === activeChannelId ? forumDraftTags.tags : [];
     const isDm = dmChannelIdsRef.current.has(activeChannelId) || inDmHome;
+    const mySheet = user ? livingRoom.shared.characters[user.id] : null;
+    const icChar =
+      asCharacterOverride !== undefined
+        ? asCharacterOverride
+        : !isDm && icModeByChannel[activeChannelId] && mySheet?.name
+          ? { name: mySheet.name, portraitUrl: mySheet.portraitUrl ?? null, color: user?.color ?? null }
+          : null;
     if (isDm) {
       const now = new Date().toISOString();
       setDms((current) =>
@@ -701,6 +733,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
       );
     }
     const replyTo = replyTarget?.id != null ? String(replyTarget.id) : undefined;
+    const shouldMentionReply = replyTo ? replyMention : undefined;
     setReplyTarget(null);
     const keys =
       typeof attachmentKeys === "string"
@@ -724,6 +757,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
         createdAt: now.toISOString(),
         replyTo,
         replyPreview: replyTarget && replyTo ? { author: replyTarget.author, text: replyTarget.text } : undefined,
+        ...(icChar ? { payload: { ic: icChar } } : {}),
       };
       setMessages((current) => [...current, pending]);
     }
@@ -736,20 +770,43 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
         return current.map((message) => (message.id === pendingId ? real : message));
       });
     try {
+      let wireContent = text;
+      let encrypted = false;
+      let effectivePayload: Record<string, unknown> | undefined = forumTags.length
+        ? { ...(payload || {}), forumTags }
+        : payload
+          ? { ...payload }
+          : undefined;
+      let displayAfterSend = text;
+      if (isDm && text) {
+        const { content: stripped, silent } = takeSilent(text);
+        if (silent) {
+          effectivePayload = { ...(effectivePayload || {}), silent: true };
+          displayAfterSend = stripped;
+        }
+        const enc = await encryptForDm(user?.id, activeChannelId, displayAfterSend);
+        wireContent = enc.content;
+        encrypted = enc.encrypted;
+      }
       const res = await apiFetch<{ message: Message; newAchievements: string[] }>("/api/messages", {
         method: "POST",
         body: JSON.stringify({
           channelId: activeChannelId,
-          content: text,
+          content: wireContent,
           attachmentKey: keys[0],
           attachmentKeys: keys.slice(1),
           replyTo,
-          payload: forumTags.length ? { ...(payload || {}), forumTags } : payload,
+          replyMention: shouldMentionReply,
+          payload: effectivePayload,
+          ...(icChar ? { asCharacter: icChar } : {}),
         }),
       });
       if (forumTags.length) setForumDraftTags(null);
-      if (pendingId) dropPending(res.message);
-      return res;
+      const resolvedMessage: Message = encrypted
+        ? { ...res.message, text: displayAfterSend, e2ee: "decrypted" }
+        : res.message;
+      if (pendingId) dropPending(resolvedMessage);
+      return { ...res, message: resolvedMessage };
     } catch (error) {
       if (pendingId) dropPending();
       throw error;
@@ -769,7 +826,7 @@ export function useShellActions(s: ReturnType<typeof useShellHistory>) {
     applyTheme, wrapSelection, pendingInvite, answerInvite, startGame, sendWink, sendNudge,
     handleShareThemeToChat, postBotMessage, setDmClosed, togglePinDm, openDm, createGroupDm,
     addToGroupDm, renameGroupDm, removeFromGroupDm, leaveGroupDm, deleteMessage, togglePin,
-    saveVoicePref, moderateMember, editNickname, setServerAvatar, timeoutMember, moveMember, disconnectMember, pressBotComponent,
+    saveVoicePref, moderateMember, editNickname, setNickname, setServerAvatar, timeoutMember, moveMember, disconnectMember, pressBotComponent,
     openMusicDashboard, sendVoiceMessage, sendText, sendTextComposer,
   };
 }

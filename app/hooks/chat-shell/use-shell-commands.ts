@@ -13,8 +13,8 @@ import { ROLL_COMMANDS, runRollCommand } from "../../lib/chat/commands/roll";
 import { FUN_COMMANDS, funCommandReply } from "@/lib/fun-commands";
 import { type TtsLanguage } from "../../lib/tts/client";
 import { aiFetch } from "../../lib/ai-fetch";
-import { apiFetch } from "../../lib/client";
-import { openMusicPlayer, type MusicPlayerTab } from "../../components/music-player";
+import { apiFetch, apiUrl } from "../../lib/client";
+import { openMusicPlayer, type MusicPlayerTab } from "../../components/music-player-store";
 import { COMMAND_ALIASES, DISCORD_ONLY_COMMANDS, DND_LINK_COMMANDS, LOOKUP_COMMANDS, MUSIC_COMMANDS } from "../../lib/commands";
 import type { useShellActions } from "./use-shell-actions";
 
@@ -56,6 +56,73 @@ export function useShellCommands(s: ReturnType<typeof useShellActions>) {
       const id = crypto.randomUUID();
       whisperNamesRef.current.set(id, result.people.map((person) => person.displayName).join(", "));
       hub.send({ t: "text-whisper", channelId: channel, toUserIds: result.people.map((person) => person.id), text: result.text, id });
+      return;
+    }
+
+    if (name === "ic") {
+      if (!activeChannelId || inDmHome) {
+        setNotice("In-character messages belong to a server channel.");
+        return;
+      }
+      const myChar = user ? s.livingRoom.shared.characters[user.id] : null;
+      if (!myChar?.name) {
+        setNotice("Create a tabletop character first to speak in character.");
+        return;
+      }
+      if (!value) {
+        const nextOn = !s.icModeByChannel[activeChannelId];
+        s.setIcModeByChannel((prev) => ({ ...prev, [activeChannelId]: nextOn }));
+        setNotice(
+          nextOn
+            ? `Speaking in character as ${myChar.name}.`
+            : `Stopped speaking in character as ${myChar.name}.`,
+        );
+        return;
+      }
+      await sendText(value, [], undefined, {
+        name: myChar.name,
+        portraitUrl: myChar.portraitUrl ?? null,
+        color: user?.color ?? null,
+      });
+      return;
+    }
+
+    // /nick [name]: your nickname in this server; empty clears it.
+    if (name === "nick") {
+      const serverId = s.activeServerId;
+      if (!user || !serverId || inDmHome) {
+        setNotice("Nicknames belong to a server. Open one of its channels first.");
+        return;
+      }
+      try {
+        await s.setNickname(serverId, user.id, value.slice(0, 32) || null);
+        setNotice(value ? `Your nickname here is now ${value.slice(0, 32)}.` : "Nickname cleared; your account name shows here again.");
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not change your nickname.");
+      }
+      return;
+    }
+
+    // /topic [text]: show the channel topic, or set it (needs Manage Channels).
+    if (name === "topic") {
+      const channel = s.activeChannel;
+      if (!channel || inDmHome) {
+        setNotice("Topics belong to a server channel.");
+        return;
+      }
+      if (!value) {
+        setNotice(channel.topic?.trim() ? `Topic: ${channel.topic.trim()}` : "This channel has no topic yet. Type /topic and the text to set one.");
+        return;
+      }
+      try {
+        await apiFetch(`/api/channels/${encodeURIComponent(channel.id)}`, {
+          method: "PATCH",
+          body: JSON.stringify({ topic: value.slice(0, 1024) }),
+        });
+        setNotice("Topic updated.");
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Could not change the topic.");
+      }
       return;
     }
 
@@ -205,6 +272,46 @@ export function useShellCommands(s: ReturnType<typeof useShellActions>) {
       } catch (error) {
         setNotice(
           error instanceof Error ? error.message : "Try: /remind 20m take the pizza out",
+        );
+      }
+      return;
+    }
+
+    if (
+      name === "rank" ||
+      name === "levels" ||
+      name === "warn" ||
+      name === "infractions" ||
+      name === "clear-warns" ||
+      name === "clear" ||
+      name === "balance" ||
+      name === "daily" ||
+      name === "work" ||
+      name === "pay" ||
+      name === "shop" ||
+      name === "buy" ||
+      name === "richest" ||
+      name === "birthday" ||
+      name === "birthdays"
+    ) {
+      pendingCommandRef.current = null;
+      if (!activeChannelId) return;
+      try {
+        const data = await apiFetch<{ notice?: string; error?: string }>(
+          "/api/community-bot/command",
+          {
+            method: "POST",
+            body: JSON.stringify({
+              channelId: activeChannelId,
+              command: name,
+              args: value,
+            }),
+          },
+        );
+        if (data.notice) setNotice(data.notice);
+      } catch (error) {
+        setNotice(
+          error instanceof Error ? error.message : `/${name} could not run.`,
         );
       }
       return;
@@ -421,6 +528,17 @@ export function useShellCommands(s: ReturnType<typeof useShellActions>) {
       return;
     }
 
+    if (name === "spell" && botCommands.some((command) => command.name === "spell")) {
+      const sub = value.split(/\s+/)[0]?.toLowerCase() ?? "";
+      if (!sub || ["cast", "add", "list", "words", "remove", "prepare", "slots", "clear"].includes(sub)) {
+        if (await runBotSlashCommand("spell", value)) return;
+      }
+      if (sub === "lookup") {
+        await runLookupCommand(name, value.slice(6).trim(), { channelId: activeChannelRef.current, postBotMessage, notify: setNotice });
+        return;
+      }
+    }
+
     if (LOOKUP_COMMANDS.has(name)) {
       await runLookupCommand(name, value, { channelId: activeChannelRef.current, postBotMessage, notify: setNotice });
       return;
@@ -433,12 +551,30 @@ export function useShellCommands(s: ReturnType<typeof useShellActions>) {
     }
 
     if (DND_LINK_COMMANDS.has(name)) {
+      const DND_ROUTE_MAP: Record<string, string> = {
+        bard: "/bard",
+        initiative: "/vtt",
+        gmview: "/gm",
+        ask_gm: "/gm",
+        hp: "/sheet",
+        character: "/sheet",
+        inventory: "/sheet",
+        condition: "/sheet",
+        create: "/sheet",
+        edit: "/sheet",
+        levelup: "/sheet",
+        rest: "/sheet",
+        deathsave: "/sheet",
+        importpdf: "/sheet",
+        switch: "/sheet",
+      };
+      const route = DND_ROUTE_MAP[name] || "/";
       await postBotMessage(
         dndOnline
-          ? "Character sheets, inventory and the GM panel live in the D&D companion — open it here."
+          ? "Character sheets, inventory, the VTT and the GM panel live in the D&D companion — open it here."
           : "The D&D companion looks offline right now.",
         {
-          ...(dndUrl ? { link: dndUrl, actionLabel: "Open D&D companion" } : {}),
+          ...(dndUrl ? { link: apiUrl(`/dnd?next=${encodeURIComponent(route)}`), actionLabel: "Open in Tavern" } : {}),
           author: "D&D Bot",
           avatar: "⚔",
         },

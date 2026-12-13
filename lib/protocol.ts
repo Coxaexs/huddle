@@ -4,6 +4,7 @@ import type { ClubBatch, ClubCrowdKind } from "./club-feed";
 import type { ClubDesk, ClubFx } from "./club-desk";
 import type { SynthPlay } from "./gesture-synth";
 import type { SessionNotesState } from "./session-notes";
+import type { SecondScreenState } from "./second-screen";
 
 /** Which room a lounge pose is in; absent means the living room, as before venues existed. */
 export type LoungeVenue = "lounge" | "cinema" | "tabletop" | "boardhall" | "meadow" | "club";
@@ -161,6 +162,8 @@ export interface DiceRollEvent {
   modifier: number;
   /** A V5 roll's is its successes. */
   total: number;
+  /** Optional check/save label (e.g. "Stealth", "Initiative", "Dexterity Save"). */
+  label?: string;
   /** Shown in place of "TOTAL n" when set: a V5 roll's "3 SUCCESSES · MESSY CRITICAL". */
   summary?: string;
   roller: { id: string; displayName: string };
@@ -283,6 +286,9 @@ export interface LiveTrack {
   key?: string | null;
   keyShift?: number;
   karaoke?: boolean;
+  /** As Track.pageUrl and Track.query: which song this is, so its lyrics and word timing can be found. */
+  pageUrl?: string | null;
+  query?: string | null;
 }
 
 export interface PlayerState {
@@ -351,7 +357,8 @@ export function heard(state: PlayerState | null | undefined, now = Date.now()): 
       thumbnail: live.thumbnail,
       duration: live.duration,
       audioUrl: "",
-      pageUrl: null,
+      pageUrl: live.pageUrl ?? null,
+      ...(live.query ? { query: live.query } : {}),
       requestedBy: "DJ booth",
       key: live.key ?? null,
       keyShift: live.keyShift ?? 0,
@@ -474,7 +481,7 @@ export type ClientEvent =
   | { t: "watching"; screens: string[]; party: boolean }
   /** Ask for a streamer's latest preview frame; answered to this socket only. */
   | { t: "stream-preview-get"; connectionId: string }
-  | { t: "lounge-set"; key: "watch" | "queue" | "initiative" | "gm" | "card" | "character" | "hiddenroll" | "house" | "tablemap" | "pawn" | "area" | "grid" | "spellfx" | "lounge" | "loungefx"; value: unknown }
+  | { t: "lounge-set"; key: "watch" | "queue" | "initiative" | "gm" | "card" | "character" | "hiddenroll" | "house" | "tablemap" | "pawn" | "area" | "grid" | "fog" | "ping" | "spellfx" | "lounge" | "loungefx"; value: unknown }
   | {
       t: "dm-call";
       channelId: string;
@@ -487,8 +494,8 @@ export type ClientEvent =
 export type PlayerAction =
   | { name: "play"; track: Track; startNow?: boolean }
   | { name: "enqueue"; track: Track }
-  /** A whole playlist at once; `startNow` replaces what is playing. */
-  | { name: "enqueueMany"; tracks: Track[]; startNow?: boolean }
+  /** A whole playlist at once; `startNow` replaces what is playing, `next` queues it ahead of the rest, in order. */
+  | { name: "enqueueMany"; tracks: Track[]; startNow?: boolean; next?: boolean }
   /** The bot's mixer played a transition: the next track is already running. */
   | { name: "mixAdvance"; fromTrackId: string; positionMs: number }
   /** Fills in a placeholder's audio once the bot has looked it up. */
@@ -555,7 +562,7 @@ export type ServerEvent =
       /** Living room: one piece of shared state changed (null: cleared). */
       t: "lounge-shared";
       channelId: string;
-      key: "watch" | "queue" | "initiative" | "gm" | "card" | "characters" | "hiddenroll" | "house" | "tablemap" | "pawns" | "areas" | "grid" | "spellfx" | "lounge" | "loungefx";
+      key: "watch" | "queue" | "initiative" | "gm" | "card" | "characters" | "hiddenroll" | "house" | "tablemap" | "pawns" | "areas" | "grid" | "fog" | "ping" | "spellfx" | "lounge" | "loungefx";
       value: unknown;
       serverNow: number;
     }
@@ -788,13 +795,48 @@ export type ServerEvent =
       /** Shared battlemap: opened, closed, a token moved, paint added. */
       t: "battlemap";
       channelId: string;
-      action: "open" | "close" | "token" | "tokens" | "stroke" | "cleared" | "encounter";
+      action:
+        | "open"
+        | "close"
+        | "token"
+        | "tokens"
+        | "token-removed"
+        | "hp-visibility"
+        | "fog"
+        | "areas"
+        | "ping"
+        | "scenes"
+        | "stroke"
+        | "cleared"
+        | "encounter";
       encounter?: "combat" | "exploration";
       map?: unknown;
       token?: unknown;
       tokens?: unknown;
+      tokenId?: string;
+      fog?: unknown;
+      areas?: unknown;
+      ping?: unknown;
+      scenes?: unknown;
+      hpVisibility?: "exact" | "tier" | "hidden";
       stroke?: unknown;
       strokes?: unknown;
+      serverNow: number;
+    }
+  | {
+      /** Blind GM roll secret card pushed strictly to server DMs. */
+      t: "blind-roll";
+      channelId: string;
+      seed: string;
+      card: unknown;
+      serverNow: number;
+    }
+  | {
+      /** Shared party loot/currency/quest board state update. */
+      t: "dnd-stash";
+      serverId: string;
+      channelId?: string;
+      state: unknown;
       serverNow: number;
     }
   | {
@@ -825,6 +867,8 @@ export type ServerEvent =
   | { t: "notice"; text: string; serverNow: number }
   /** This account just unlocked these achievements (ids from achievement-defs). */
   | { t: "achievement"; ids: string[]; serverNow: number }
+  /** Play together (lib/play-together.ts), for one person only. */
+  | ({ t: "play"; serverNow: number } & PlayEvent)
   /** A bot widget in one of your servers changed or went away (lib/bot-widgets.ts). */
   | {
       t: "bot-widget";
@@ -845,4 +889,15 @@ export type ServerEvent =
       isVideo?: boolean;
       serverNow: number;
     }
+  | { t: "second-screen"; state: SecondScreenState; serverNow: number }
   | { t: "pong"; serverNow: number };
+
+/**
+ * Play together events. "ask" goes to the host when someone asks to join;
+ * "answer" goes to that person when the host lets them in or turns them down.
+ */
+export type PlayEvent =
+  | { kind: "ask"; messageId: string; channelId: string; game: string; from: { id: string; name: string } }
+  | { kind: "answer"; messageId: string; channelId: string; game: string; host: string; accepted: boolean }
+  /** Listen along: someone started or stopped following your Spotify. */
+  | { kind: "listen"; from: { id: string; name: string }; on: boolean };

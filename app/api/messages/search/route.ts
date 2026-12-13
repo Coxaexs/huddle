@@ -64,6 +64,8 @@ export async function GET(request: Request) {
   // Both paths below share these predicates, so `has:image` cannot mean one
   // thing when FTS answers and another when the LIKE fallback does.
   const filters = buildMessageFilters(query);
+  // End-to-end encrypted DM envelopes are opaque ciphertext and must not match server-side search.
+  filters.clauses.push("m.content NOT LIKE 'e2ee:v1:%'");
 
   // Scope search to channels the user has permission to read.
   if (!channelId) {

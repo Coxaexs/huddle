@@ -5,6 +5,7 @@ import { LicensesTab } from "./licenses-tab";
 import { LanguageTab } from "./settings/language-tab";
 import { PrivacyTab } from "./settings/privacy-tab";
 import { useI18n } from "../lib/i18n-context";
+import type { MessageKey } from "@/lib/i18n";
 import { TtsSettings } from "./chat/tts-settings";
 import { RequestsTab } from "./requests-tab";
 import { KOFI_URL, GITHUB_SPONSORS_URL, SITE } from "./site-chrome";
@@ -29,18 +30,19 @@ import { isThemeFxEnabled } from "../lib/theme-fx";
 
 
 import type { PublicServer } from "@/lib/servers";
-import { type Member, type PrideBadgeId, type ProfileStyle, type ProfileActivity, type PublicUser, type SocialLink, type SpotifyActivity } from "@/lib/users";
+import { type PrideBadgeId, type ProfileStyle, type ProfileActivity, type PublicUser, type SocialLink, type SpotifyActivity } from "@/lib/users";
 import { activitySharingEnabled } from "../hooks/use-activity-detector";
 import { apiFetch } from "../lib/client";
 import { DEVICE_SAVED_EVENT, listDevices, primeDeviceLabels, savedDevice, type DeviceLists } from "../lib/devices";
 import { readMicSettings, writeMicSettings, type MicSettings, type MicTelemetry } from "../lib/mic-chain";
-import { RolesTab } from "./settings/roles-tab";
 import { Invite, Tab, PrideTheme, Density, Backdrop, type AppearanceSubtab } from "./settings/types";
 import { ProfileTab } from "./settings/profile-tab";
 import { ProfileEditorShell } from "./settings/profile-editor-shell";
 import { takeProfileEditorRequest } from "@/lib/profile-editor-request";
+import { takeSettingsTabRequest } from "@/lib/settings-request";
 import { VoiceTab } from "./settings/voice-tab";
 import { PasswordTab } from "./settings/password-tab";
+import { rekeyPasswordBackupIfActive } from "../lib/dm-e2ee-store";
 import { isNativeApp } from "../lib/native-app";
 import { InvitesTab } from "./settings/invites-tab";
 import { AppearanceTab } from "./settings/appearance-tab";
@@ -51,6 +53,7 @@ import { CustomCssTab } from "./settings/custom-css-tab";
 import { AccessibilityTab, type NameMotion } from "./settings/accessibility-tab";
 import { setUiMode, uiMode, useUiMode } from "../lib/ui-mode";
 import { SimpleSettingsHome } from "./settings/simple-home";
+import { requestHelp } from "../lib/help-request";
 import { useSettingsSections } from "./settings/use-settings-sections";
 import { DICE_STYLE_IDS } from "@/lib/dice-styles";
 
@@ -109,11 +112,6 @@ interface SettingsDialogProps {
   /** Screen share audio defaults. */
   screenShareAudio?: boolean;
   onScreenShareAudioChange?: (enabled: boolean) => void;
-  /** The active server, for the roles tab. */
-  server?: PublicServer | null;
-  members?: Member[];
-  /** Whether this user may manage the server (shows the Roles tab). */
-  canManageServer?: boolean;
   /** Callback to open a DM conversation directly with a target user. */
   onOpenDm?: (userId: string) => void;
   /** Opens the welcome tutorial (Settings → Tutorial). */
@@ -179,9 +177,6 @@ export function SettingsDialog({
   onMicTestHold,
   screenShareAudio = true,
   onScreenShareAudioChange,
-  server,
-  members = [],
-  canManageServer = false,
   onShareThemeToChat,
   onOpenDm,
   onOpenTutorial,
@@ -200,7 +195,9 @@ export function SettingsDialog({
   );
   const simpleUi = useUiMode() === "simple";
   // The simple interface opens on its page of tiles instead of the first tab.
-  const [tab, setTab] = useState<Tab>(() => (uiMode() === "simple" ? "home" : "password"));
+  const [tab, setTab] = useState<Tab>(
+    () => (takeSettingsTabRequest() as Tab | null) || (uiMode() === "simple" ? "home" : "password"),
+  );
   useEffect(() => {
     if (!simpleUi && tab === "home") setTab("password");
   }, [simpleUi, tab]);
@@ -933,6 +930,7 @@ export function SettingsDialog({
         method: "POST",
         body: JSON.stringify({ current, next }),
       });
+      await rekeyPasswordBackupIfActive(user.id, next);
       setCurrent("");
       setNext("");
       setStatus("Password changed. Other devices were signed out.");
@@ -1066,23 +1064,18 @@ export function SettingsDialog({
         { id: "appearance" as Tab, label: t("userSettings.tab.appearance"), icon: Palette, desc: "Themes, colours and extras" },
         { id: "language" as Tab, label: t("settings.nav.language"), icon: Languages, desc: t("settings.nav.language.desc") },
         { id: "notifications" as Tab, label: t("userSettings.tab.notifications"), icon: Bell, desc: "Desktop, phone and email digest" },
-        { id: "tts" as Tab, label: t("userSettings.tab.tts"), icon: AudioLines, desc: "Your /tts and /say voice, hearing /tts messages, and live captions", advanced: true },
+        { id: "tts" as Tab, label: t("userSettings.tab.tts"), icon: AudioLines, desc: t("userSettings.tab.ttsDesc"), advanced: true },
         { id: "accessibility" as Tab, label: t("userSettings.tab.accessibility"), icon: Eye, desc: "Font size, readability, preview and animation" },
         { id: "dice" as Tab, label: t("userSettings.tab.dice"), icon: Dices, desc: "3D dice styles, materials, textures, and roll sound physics", advanced: true },
         { id: "custom_ui_css" as Tab, label: t("userSettings.tab.customUiCss"), icon: Sparkles, desc: "Personal client-side UI styling", advanced: true },
       ],
     },
-    ...(canCreateInvites || (canManageServer && server)
+    ...(canCreateInvites
       ? [
           {
             title: t("userSettings.group.server"),
             items: [
-              ...(canCreateInvites
-                ? [{ id: "invites" as Tab, label: t("userSettings.tab.invites"), icon: Share2, desc: "Manage server invites and links" }]
-                : []),
-              ...(canManageServer && server
-                ? [{ id: "roles" as Tab, label: t("userSettings.tab.roles"), icon: Layers, desc: "Configure server roles and permissions" }]
-                : []),
+              { id: "invites" as Tab, label: t("userSettings.tab.invites"), icon: Share2, desc: "Manage server invites and links" },
             ],
           },
         ]
@@ -1108,10 +1101,10 @@ export function SettingsDialog({
   const subItems: Array<{ id: string; label: string; active: boolean; open: () => void }> =
     tab === "appearance"
       ? ([
-          ["installed", "Themes"],
-          ["community", "Community"],
-          ["look", "Customize"],
-          ["extras", "Extras"],
+          ["installed", t("appearance.tab.installed" as MessageKey)],
+          ["community", t("appearance.tab.community" as MessageKey)],
+          ["look", t("appearance.tab.look" as MessageKey)],
+          ["extras", t("appearance.tab.extras" as MessageKey)],
         ] as const).map(([id, label]) => ({
           id,
           label,
@@ -1318,7 +1311,6 @@ export function SettingsDialog({
               {tab === "tts" && t("userSettings.tab.tts")}
               {tab === "accessibility" && t("userSettings.tab.accessibility")}
               {tab === "invites" && t("userSettings.tab.invites")}
-              {tab === "roles" && t("userSettings.tab.roles")}
               {tab === "requests" && t("userSettings.tab.requests")}
               {tab === "licenses" && t("userSettings.tab.licenses")}
               {tab === "language" && t("settings.nav.language")}
@@ -1354,6 +1346,10 @@ export function SettingsDialog({
               onEditProfile={() => setProfileEditor(true)}
               onShowEverything={() => setUiMode("full")}
               onSignOut={onSignOut}
+              onHelp={() => {
+                onClose();
+                requestHelp();
+              }}
             />
           )}
           {tab === "tts" && <TtsSettings />}
@@ -1566,21 +1562,24 @@ export function SettingsDialog({
         setMotion={setMotion}
       />
 
-          {tab === "roles" && server && (
-            <RolesTab server={server} members={members} onError={setError} />
-          )}
-
           {tab === "licenses" && <LicensesTab />}
           {tab === "language" && <LanguageTab />}
           {tab === "tutorial" && (
             <div className="space-y-4">
-              <p className="text-sm leading-relaxed text-gray-300">
-                The tutorial walks you through picking a theme, getting around, voice and screen sharing, chat and game
-                night, with buttons that try each thing for real. It opened when you signed up, and you can open it again
-                from here any time.
-              </p>
+              <p className="text-sm leading-relaxed text-gray-300">{t("help.tutorialLead")}</p>
               <button type="button" className="discord-btn primary-indigo" onClick={() => onOpenTutorial?.()}>
-                Open the tutorial
+                {t("help.openTutorial")}
+              </button>
+              <p className="pt-2 text-sm leading-relaxed text-gray-300">{t("help.guideLead")}</p>
+              <button
+                type="button"
+                className="discord-btn"
+                onClick={() => {
+                  onClose();
+                  requestHelp();
+                }}
+              >
+                {t("help.title")}
               </button>
             </div>
           )}

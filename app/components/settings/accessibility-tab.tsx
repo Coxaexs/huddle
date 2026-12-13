@@ -2,13 +2,14 @@
 
 import { Tab } from "./types";
 import { useI18n } from "../../lib/i18n-context";
+import { setEcoMode, useEcoMode } from "../../lib/eco-mode";
 
 export type NameMotion = "hover" | "always" | "still";
 
-const NAME_MOTION_OPTIONS: { id: NameMotion; label: string }[] = [
-  { id: "hover", label: "On hover" },
-  { id: "always", label: "Always" },
-  { id: "still", label: "Never" },
+const NAME_MOTION_OPTIONS: { id: NameMotion; labelKey: "accessibilitySettings.motionHover" | "accessibilitySettings.motionAlways" | "accessibilitySettings.motionNever" }[] = [
+  { id: "hover", labelKey: "accessibilitySettings.motionHover" },
+  { id: "always", labelKey: "accessibilitySettings.motionAlways" },
+  { id: "still", labelKey: "accessibilitySettings.motionNever" },
 ];
 
 export function AccessibilityTab({
@@ -42,13 +43,14 @@ export function AccessibilityTab({
   setNameMotion?: (value: NameMotion) => void;
 }) {
   const { t } = useI18n();
+  const eco = useEcoMode();
   return (
     <>
       {tab === "accessibility" && (
             <div className="space-y-6">
               {/* Live Chat Preview Card matching Screenshot 5 */}
               <div className="settings-preview-box">
-                <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Preview</div>
+                <div className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">{t("accessibilitySettings.preview")}</div>
                 <div className="bg-[#1e1f22] border border-white/10 rounded-xl p-4 space-y-3">
                   {/* Message 1 */}
                   <div className="flex items-start gap-3">
@@ -205,7 +207,7 @@ export function AccessibilityTab({
                           className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors ${nameMotion === option.id ? "bg-white/15 text-white" : "text-gray-400 hover:text-white"}`}
                           onClick={() => setNameMotion(option.id)}
                         >
-                          {option.label}
+                          {t(option.labelKey)}
                         </button>
                       ))}
                     </div>
@@ -223,6 +225,22 @@ export function AccessibilityTab({
                       aria-label={t("accessibilitySettings.interfaceMotion")}
                       checked={motion}
                       onChange={(e) => setMotion(e.target.checked)}
+                    />
+                    <span className="toggle-slider" />
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between py-3 border-t border-white/10">
+                  <div>
+                    <div className="text-sm font-semibold text-white">{t("accessibilitySettings.ecoMode")}</div>
+                    <div className="text-xs text-gray-400">{t("accessibilitySettings.ecoModeDesc")}</div>
+                  </div>
+                  <label className="toggle-switch">
+                    <input
+                      type="checkbox"
+                      aria-label={t("accessibilitySettings.ecoMode")}
+                      checked={eco}
+                      onChange={(e) => setEcoMode(e.target.checked)}
                     />
                     <span className="toggle-slider" />
                   </label>

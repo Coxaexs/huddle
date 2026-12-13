@@ -13,10 +13,12 @@ import { applyReaction } from "../../lib/chat/reactions";
 import { replaceEmojiShortcodes, parseQuickReaction } from "@/lib/emoji-shortcodes";
 import { aiFetch } from "../../lib/ai-fetch";
 import { apiFetch } from "../../lib/client";
+import { jamLink } from "@/lib/listen-along";
 import { uploadBigFile } from "../../lib/big-upload";
 import { NORMAL_UPLOAD_MAX_BYTES } from "@/lib/big-upload-key";
 import { useDmCalls } from "../use-dm-calls";
 import { mergeMessages, fitComposer } from "../../lib/chat/shell-helpers";
+import { decryptMessagesForUser, encryptForDm } from "../../lib/dm-e2ee-store";
 import type { useShellCommands } from "./use-shell-commands";
 
 /** ChatShell, part 8 of 9. Reactions, threads, editing, screen-share alerts, search and sending from the composer. */
@@ -127,7 +129,9 @@ export function useShellMessaging(s: ReturnType<typeof useShellCommands>) {
     const data = await apiFetch<{ messages: Message[] }>(
       `/api/messages?threadId=${encodeURIComponent(String(message.id))}`,
     ).catch(() => ({ messages: [] as Message[] }));
-    setThreadMessages(data.messages);
+    setThreadMessages(
+      await decryptMessagesForUser(user?.id, message.channelId || activeChannelId, data.messages),
+    );
   }
 
   async function sendThreadReply() {
@@ -168,20 +172,30 @@ export function useShellMessaging(s: ReturnType<typeof useShellCommands>) {
 
     try {
       const processedText = replaceEmojiShortcodes(text, emojiMap);
+      let wireContent = processedText;
+      let encrypted = false;
+      if (inDmHome) {
+        const enc = await encryptForDm(user?.id, activeChannelId, processedText);
+        wireContent = enc.content;
+        encrypted = enc.encrypted;
+      }
       const data = await apiFetch<{ message: Message }>("/api/messages", {
         method: "POST",
         body: JSON.stringify({
           channelId: activeChannelId,
-          content: processedText,
+          content: wireContent,
           threadId: String(threadRoot.id),
         }),
       });
+      const resolvedReply: Message = encrypted
+        ? { ...data.message, text: processedText, e2ee: "decrypted" }
+        : data.message;
       // The socket echo may have already delivered this reply; don't add or
       // count it twice.
       setThreadMessages((current) =>
-        current.some((m) => m.id === data.message.id)
+        current.some((m) => m.id === resolvedReply.id)
           ? current
-          : [...current, data.message],
+          : [...current, resolvedReply],
       );
       if (!countedThreadRepliesRef.current.has(String(data.message.id))) {
         countedThreadRepliesRef.current.add(String(data.message.id));
@@ -215,9 +229,15 @@ export function useShellMessaging(s: ReturnType<typeof useShellCommands>) {
           : m,
       ),
     );
+    const targetChannelId = message.channelId || activeChannelId;
+    let wireContent = content;
+    if ((inDmHome || message.e2ee === "decrypted") && targetChannelId) {
+      const enc = await encryptForDm(user?.id, targetChannelId, content);
+      wireContent = enc.content;
+    }
     await apiFetch(`/api/messages/${message.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content: wireContent }),
     }).catch((error: Error) => {
       // Put the text back as it was: the edit did not happen.
       setMessages((current) =>
@@ -302,6 +322,21 @@ export function useShellMessaging(s: ReturnType<typeof useShellCommands>) {
 
     if (text.startsWith("/") && !files.length) {
       await runCommand(text);
+      return;
+    }
+
+    // A lone Spotify Jam invite link becomes a "Join the Jam" card (and goes
+    // on your profile for a few hours).
+    if (!files.length && activeChannelId && jamLink(typed)) {
+      try {
+        await apiFetch("/api/listen", {
+          method: "POST",
+          body: JSON.stringify({ action: "jam", url: typed, channelId: activeChannelId }),
+        });
+      } catch (err) {
+        setDraft(typed);
+        setNotice(err instanceof Error ? err.message : "Couldn't share the Jam.");
+      }
       return;
     }
 

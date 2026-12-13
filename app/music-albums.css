@@ -1,0 +1,17 @@
+/* Albums in the music player's search (components/music-albums.tsx). */
+
+.mp-albums {
+  margin-bottom: 14px;
+}
+
+.mp-subhead {
+  margin: 4px 8px 6px;
+  color: var(--muted);
+  font: 700 12px var(--font-ui);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.mp-album-cover {
+  border-radius: 6px;
+}

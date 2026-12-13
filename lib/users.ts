@@ -3,6 +3,7 @@
 import type { ProfileStyle } from "./profile-style";
 import type { TranslateFn } from "./i18n";
 import type { LayoutPrefs } from "./layout-prefs";
+import type { NotifyPrefs } from "./notify-prefs";
 
 export type { ProfileStyle } from "./profile-style";
 export { normalizeProfileStyle } from "./profile-style";
@@ -14,6 +15,12 @@ export interface SpotifyActivity {
   isPlaying?: boolean;
   /** Link to the track, when the source knows it. */
   url?: string;
+  /** Listen along (lib/listen-along.ts): the Spotify track id, when known. */
+  trackId?: string;
+  /** Where the host was in the song, stamped by the server at positionAt. */
+  positionMs?: number;
+  positionAt?: number;
+  durationMs?: number;
   /** ms epoch of the last time the sender confirmed this song is still on. */
   updatedAt?: number;
 }
@@ -127,6 +134,8 @@ export interface PublicUser {
   id: string;
   /** Joined with just a name from an invite link (app/api/auth/guest), not saved yet. */
   isGuest?: boolean;
+  /** Set for people from another Hoffle: their home instance, e.g. "chat.hoffle.online". */
+  home?: string;
   /** When the account was made (ISO). */
   createdAt?: string;
   username: string;
@@ -171,11 +180,15 @@ export interface PublicUser {
   uiMode?: "simple" | "full";
   /** Only on the signed-in user's own account: panel sides and pinned widgets. */
   layout?: LayoutPrefs;
+  /** Only on the signed-in user's own account: quiet hours and keyword alerts. */
+  notify?: NotifyPrefs;
 }
 
 export interface Member {
   id: string;
   username: string;
+  /** Set for people from another Hoffle: their home instance (docs/federation.md). */
+  home?: string;
   /** The name to show here: the per-server nickname when set, else globalName. */
   displayName: string;
   /** The account-wide display name. */

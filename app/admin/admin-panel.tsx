@@ -25,16 +25,19 @@ import {
   Trash2,
   Flag,
   File,
-  TrendingUp, ShieldAlert } from "lucide-react";
+  TrendingUp, ShieldAlert, Network, Rocket } from "lucide-react";
 import type { AdminAuditEntry, AdminFeature, AdminOverview, AdminServer, AdminUser } from "@/lib/admin";
 import type { PublicUser } from "@/lib/users";
 import { apiFetch, basePath } from "../lib/client";
 import { BigFilesTab } from "./big-files-tab";
 import { GrowthTab } from "./growth-tab";
+import { FederationTab } from "./federation-tab";
+import { SetupAssistant } from "../components/setup-assistant";
+import "../setup-assistant.css";
 import { ConfirmDialog, FilesTab, InvitesTab, MessagesTab, MusixmatchUsageCard, ReportsTab, ServerPeek, SongsTab, VoiceTab, type ConfirmRequest } from "./admin-tools";
 import "./admin.css";
 
-type Tab = "overview" | "growth" | "hosts" | "users" | "bigfiles" | "servers" | "messages" | "reports" | "takedowns" | "files" | "invites" | "voice" | "songs" | "audit" | "features";
+type Tab = "overview" | "growth" | "hosts" | "users" | "bigfiles" | "servers" | "messages" | "reports" | "takedowns" | "files" | "invites" | "voice" | "songs" | "audit" | "features" | "federation" | "setup";
 
 interface AdminData {
   overview: AdminOverview;
@@ -152,6 +155,7 @@ interface HostStatus {
 }
 
 const TABS: Array<{ id: Tab; label: string; icon: typeof Activity }> = [
+  { id: "setup", label: "Setup", icon: Rocket },
   { id: "overview", label: "Overview", icon: Activity },
   { id: "growth", label: "Growth", icon: TrendingUp },
   { id: "hosts", label: "Hosts & backups", icon: HardDrive },
@@ -167,6 +171,7 @@ const TABS: Array<{ id: Tab; label: string; icon: typeof Activity }> = [
   { id: "songs", label: "Songs", icon: Music },
   { id: "audit", label: "Audit log", icon: ScrollText },
   { id: "features", label: "Features", icon: ToggleLeft },
+  { id: "federation", label: "Federation", icon: Network },
 ];
 
 const SERVICE_LABELS: Record<string, string> = {
@@ -593,7 +598,11 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
   const shown = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const list = users.filter(
-      (user) => !needle || user.username.toLowerCase().includes(needle) || user.displayName.toLowerCase().includes(needle),
+      (user) =>
+        !needle ||
+        user.username.toLowerCase().includes(needle) ||
+        user.displayName.toLowerCase().includes(needle) ||
+        Boolean(user.email?.includes(needle)),
     );
     return [...list].sort((a, b) =>
       sort === "messages"
@@ -608,7 +617,7 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
       <div className="admin-toolbar">
         <label className="admin-search">
           <Search size={15} aria-hidden />
-          <input type="search" placeholder="Search people…" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search people" />
+          <input type="search" placeholder="Search people or emails…" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search people" />
         </label>
         <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} aria-label="Sort people">
           <option value="joined">Newest first</option>
@@ -621,6 +630,7 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
           <thead>
             <tr>
               <th>Person</th>
+              <th>Email</th>
               <th>Joined</th>
               <th>Last seen</th>
               <th>Messages</th>
@@ -642,6 +652,13 @@ function UsersTab({ users, me, onAction }: { users: AdminUser[]; me: string; onA
                     <span className="admin-badge warn" title="Other accounts signed up from the same network">
                       +{user.sameNetwork} on same network
                     </span>
+                  )}
+                </td>
+                <td>
+                  {user.email ? (
+                    <a href={`mailto:${user.email}`}>{user.email}</a>
+                  ) : (
+                    <span className="admin-muted">none</span>
                   )}
                 </td>
                 <td>{when(user.createdAt)}</td>
@@ -1122,6 +1139,12 @@ export function AdminPanel() {
         <SongsTab confirm={setConfirming} />
       ) : tab === "audit" ? (
         <AuditTab audit={data.audit} />
+      ) : tab === "federation" ? (
+        <FederationTab />
+      ) : tab === "setup" ? (
+        <section className="portal-card admin-section">
+          <SetupAssistant embedded />
+        </section>
       ) : (
         <FeaturesTab features={data.features} onToggle={(id, off) => void toggleFeature(id, off)} busy={busy} />
       )}

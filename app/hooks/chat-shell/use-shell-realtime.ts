@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { myKeywordIn, quietNow } from "../../lib/notify-prefs-store";
 import { flashTitle, playMessageChime, playNudge, playWink } from "../../components/msn-chrome";
 import { stripTextStyle } from "@/lib/text-style";
 import type { RoomActivity } from "@/lib/activities";
+import { moduleOn } from "@/app/lib/modules";
 import { announceUnlocked, SHOWCASE_CHANGED_EVENT } from "../../lib/achievement-client";
 import { type Message } from "../../lib/chat/types";
 import { notifyLevel } from "../../lib/chat/format";
@@ -12,6 +14,13 @@ import { clampTtsVoice, stopTtsPlayback, speakMessage, ttsPlaybackEnabled } from
 import { useHub } from "../use-hub";
 import { type LiveCaptions } from "../use-live-captions";
 import { apiFetch } from "../../lib/client";
+import { isEncryptedContent } from "@/lib/e2ee";
+import {
+  decryptDmText,
+  decryptMessageForUser,
+  decryptMessagesForUser,
+  encryptForDm,
+} from "../../lib/dm-e2ee-store";
 import type { useShellSession } from "./use-shell-session";
 
 /** ChatShell, part 3 of 9. Realtime: incoming messages, whispers, debounced structure/member reloads and the hub socket with its event handlers. */
@@ -32,12 +41,11 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
     const data = await apiFetch<{ messages: Message[] }>(
       `/api/messages?channelId=${encodeURIComponent(channelId)}&pinned=1`,
     ).catch(() => ({ messages: [] as Message[] }));
-    setPins(data.messages);
-  }, []);
+    setPins(await decryptMessagesForUser(user?.id, channelId, data.messages));
+  }, [user?.id]);
 
-  const handleIncomingMessage = useCallback(
-    (channelId: string, message: unknown) => {
-      const incoming = message as Message;
+  const processIncomingMessage = useCallback(
+    (channelId: string, incoming: Message) => {
       // The hub only sends people what they can see, so a channel this tab
       // does not know yet is a brand-new DM (or a server just joined).
       const isDm =
@@ -66,7 +74,8 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
       if (
         incoming.payload?.nudge &&
         (channelId === activeChannelRef.current || isDm) &&
-        !(incoming.userId && blockedUserIdsRef.current.has(incoming.userId))
+        !(incoming.userId && blockedUserIdsRef.current.has(incoming.userId)) &&
+        moduleOn("y2k")
       ) {
         playNudge();
       }
@@ -94,7 +103,8 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
       if (
         incoming.payload?.wink &&
         (channelId === activeChannelRef.current || isDm) &&
-        !(incoming.userId && blockedUserIdsRef.current.has(incoming.userId))
+        !(incoming.userId && blockedUserIdsRef.current.has(incoming.userId)) &&
+        moduleOn("y2k")
       ) {
         playWink(incoming.payload.wink);
       }
@@ -114,7 +124,8 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
           isDm ||
           Boolean(incoming.mentions?.includes(user.id))) &&
         !(incoming.userId && blockedUserIdsRef.current.has(incoming.userId)) &&
-        notifyLevel(channelPrefsRef.current, channelId, channelServerRef.current.get(channelId)) !== "nothing"
+        notifyLevel(channelPrefsRef.current, channelId, channelServerRef.current.get(channelId)) !== "nothing" &&
+        !quietNow()
       ) {
         playMessageChime();
       }
@@ -134,14 +145,18 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
         !blockedUserIdsRef.current.has(incoming.userId)
       ) {
         autoReplyRef.current.replied.add(channelId);
-        void apiFetch("/api/messages", {
-          method: "POST",
-          body: JSON.stringify({
-            channelId,
-            content: `[i]Auto-message:[/i] ${autoReplyRef.current.text}`,
-            payload: { autoReply: true },
-          }),
-        }).catch(() => autoReplyRef.current.replied.delete(channelId));
+        void (async () => {
+          const rawAuto = `[i]Auto-message:[/i] ${autoReplyRef.current.text}`;
+          const { content: wireAuto } = await encryptForDm(user.id, channelId, rawAuto);
+          await apiFetch("/api/messages", {
+            method: "POST",
+            body: JSON.stringify({
+              channelId,
+              content: wireAuto,
+              payload: { autoReply: true },
+            }),
+          });
+        })().catch(() => autoReplyRef.current.replied.delete(channelId));
       }
       // …and blink the tab title while the window is in the background.
       if (
@@ -199,11 +214,18 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
             mentions: (current[channelId]?.mentions || 0) + (mentioned ? 1 : 0),
           },
         }));
+        let keyword: string | null = null;
         if (incoming.payload?.silent) {
           // Sent with @silent: unread, but nothing pops up.
         } else if (mentioned && level !== "nothing") {
           showNotification(
             `${incoming.author} mentioned you`,
+            incoming.text.slice(0, 140),
+            `msg-${channelId}`,
+          );
+        } else if (level !== "nothing" && !incoming.bot && (keyword = myKeywordIn(stripTextStyle(incoming.text)))) {
+          showNotification(
+            `${incoming.author} said “${keyword}”`,
             incoming.text.slice(0, 140),
             `msg-${channelId}`,
           );
@@ -316,9 +338,6 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
   const voiceWhisperRef = useRef<(from: string, active: boolean) => void>(() => { });
 
   const voiceSignalRef = useRef<(from: string, data: unknown) => void>(() => { });
-  const forcedMuteRef = useRef<(userId: string, muted: boolean) => void>(
-    () => { },
-  );
   /** Current connected voice channel, for the soundboard event handler. */
   const voiceChannelRef = useRef<string | null>(null);
   /** Tears this tab out of voice when the account joins from another one. */
@@ -426,6 +445,23 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
     return () => window.removeEventListener(SHOWCASE_CHANGED_EVENT, onShowcase);
   }, [user?.id]);
 
+  const handleIncomingMessage = useCallback(
+    (channelId: string, message: unknown) => {
+      const incoming = message as Message;
+      if (
+        isEncryptedContent(incoming.text) ||
+        Boolean(incoming.replyPreview && isEncryptedContent(incoming.replyPreview.text))
+      ) {
+        void decryptMessageForUser(user?.id, channelId, incoming).then((dec) => {
+          processIncomingMessage(channelId, dec);
+        });
+        return;
+      }
+      processIncomingMessage(channelId, incoming);
+    },
+    [processIncomingMessage, user?.id],
+  );
+
   const hub = useHub(Boolean(user), {
     onMessage: handleIncomingMessage,
     onAchievement: (ids) => announceUnlocked(ids),
@@ -454,33 +490,44 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
       void refreshPins(channelId);
     },
     onMessageEdited: (channelId, id, content, editedAt, payload) => {
-      emitVoiceChat(channelId, {
-        type: "edited",
-        id: String(id),
-        content: typeof content === "string" ? content : undefined,
-        editedAt,
-      });
-      if (channelId !== activeChannelRef.current) return;
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === id
-            ? {
-                ...message,
-                text: typeof content === "string" ? content : message.text,
-                editedAt,
-                // Bot edits may carry only the parts they changed (an
-                // ephemeral message's new embed, say): merge, don't replace.
-                ...(payload !== undefined
-                  ? {
-                      payload: payload
-                        ? { ...message.payload, ...(payload as Message["payload"]) }
-                        : undefined,
-                    }
-                  : {}),
-              }
-            : message,
-        ),
-      );
+      const applyEdit = (resolvedContent: string | undefined, e2eeState?: "decrypted" | "undecryptable") => {
+        emitVoiceChat(channelId, {
+          type: "edited",
+          id: String(id),
+          content: resolvedContent,
+          editedAt,
+        });
+        if (channelId !== activeChannelRef.current) return;
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === id
+              ? {
+                  ...message,
+                  text: typeof resolvedContent === "string" ? resolvedContent : message.text,
+                  ...(e2eeState ? { e2ee: e2eeState } : {}),
+                  editedAt,
+                  // Bot edits may carry only the parts they changed (an
+                  // ephemeral message's new embed, say): merge, don't replace.
+                  ...(payload !== undefined
+                    ? {
+                        payload: payload
+                          ? { ...message.payload, ...(payload as Message["payload"]) }
+                          : undefined,
+                      }
+                    : {}),
+                }
+              : message,
+          ),
+        );
+      };
+
+      if (typeof content === "string" && isEncryptedContent(content)) {
+        void decryptDmText(user?.id, channelId, content).then((res) => {
+          applyEdit(res.text, res.state === "plain" ? undefined : res.state);
+        });
+        return;
+      }
+      applyEdit(typeof content === "string" ? content : undefined);
     },
     onReaction: (channelId, messageId, emoji, userId, added, external) => {
       if (channelId !== activeChannelRef.current) return;
@@ -583,7 +630,6 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
       lastDiceRollSeedRef.current = roll?.animationSeed || null;
       setDiceRoll(roll);
     },
-    onForceMute: (userId, muted) => forcedMuteRef.current(userId, muted),
     onVoiceEvicted: (reason) => {
       // The hub already removed this tab from the room; tear the call down
       // locally so the microphone and peer connections actually stop.
@@ -596,7 +642,7 @@ export function useShellRealtime(s: ReturnType<typeof useShellSession>) {
   return {
     ...s,
     refreshPins, handleIncomingMessage, whisperNamesRef, handleTextWhisper, voiceWhisperRef,
-    voiceSignalRef, forcedMuteRef, voiceChannelRef, voiceEvictedRef, voiceMoveRef, onDmCallRef,
+    voiceSignalRef, voiceChannelRef, voiceEvictedRef, voiceMoveRef, onDmCallRef,
     threadRootRef, countedThreadRepliesRef, channelPrefsRef, stageChannelRef, structureReloadRef,
     structureScopeRef, myServerIdsRef, reloadStructureSoon, memberReloadRef, memberReloadDmsRef,
     shownPeopleRef, reloadMemberSoon, forcedMutesRef, captionReceiveRef, hub,

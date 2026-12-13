@@ -12,11 +12,13 @@ const {
   Tray,
   Notification,
   nativeImage,
+  systemPreferences,
 } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 const { startUpdater, downloadPage } = require("./updater");
+const { createOverlay } = require("./overlay");
 
 /** Global hotkey that toggles your mic even when Hoffle isn't focused. */
 const MUTE_HOTKEY = "CommandOrControl+Shift+M";
@@ -94,12 +96,46 @@ function isAppUrl(url) {
 }
 
 let mainWindow = null;
+let splashWindow = null;
+let splashTimer = null;
+const SPLASH_CHECK_TIMEOUT_MS = 8000;
 let tray = null;
 let isQuitting = false;
 /** True while the page reports a live call ("set-in-call"); an update then waits to be asked. */
 let inCall = false;
 /** The app's own updates (updater.js); null until started, and where there are none. */
 let updater = null;
+/** The game overlay (overlay.js); null until the app is ready. */
+let overlay = null;
+
+/**
+ * Whether a global shortcut is safe to grab system-wide: it needs a modifier
+ * and a real key, and never plain Ctrl+C / Ctrl+V and friends.
+ */
+function isSafeAccelerator(accelerator) {
+  const value = String(accelerator || "");
+  if (!value) return false;
+  const parts = value.split("+");
+  const modifiers = parts.filter((part) =>
+    /^(CommandOrControl|CmdOrCtrl|Command|Cmd|Control|Ctrl|Alt|Option|AltGr|Shift|Super|Meta)$/i.test(part),
+  );
+  if (modifiers.length < 1 || modifiers.length === parts.length) return false;
+  // Shift alone would swallow capital letters everywhere; only F-keys may use it.
+  const key = parts[parts.length - 1];
+  if (modifiers.every((part) => /^shift$/i.test(part)) && !/^F\d{1,2}$/i.test(key)) return false;
+  return !/^(CommandOrControl|CmdOrCtrl|Control|Ctrl|Command|Cmd|Super|Meta)\+[CVXAZ]$/i.test(value);
+}
+
+/** Brings the main window forward, creating it if it was never opened. */
+function showMainWindow() {
+  if (!mainWindow) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
 
 function loadBounds() {
   try {
@@ -120,13 +156,13 @@ function saveBounds() {
 
 function createTray() {
   if (tray) return;
-  const iconPath = path.join(__dirname, "../build/icon.png");
-  let icon;
-  if (fs.existsSync(iconPath)) {
-    icon = nativeImage.createFromPath(iconPath);
-  } else {
-    icon = nativeImage.createEmpty();
-  }
+  // The icons live in src/ because the package only carries src/** (build/
+  // is not shipped, which left the menu bar slot empty). macOS gets the "h"
+  // as a template the menu bar tints white or black; elsewhere the purple tile.
+  // createFromPath picks up the @2x file on its own.
+  const mac = process.platform === "darwin";
+  const icon = nativeImage.createFromPath(path.join(__dirname, "tray", mac ? "trayTemplate.png" : "tray.png"));
+  if (mac) icon.setTemplateImage(true);
   tray = new Tray(icon);
   tray.setToolTip("Hoffle");
   refreshTrayMenu();
@@ -184,6 +220,7 @@ function refreshTrayMenu() {
         mainWindow?.webContents.send("hotkey", "toggle-mute");
       },
     },
+    ...(overlay && overlay.menuLabel() ? [{ label: overlay.menuLabel(), click: () => overlay.show() }] : []),
     { type: "separator" },
     ...updateMenuItem(),
     {
@@ -194,6 +231,55 @@ function refreshTrayMenu() {
       },
     },
   ]));
+}
+
+function finishSplash({ skipped = false } = {}) {
+  if (splashTimer) {
+    clearTimeout(splashTimer);
+    splashTimer = null;
+  }
+  if (skipped && updater && typeof updater.markSkipped === "function") {
+    updater.markSkipped();
+  }
+  if (!mainWindow && !isQuitting) createWindow();
+  if (splashWindow && !splashWindow.isDestroyed()) {
+    const win = splashWindow;
+    splashWindow = null;
+    win.close();
+  }
+}
+
+function createSplashWindow() {
+  if (splashWindow && !splashWindow.isDestroyed()) return;
+  splashWindow = new BrowserWindow({
+    width: 320,
+    height: 380,
+    frame: false,
+    resizable: false,
+    center: true,
+    backgroundColor: "#1b1b21",
+    show: false,
+    title: "Hoffle",
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(__dirname, "splash-preload.js"),
+    },
+  });
+  splashWindow.loadFile(path.join(__dirname, "splash.html"));
+  splashWindow.once("ready-to-show", () => {
+    if (!splashWindow || splashWindow.isDestroyed()) return;
+    splashWindow.show();
+    splashWindow.webContents.send("splash:state", {
+      status: "checking",
+      appVersion: app.getVersion(),
+    });
+  });
+  splashWindow.on("closed", () => {
+    splashWindow = null;
+    if (!mainWindow && !isQuitting) finishSplash({ skipped: true });
+  });
+  splashTimer = setTimeout(() => finishSplash(), SPLASH_CHECK_TIMEOUT_MS);
 }
 
 function createWindow() {
@@ -208,6 +294,16 @@ function createWindow() {
     backgroundColor: "#1b1b21",
     title: "Hoffle",
     autoHideMenuBar: true,
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 14, y: 10 } }
+      : {
+          titleBarStyle: "hidden",
+          titleBarOverlay: {
+            color: "#1b1b21",
+            symbolColor: "#dcddde",
+            height: 32,
+          },
+        }),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -234,7 +330,11 @@ function createWindow() {
   });
   // A reload drops the share, so the capture behind it goes too.
   mainWindow.webContents.on("did-start-navigation", (details) => {
-    if (details.isMainFrame && !details.isSameDocument) stopAppAudio();
+    if (details.isMainFrame && !details.isSameDocument) {
+      stopAppAudio();
+      // The call ended with the page; the overlay forgets it until told again.
+      overlay?.mainReloaded();
+    }
   });
 
   // Target=_blank and external links open in the system browser, not in-app.
@@ -256,6 +356,8 @@ function createWindow() {
 // the app is ready.
 if (process.platform === "linux") {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
+  // The game overlay is a see-through window.
+  app.commandLine.appendSwitch("enable-transparent-visuals");
 }
 
 function supportsLoopbackAudio() {
@@ -279,7 +381,7 @@ function supportsLoopbackAudio() {
 let appAudio = null;
 
 function appAudioHelper() {
-  const name = { win32: "hoffle-app-audio.exe", darwin: "hoffle-app-audio" }[process.platform];
+  const name = { win32: "hoffle-app-audio.exe", darwin: "hoffle-app-audio", linux: "hoffle-app-audio-linux" }[process.platform];
   if (!name) return null;
   const file = app.isPackaged
     ? path.join(process.resourcesPath, name)
@@ -432,6 +534,7 @@ function openServerDialog() {
 function switchServer(url) {
   APP_URL = url;
   saveConfig({ serverUrl: url === DEFAULT_URL ? "" : url });
+  overlay?.reset();
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.loadURL(APP_URL);
   else createWindow();
 }
@@ -539,6 +642,21 @@ function buildMenu() {
       ],
     },
     { role: "windowMenu" },
+    {
+      role: "help",
+      submenu: [
+        {
+          label: "Hoffle Help…",
+          accelerator: "F1",
+          click: () => {
+            mainWindow?.show();
+            mainWindow?.webContents.send("hotkey", "open-help");
+          },
+        },
+        { label: "User Guide", click: () => shell.openExternal("https://hoffle.online/en/help") },
+        { label: "Kullanım Kılavuzu (Türkçe)", click: () => shell.openExternal("https://hoffle.online/help") },
+      ],
+    },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -571,15 +689,40 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on("second-instance", () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+    const target = mainWindow || splashWindow;
+    if (!target || target.isDestroyed()) return;
+    if (target.isMinimized()) target.restore();
+    target.focus();
   });
 
   app.whenReady().then(() => {
+    // macOS: hear Spotify's own play/pause/track announcements instead of
+    // polling it through osascript (see spotify-mac.js).
+    if (process.platform === "darwin") require("./spotify-mac").start(systemPreferences);
     configureSession();
     buildMenu();
-    createWindow();
+    ipcMain.on("splash:skip", () => finishSplash({ skipped: true }));
+    if (app.isPackaged) {
+      createSplashWindow();
+    } else {
+      createWindow();
+    }
+    overlay = createOverlay({
+      appUrl: () => APP_URL,
+      isAppUrl,
+      mainWindow: () => mainWindow,
+      showMain: showMainWindow,
+      loadConfig,
+      saveConfig,
+      isSafeAccelerator,
+      // HOFFLE_OVERLAY_FAKE_GAME pretends a game runs, for trying the overlay
+      // without one (development builds only).
+      runningGame:
+        !app.isPackaged && process.env.HOFFLE_OVERLAY_FAKE_GAME
+          ? async () => process.env.HOFFLE_OVERLAY_FAKE_GAME
+          : () => require("./activity-scan").runningGame(),
+      onChange: () => refreshTrayMenu(),
+    });
     createTray();
 
     // Native OS push notification handler
@@ -593,7 +736,31 @@ if (!app.requestSingleInstanceLock()) {
         return null;
       }
     });
+    // Play together: start or join a game through Steam. Only links on the
+    // same list as lib/steam.ts GAME_LINK_PATTERN, and only from the Hoffle window.
+    ipcMain.handle("game-link:open", async (event, url) => {
+      if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+      if (!require("./activity-scan").isGameLink(url)) return false;
+      await shell.openExternal(url);
+      return true;
+    });
+    // Listen along: play, seek or pause this computer's Spotify, or ask what it plays.
+    ipcMain.handle("spotify:control", async (event, command) => {
+      if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+      try {
+        return await require("./activity-scan").spotifyControl(command, (url) => shell.openExternal(url));
+      } catch {
+        return null;
+      }
+    });
+    // Play together: hand an invite code to the game's mod (a file it watches).
+    ipcMain.handle("game-join:queue", async (event, game, data) => {
+      if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+      return require("./activity-scan").queueGameJoin(String(game || ""), data);
+    });
     ipcMain.on("desktop-notification", (_event, { title, body }) => {
+      // In a game the overlay pops it up instead, where it can be seen.
+      if (overlay?.toast({ title, body })) return;
       if (Notification.isSupported()) {
         const iconPath = path.join(__dirname, "../build/icon.png");
         const notification = new Notification({
@@ -631,13 +798,27 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on("update:install", (event) => {
       if (mainWindow && event.sender === mainWindow.webContents) updater?.install();
     });
+    // The page asks for a check, e.g. right after the site was deployed.
+    ipcMain.on("update:check", (event) => {
+      if (mainWindow && event.sender === mainWindow.webContents) updater?.check();
+    });
     ipcMain.on("update:download", (event) => {
       if (mainWindow && event.sender === mainWindow.webContents) shell.openExternal(downloadPage());
     });
     startUpdater({
       isBusy: () => inCall,
+      isSplashOpen: () => Boolean(splashWindow && !splashWindow.isDestroyed()),
       onChange: (state) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("update:state", state);
+        if (splashWindow && !splashWindow.isDestroyed()) {
+          splashWindow.webContents.send("splash:state", { ...state, appVersion: app.getVersion() });
+          if (state.status === "downloading" && splashTimer) {
+            clearTimeout(splashTimer);
+            splashTimer = null;
+          } else if (state.status === "idle" || state.status === "error" || state.status === "manual") {
+            finishSplash();
+          }
+        }
         refreshTrayMenu();
       },
       // The windows would otherwise hide to the tray instead of closing.
@@ -647,6 +828,7 @@ if (!app.requestSingleInstanceLock()) {
     }).then((started) => {
       updater = started;
       refreshTrayMenu();
+      if (!started) finishSplash();
     });
     // Per-app screen-share audio (startAppAudio): is this share using it, and
     // the page's stop when the share ends.
@@ -666,12 +848,7 @@ if (!app.requestSingleInstanceLock()) {
       // A global shortcut works system-wide, so the page may only bind combos
       // with a modifier: never a bare key, nor plain Ctrl+C / Ctrl+V.
       const value = String(accelerator || "");
-      const parts = value.split("+");
-      const modifiers = parts.filter((part) =>
-        /^(CommandOrControl|CmdOrCtrl|Command|Cmd|Control|Ctrl|Alt|Option|AltGr|Shift|Super|Meta)$/i.test(part),
-      );
-      if (value && (modifiers.length < 1 || modifiers.length === parts.length)) return;
-      if (/^(CommandOrControl|CmdOrCtrl|Control|Ctrl|Command|Cmd)\+[CVXAZ]$/i.test(value)) return;
+      if (value && !isSafeAccelerator(value)) return;
       accelerator = value;
       if (accelerator === muteHotkey) return;
       if (muteHotkey) globalShortcut.unregister(muteHotkey);
@@ -751,7 +928,8 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+      // The overlay is a window too, so ask for the main one by name.
+      if (!mainWindow && !splashWindow) createWindow();
     });
   });
 
@@ -760,6 +938,7 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on("will-quit", () => {
+    overlay?.stop();
     globalShortcut.unregisterAll();
     stopAppAudio();
   });

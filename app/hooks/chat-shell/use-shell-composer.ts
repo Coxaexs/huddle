@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useModulesOff } from "@/app/lib/modules";
 import { unregisterNativePush } from "../../lib/native-push";
 import { channelKindInfo } from "@/lib/channel-kinds";
 import { type Member } from "@/lib/users";
@@ -12,6 +13,7 @@ import { bigUploadStatus } from "../../lib/big-upload";
 import { NORMAL_UPLOAD_MAX_BYTES } from "@/lib/big-upload-key";
 import { disableWebPush } from "../../lib/web-push";
 import { matchCommands } from "../../lib/commands";
+import { useSongSuggest } from "./use-song-suggest";
 import { useVoiceRecorder } from "../../components/voice-message";
 import { useChannelServerActions } from "../use-channel-server-actions";
 import type { PublicBotMenu } from "@/lib/bot-menus";
@@ -32,16 +34,17 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
     wrapSelection,
   } = s;
 
+  // The person's own switches plus the open server's (app/lib/modules.ts).
+  const modulesOff = useModulesOff();
   const activeDisabledModules = useMemo(
     () => [
-      ...(activeServer?.disabledModules || []),
-      ...(user?.disabledModules || []),
+      ...modulesOff,
       // The music bot's commands only exist in servers that added it.
       ...(activeServer?.musicBot === false ? ["music-bot"] : []),
       // The Discord-side music commands are for this Hoffle's admins.
       ...(user?.isAdmin ? [] : ["discord-music"]),
     ],
-    [activeServer?.disabledModules, activeServer?.musicBot, user?.disabledModules, user?.isAdmin],
+    [modulesOff, activeServer?.musicBot, user?.isAdmin],
   );
   const slashOpen = draft.startsWith("/") && !draft.includes("\n");
   const slashMatches = useMemo(
@@ -53,6 +56,13 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
     [slashOpen, draft, features.recordSessions, botCommands, activeDisabledModules],
   );
   const slashActive = slashOpen && !draft.includes(" ") && slashMatches.length > 0;
+  // `/play some na…` lists songs the bot already has, like Discord.
+  const songSuggest = useSongSuggest(
+    draft,
+    !inDmHome && !activeDisabledModules.includes("music") && !activeDisabledModules.includes("music-bot"),
+    setDraft,
+    () => composerRef.current?.focus(),
+  );
 
   // @-mention / #-channel autocomplete for the token right before the caret.
   const [composerCaret, setComposerCaret] = useState(0);
@@ -242,6 +252,28 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
         return;
       }
     }
+    if (songSuggest.active) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        songSuggest.next();
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        songSuggest.previous();
+        return;
+      }
+      if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) {
+        event.preventDefault();
+        songSuggest.pickHighlighted();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        songSuggest.dismiss();
+        return;
+      }
+    }
     if (slashActive) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
@@ -380,7 +412,6 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
     leaveServer,
     joinServerDirect,
     joinServerByCode,
-    createServer,
     createChannel,
     changeChannelKind,
     renderKindMenu,
@@ -511,12 +542,12 @@ export function useShellComposer(s: ReturnType<typeof useShellMessaging>) {
 
   return {
     ...s,
-    activeDisabledModules, slashOpen, slashMatches, slashActive, composerCaret, setComposerCaret,
+    activeDisabledModules, slashOpen, slashMatches, slashActive, songSuggest, composerCaret, setComposerCaret,
     dismissedTagAt, setDismissedTagAt, tagQuery, dmMembers, mentionMatches, mentionActive,
     pickMention, emojiShortcodeMatch, emojiMatches, emojiActive, emojiIndex, setEmojiIndex,
     pickEmojiShortcode, onComposerKeyDown, pickCommand, acceptAttachment, chooseAttachment,
     onChannelDragOver, onChannelDrop, leaveServer, joinServerDirect, joinServerByCode,
-    createServer, createChannel, changeChannelKind, renderKindMenu, renameChannel,
+    createChannel, changeChannelKind, renderKindMenu, renameChannel,
     editChannelTopic, editChannelSlowmode, toggleChannelNsfw, editChannelBitrate, toggleChannelSoundboard,
     editChannelRegion, deleteChannel, editServer, toggleCategory, addCategory, renameCategory,
     deleteCategory, dropChannel, channelDragProps, categoryDropProps, dropServer,

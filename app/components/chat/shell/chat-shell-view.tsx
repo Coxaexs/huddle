@@ -5,6 +5,7 @@ import { type PublicUser } from "@/lib/users";
 import { MatrixRain } from "../../matrix-rain";
 import { Starfield } from "../../starfield";
 import { MsnOverlays } from "./overlays";
+import { AppTopbar } from "./app-topbar";
 import { ServerRail, ChannelSidebar, ThreadPanel, MemberPanel } from "./panels";
 import type { useShellComposer } from "../../../hooks/chat-shell/use-shell-composer";
 import { withShellRenderers } from "./chat-shell-renderers";
@@ -13,7 +14,20 @@ import { renderChatOverlays } from "./chat-overlays";
 import { WidgetHostProvider, type WidgetHostValue } from "../../widgets/widget-host";
 import { CustomizeBar } from "../../widgets/customize-bar";
 import { WebViewSheet } from "../../widgets/web-view";
-import { MusicPlayerLayer } from "../../music-player";
+import { MusicPlayerLayer } from "../../music-player-layer";
+import { deferred } from "./deferred";
+import { mainOverlayBridge } from "../../../lib/desktop-overlay";
+import { DM_HOME } from "../../../lib/chat/constants";
+import { channelKindInfo } from "@/lib/channel-kinds";
+import { requestSettingsTab } from "@/lib/settings-request";
+
+// Desktop app only, and only fetched there: feeds the game overlay.
+const DesktopOverlayBridge = deferred(() =>
+  import("../desktop-overlay-bridge").then((m) => m.DesktopOverlayBridge),
+);
+import { openDndCompanion } from "../../../lib/dnd-sso";
+import { addInitiative } from "@/lib/lounge-shared";
+import { PartyStashPanel } from "../../party-stash-panel";
 
 export type ChatShellViewState = Omit<ReturnType<typeof useShellComposer>, "user"> & { user: PublicUser };
 
@@ -24,9 +38,9 @@ export function renderChatShell(s: ChatShellViewState) {
     activeChannel, activeChannelId, activeServer, addCategory, applyTheme, autoIdleRef, autoReply,
     canCreateServerInvites, canManageChannels, canManageServer, canOpenServerSettings,
     categoryDropProps, channelLayout, channelPrefs, collapsedCats, collapsedGroups,
-    createContactGroup, createServer, currentVoiceChannel, deleteCategory, deleteContactGroup,
+    createContactGroup, currentVoiceChannel, deleteCategory, deleteContactGroup,
     dmCall, dmUnreadTotal, emojiMap, hoverCard, hoverTimer, hub, inDmHome, joinServerDirect,
-    kindMenu, markServerRead, memberFilterQuery, members, membersById, membersOpen, membersWidth,
+    kindMenu, markServerRead, memberFilterQuery, members, membersById, membersOpen, membersWidth, mentionsOpen,
     mobileNav, msnContacts, msnTheme, myCustomStatus, myStatus, nextEvent, offlineMembers,
     onMembersResizeDown, onSidebarResizeDown, onThreadResizeDown, onlineMembers, openDm,
     openMentionedChannel, openProfile, openProfileByHandle, openUserMenu, pendingFriendCount,
@@ -36,14 +50,14 @@ export function renderChatShell(s: ChatShellViewState) {
     sendNudge, sendThreadReply, serverEvents, serverFolders, serverMenuOpen, servers,
     setActiveChannelId, setActiveServerId, setAutoReply, setCollapsedGroups, setDirectoryOpen,
     setDmClosed, setEventsOpen, setGlobalSearchOpen, setGroupDialog, setGroupDmMenu, setHoverCard, setInviteDialog,
-    setKindMenu, setLightbox, setLightboxImage, setMemberFilterQuery, setMembersOpen, setMobileNav,
+    setKindMenu, setLightbox, setLightboxImage, setMemberFilterQuery, setMembersOpen, setMentionsOpen, setMobileNav,
     setNotifyLevel, setPdfViewer, setPictureOpen, setQuickSoundboardOpen, setServerMenuOpen,
     setServerSettingsOpen, setServers, setSettingsOpen, setShareListening, setShortcutsOpen,
     setSidebarShareSetupOpen, setSoundsOpen, setStageChannelId, setStatusOpen, setStockPicture,
     setThreadDraft, setThreadRoot, setTodayOpen, setUserMenu, shareListening, showCustomConfirm, leaveServer,
     showCustomPrompt, sidebarShareSetupOpen, sidebarWidth, signOut, soundsOpen, stageChannel,
     stageChannelId, statusOpen, textChannels, threadBottomRef, threadDraft, threadMessages,
-    threadRoot, threadWidth, todayData, todayOpen, toggleCategory, togglePinDm, unread, user,
+    threadRoot, threadWidth, todayData, todayOpen, toggleCategory, togglePinDm, unread, unreadMentionTotal, user,
     userMenuHandlers, visibleDms, voice, voiceChannelName, voiceParticipants, voiceRooms,
     voiceSoundboardAllowed, whatsNew, whatsNewPeople,
   } = v;
@@ -64,11 +78,53 @@ export function renderChatShell(s: ChatShellViewState) {
     musicBot: inDmHome || activeServer?.musicBot !== false,
     playerBot: inDmHome || activeServer?.playerBot !== false,
     userId: user.id,
+    isDm: v.isServerDm,
+    openPartyStash: !inDmHome && activeServer ? () => v.setPartyStashOpen(true) : undefined,
+    battlemap: v.battlemap
+      ? {
+          tokens: v.battlemap.tokens,
+          gm: v.battlemapGm,
+          selectedTokenId: v.selectedBattlemapTokenId,
+          applyDamage: v.applyBattlemapDamage,
+        }
+      : undefined,
     runCommand: v.runCommand,
     table: {
       initiative: v.livingRoom.shared.initiative,
       characters: v.livingRoom.shared.characters,
       setInitiative: (next) => v.livingRoom.setShared("initiative", next),
+      setCharacter: (next) => v.livingRoom.setShared("character", next),
+      pinCard: v.livingRoom.roomId ? (card) => v.livingRoom.setShared("card", card) : undefined,
+      spawnMonster: v.livingRoom.roomId
+        ? (monster) => {
+            const id = `m${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-3)}`;
+            const size = monster.size ?? 1;
+            const kind = /dragon|wyrm|drake|wyvern/i.test(monster.name) ? "dragon" : size >= 2 ? "beast" : "fighter";
+            v.livingRoom.setShared("pawn", {
+              op: "put",
+              id,
+              kind,
+              colour: "#9c3b30",
+              x: 0,
+              z: 0,
+              facing: 0,
+              label: monster.name.slice(0, 24),
+              size,
+              ...(monster.hp > 0 ? { hp: monster.hp, maxHp: monster.hp } : {}),
+              ...(monster.portraitUrl ? { portraitUrl: monster.portraitUrl } : {}),
+            });
+          }
+        : undefined,
+      addToInitiative: v.livingRoom.roomId
+        ? (entry) => {
+            const id = `i${Math.random().toString(36).slice(2, 10)}`;
+            v.livingRoom.setShared(
+              "initiative",
+              addInitiative(v.livingRoom.shared.initiative, { id, name: entry.name.slice(0, 40), value: entry.value }),
+            );
+          }
+        : undefined,
+      openCompanion: (route = "/") => void openDndCompanion(route, activeServer?.id ?? null),
     },
   };
 
@@ -90,6 +146,48 @@ export function renderChatShell(s: ChatShellViewState) {
     >
       <ConnectionBanner connected={hub.connected} />
       <UpdateBanner connected={hub.connected} inCall={Boolean(currentVoiceChannel)} />
+      {mainOverlayBridge() && (
+        <DesktopOverlayBridge
+          servers={servers}
+          dms={visibleDms}
+          unread={unread}
+          voiceRooms={voiceRooms}
+          voice={voice}
+          voiceChannelName={voiceChannelName}
+          selfConnectionId={hub.connectionId}
+          activeServerId={inDmHome ? DM_HOME : activeServer?.id ?? null}
+          activeChannelId={activeChannelId}
+          onJoin={(channelId) => {
+            const channel = servers.flatMap((server) => server.channels).find((item) => item.id === channelId);
+            if (channel && channelKindInfo(channel.kind).appearsAsVoice) v.openVoiceChannel(channel);
+          }}
+          onLeave={() => {
+            if (stageChannelId === voice.channelId) setStageChannelId(null);
+            voice.leave();
+          }}
+          onOpenChannel={(channelId) => {
+            const server = servers.find((item) => item.channels.some((channel) => channel.id === channelId));
+            const channel = server?.channels.find((item) => item.id === channelId);
+            if (server && channel) {
+              if (channelKindInfo(channel.kind).appearsAsVoice) {
+                v.openVoiceChannel(channel);
+                return;
+              }
+              setActiveServerId(server.id);
+              setStageChannelId(null);
+              setActiveChannelId(channelId);
+            } else if (visibleDms.some((dm) => dm.channelId === channelId)) {
+              setActiveServerId(DM_HOME);
+              setStageChannelId(null);
+              setActiveChannelId(channelId);
+            }
+          }}
+          onOpenSettings={() => {
+            requestSettingsTab("activities");
+            setSettingsOpen(true);
+          }}
+        />
+      )}
       <RetroChrome
         serverName={inDmHome ? null : activeServer?.name ?? null}
         serverIconUrl={inDmHome ? null : activeServer?.iconUrl ?? null}
@@ -132,6 +230,19 @@ export function renderChatShell(s: ChatShellViewState) {
         onOpenToday={() => setTodayOpen(true)}
         onSendNudge={() => void sendNudge()}
         onSignOut={() => void signOut()}
+      />
+      <AppTopbar
+        inDmHome={inDmHome}
+        activeServer={activeServer}
+        activeChannelId={activeChannelId}
+        stageChannelId={stageChannelId}
+        setActiveServerId={setActiveServerId}
+        setActiveChannelId={setActiveChannelId}
+        setStageChannelId={setStageChannelId}
+        mentionsOpen={mentionsOpen}
+        unreadMentionTotal={unreadMentionTotal}
+        setMentionsOpen={setMentionsOpen}
+        setShortcutsOpen={setShortcutsOpen}
       />
       <MsnOverlays
         msnTheme={msnTheme}
@@ -181,7 +292,7 @@ export function renderChatShell(s: ChatShellViewState) {
         serverFolders={serverFolders}
         renderRailServer={renderRailServer}
         renderRailFolder={renderRailFolder}
-        createServer={createServer}
+        createServer={() => setDirectoryOpen("create")}
         openDirectory={() => setDirectoryOpen(true)}
         activeChannelId={activeChannelId}
         unread={unread}
@@ -307,7 +418,7 @@ export function renderChatShell(s: ChatShellViewState) {
       />
 
       <MemberPanel
-        membersOpen={membersOpen}
+        membersOpen={membersShown}
         activeServer={inDmHome ? null : activeServer}
         inDmHome={inDmHome}
         activeChannelId={activeChannelId}
@@ -367,6 +478,13 @@ export function renderChatShell(s: ChatShellViewState) {
         onVolume={(volume) => void v.saveVoicePref("bot:music", { volume })}
         prime={player.prime}
       />
+      {v.partyStashOpen && !inDmHome && activeServer && (
+        <PartyStashPanel
+          serverId={activeServer.id}
+          channelId={activeChannelId}
+          onClose={() => v.setPartyStashOpen(false)}
+        />
+      )}
     </main>
     </WidgetHostProvider>
   );

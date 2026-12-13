@@ -13,7 +13,7 @@ import { videoAllowedFrom } from "../hooks/use-voice";
 import { apiFetch } from "../lib/client";
 import { TableAudioMenu } from "./table-audio-menu";
 import { isOnStage, splitStageRoster } from "@/lib/stage";
-import { DiceOverlay } from "./dice-overlay";
+import { DiceOverlay } from "./dice-overlay-lazy";
 import { VoiceDuration } from "./voice-duration";
 import { LiveCaptionsOverlay } from "./live-captions";
 import { QaBanner, QaPanel } from "./qa-panel";
@@ -36,6 +36,7 @@ import { StageRoster } from "./voice-stage/stage-roster";
 import { StageTopbar } from "./voice-stage/stage-topbar";
 import { StageBody } from "./voice-stage/stage-body";
 import { StageBottomBar } from "./voice-stage/stage-bottom-bar";
+import { useI18n } from "../lib/i18n-context";
 
 
 
@@ -118,6 +119,7 @@ interface VoiceStageProps {
   /** "Watch Stream" from the channel list: open on this stream, past the tune-in prompt. */
   focusRequest?: StageFocusRequest | null;
   onFocusRequestDone?: () => void;
+  tabletopDock?: React.ReactNode;
 }
 
 
@@ -178,6 +180,7 @@ export function VoiceStage({
   onFocusRequestDone,
   onSetStreamVolume,
   onToggleStreamMute,
+  tabletopDock,
 }: VoiceStageProps) {
   const speakingIds = useSpeaking(voice.speakingStore);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
@@ -484,7 +487,8 @@ export function VoiceStage({
     : focused?.self
       ? self
       : null;
-  const streamerName = focusedPerson?.displayName || (focused?.self ? "You" : focused?.label?.split(" · ")[0] || "Stream");
+  const { t } = useI18n();
+  const streamerName = focusedPerson?.displayName || (focused?.self ? t("voiceStage.you") : focused?.label?.split(" · ")[0] || t("voiceStage.stream"));
 
   // Notify parent shell of focused streamer name and stream kind for unified topbar.
   // Depends on primitives only: `focused` is a fresh object every render, and the
@@ -830,7 +834,7 @@ export function VoiceStage({
       />}
       {participants.some((person) => person.important && !person.muted && !person.serverMuted) && (
         <div className="voice-important-banner" role="status"><Megaphone size={16} />
-          <span>{participants.filter((p) => p.important && !p.muted && !p.serverMuted).map((p) => p.connectionId === connectionId ? "You" : p.displayName).join(", ")} · speaking important</span>
+          <span>{participants.filter((p) => p.important && !p.muted && !p.serverMuted).map((p) => p.connectionId === connectionId ? t("voiceStage.you") : p.displayName).join(", ")} · {t("voiceStage.speakingImportant")}</span>
           {voice.important && <button type="button" onClick={voice.toggleImportant}>Finish</button>}
         </div>
       )}
@@ -858,6 +862,7 @@ export function VoiceStage({
         handleViewModeChange={handleViewModeChange}
         onToggleBattlemap={onToggleBattlemap}
         battlemapOpen={battlemapOpen}
+        tabletopDock={tabletopDock}
       />
 
       <StageBody

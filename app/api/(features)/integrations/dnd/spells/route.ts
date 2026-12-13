@@ -1,5 +1,5 @@
 import { currentUser, unauthorized } from "@/lib/auth";
-import { bindings } from "@/lib/storage";
+import { dndBaseUrl } from "@/lib/dnd-url";
 import { spellArea, type SpellInfo } from "@/lib/dnd-spells";
 
 export const dynamic = "force-dynamic";
@@ -9,11 +9,6 @@ export const dynamic = "force-dynamic";
  * `?q=fire` finds names, `?name=Fireball` answers what the table needs to
  * cast it (see SpellInfo).
  */
-function dndBaseUrl(): URL {
-  const url = new URL(bindings().DND_BASE_URL?.trim() || "http://127.0.0.1:8732");
-  if (!["http:", "https:"].includes(url.protocol)) throw new Error("Unsupported D&D server URL.");
-  return url;
-}
 
 const clip = (value: unknown, max: number) => String(value ?? "").slice(0, max);
 
@@ -39,7 +34,7 @@ export async function GET(request: Request) {
     });
     if (!res.ok) return Response.json({ error: `No spell called “${name}”.` }, { status: 404 });
     const raw = (await res.json()) as {
-      name?: string; level?: number | string; school?: string; range?: string; concentration?: boolean;
+      name?: string; level?: number | string; school?: string; range?: string; concentration?: boolean; duration?: string;
       description?: string; higher_levels?: string; dice?: string | null;
       card?: { facts?: Array<{ label: string; value: string }> };
     };
@@ -52,6 +47,7 @@ export async function GET(request: Request) {
       school: clip(raw.school, 30),
       range,
       concentration: raw.concentration === true,
+      duration: clip(raw.duration, 60),
       area: spellArea(range, description),
       save: fact("save") ? clip(fact("save"), 20) : null,
       damageType: fact("damage type") ? clip(fact("damage type"), 30) : null,

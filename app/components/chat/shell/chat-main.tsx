@@ -5,7 +5,7 @@ import { channelKindInfo } from "@/lib/channel-kinds";
 import { hasPermission, Permission } from "@/lib/permissions";
 import { ChevronDown } from "lucide-react";
 import { SessionNotesBanner } from "../../session-notes-banner";
-import { DiceOverlay } from "../../dice-overlay";
+import { DiceOverlay } from "../../dice-overlay-lazy";
 import { StyledText } from "../../message-body";
 import { ForumBoard } from "../../forum-board";
 import { VoiceChatPanel } from "../../voice-chat-panel";
@@ -21,6 +21,8 @@ import { ChatHeader } from "./chat-header";
 import type { ShellRenderState } from "./chat-shell-renderers";
 import { deferred } from "./deferred";
 import { AgeGate, AgeGateHidden } from "../../age-gate";
+import { tNow } from "../../../lib/i18n-context";
+import { TabletopDock } from "../../tabletop-dock";
 
 const VoiceStage = deferred(() => import("../../voice-stage").then((m) => m.VoiceStage));
 const BattlemapBoard = deferred(() => import("../../battlemap").then((m) => m.BattlemapBoard));
@@ -56,7 +58,7 @@ export function renderChatMain(v: ShellRenderState) {
     openThread, openUserMenu, openVoiceChannel, stageFocusRequest, setStageFocusRequest, pendingFiles, pendingInvite, personalEmoticons,
     pickCommand, pickEmojiShortcode, pickMention, pins, pinsOpen, player, pollCounts, pollVoters,
     prefFor, pressBotComponent, quickReactions, quickVoteId, reactionPicker, reactionViewer,
-    removeQuickReaction, renameGroupDm, replyTarget, resolvedInvites, roleColorFor, roomActivity,
+    removeQuickReaction, renameGroupDm, replyMention, replyTarget, resolvedInvites, roleColorFor, roomActivity,
     roomPlayer, runCommand, pressCommandButton, runMusicUiCommand, runSearch, saveEdit, saveVoicePref, savedIds,
     savedList, savedOpen, searchOpen, searchQuery, searchResults, sendMessage, sendNudge,
     sendTextComposer, sendWink, servers, setActiveServerId, setComposerCaret, setDiceRoll,
@@ -66,11 +68,11 @@ export function renderChatMain(v: ShellRenderState) {
     setLightboxImage, setMembersOpen, setMentionsOpen, setMentionsTab, setMessageFont,
     setMobileActionsMoreId, setMobileComposerMenuOpen, setMobileNav, setNotice, setOpenActionsId,
     setPdfViewer, setPendingFiles, setPendingFriendCount, setPictureOpen, setPinsOpen,
-    setPipDismissed, setPollDialogOpen, setQuickVoteId, setReplyTarget, setRoomActivity,
+    setPipDismissed, setPollDialogOpen, setQuickVoteId, setReplyMention, setReplyTarget, setRoomActivity,
     setSavedOpen, setSearchOpen, setSearchQuery, setSearchResults, setSettingsOpen, setSlashIndex,
     setStageChannelId, setStreamVolume, setTtsSpeakingId, setUnreadBarVisible, setVoiceChatOpen,
     setVoiceViewMode, shiftPressed, showCustomConfirm, showJumpLatest, slashActive, slashIndex,
-    slashMatches, stageChannel, startDmCall, startGame, streamPreferenceFor, subscribeVoiceChat,
+    slashMatches, songSuggest, stageChannel, startDmCall, startGame, streamPreferenceFor, subscribeVoiceChat,
     tagQuery, toggleBattlemap, togglePin, togglePinDm, toggleReaction, toggleSaved,
     toggleStreamMute, touchInput, ttsSpeakingId, typingNames, unreadBarVisible, unreadMarker,
     unreadMentionTotal, unseenCount, user, voice, voiceChannels, voiceChatOpen, voiceParticipants,
@@ -83,6 +85,41 @@ export function renderChatMain(v: ShellRenderState) {
     if (safe) v.setActiveChannelId(safe.id);
     setMobileNav(true);
   };
+
+  const tabletopDockNode =
+    !inDmHome && activeServer ? (
+      <TabletopDock
+        serverId={activeServer.id}
+        voiceChannelId={stageChannel?.id || v.voice.channelId || null}
+        isDm={v.isServerDm}
+        battlemapOpen={Boolean(battlemap) && !battlemapHidden}
+        battlemapEncounter={battlemap?.encounter}
+        onOpenCharacter={() => {
+          if (stageChannel) {
+            livingRoom.setOpen(true);
+            livingRoom.setVenue("tabletop");
+          } else {
+            void import("../../../lib/dnd-sso").then((m) =>
+              m.openDndCompanion("/sheet", activeServer.id),
+            );
+          }
+        }}
+        onToggleBattlemap={() => {
+          if (!battlemap) {
+            if (battlemapGm) void openBattlemap();
+            else setNotice("No map is on the table yet.");
+            return;
+          }
+          toggleBattlemap();
+        }}
+        onOpenTabletop={() => {
+          livingRoom.setOpen(true);
+          livingRoom.setVenue("tabletop");
+        }}
+        onOpenPartyStash={() => v.setPartyStashOpen(true)}
+        onRunCommand={(command) => void runCommand(command)}
+      />
+    ) : null;
 
   return (
     <section
@@ -97,7 +134,7 @@ export function renderChatMain(v: ShellRenderState) {
     >
       {dragging && (
         <div className="drop-overlay" aria-hidden="true">
-          <div>Drop to attach · images and PDFs</div>
+          <div>{tNow("chat.main.dropToAttach")}</div>
         </div>
       )}
       {!stageChannel && (
@@ -132,6 +169,7 @@ export function renderChatMain(v: ShellRenderState) {
             setPendingFriendCount(count);
           }}
           onOpenMobileNav={() => setMobileNav(true)}
+          onCreateGroupDm={() => setGroupDialog({ mode: "create" })}
         />
       ) : (
         <>
@@ -141,10 +179,12 @@ export function renderChatMain(v: ShellRenderState) {
       inDmHome={inDmHome}
       isSelfDm={isSelfDm}
       activeChannel={activeChannel}
+      activeServerName={activeServer?.name || ""}
       channelTitle={channelTitle}
       activeScreenShare={activeScreenShare}
       voiceParticipants={voiceParticipants}
       activeDm={activeDm}
+      currentUserId={user?.id}
       voice={voice}
       streamPreferenceFor={streamPreferenceFor}
       toggleStreamMute={toggleStreamMute}
@@ -168,6 +208,10 @@ export function renderChatMain(v: ShellRenderState) {
       setGlobalSearchOpen={setGlobalSearchOpen}
       searchOpen={searchOpen}
       setSearchOpen={setSearchOpen}
+      searchQuery={searchQuery}
+      setSearchQuery={setSearchQuery}
+      runSearch={runSearch}
+      setSearchResults={setSearchResults}
       mentionsOpen={mentionsOpen}
       unreadMentionTotal={unreadMentionTotal}
       setMentionsOpen={setMentionsOpen}
@@ -184,6 +228,7 @@ export function renderChatMain(v: ShellRenderState) {
       setVoiceChatOpen={setVoiceChatOpen}
       onlineFaces={onlineMembers}
       onInvite={canCreateServerInvites ? () => setInviteDialog({ channelId: activeChannelId }) : null}
+      tabletopDock={tabletopDockNode}
     />
 
           {stageChannel ? (
@@ -215,6 +260,7 @@ export function renderChatMain(v: ShellRenderState) {
               partyViewers={hub.watching[stageChannel.id]?.viewers}
               focusRequest={stageFocusRequest?.channelId === stageChannel.id ? stageFocusRequest : null}
               onFocusRequestDone={() => setStageFocusRequest(null)}
+              tabletopDock={tabletopDockNode}
               serverId={stageChannel.serverId}
               canManageSounds={canManageChannels}
               canProject={canManageChannels}
@@ -281,9 +327,30 @@ export function renderChatMain(v: ShellRenderState) {
                     gm={battlemapGm}
                     userId={user.id}
                     onClose={closeBattlemap}
-                    onAddMyToken={() => void addMyToken()}
+                    onAddMyToken={() => {
+                      const c = livingRoom.shared.characters[user.id];
+                      void addMyToken(c ? { name: c.name, hp: c.hp, maxHp: c.maxHp, portraitUrl: c.portraitUrl } : undefined);
+                    }}
                     onLocalToken={onLocalToken}
                     onLocalStroke={onLocalStroke}
+                    sharedInitiative={livingRoom.roomId === stageChannel.id ? livingRoom.shared.initiative : undefined}
+                    onSetInitiative={livingRoom.roomId === stageChannel.id ? (next) => livingRoom.setShared("initiative", next) : undefined}
+                    onRollCommand={(cmd) => void runCommand(cmd)}
+                    onOpenTabletop={() => {
+                      livingRoom.setOpen(true);
+                      livingRoom.setVenue("tabletop");
+                    }}
+                    onOpenCompanion={() => void import("../../../lib/dnd-sso").then((m) => m.openDndCompanion("/vtt", stageChannel.serverId))}
+                    myCharacter={livingRoom.roomId === stageChannel.id ? livingRoom.shared.characters[user.id] ?? null : null}
+                    scenes={v.battlemapScenes}
+                    lastPing={v.battlemapPing}
+                    selectedTokenId={v.selectedBattlemapTokenId}
+                    onSelectToken={v.setSelectedBattlemapTokenId}
+                    onPrepScene={v.prepBattlemapScene}
+                    onSwitchScene={(id) => void v.switchBattlemapScene(id)}
+                    onDeleteScene={(id) => void v.deleteBattlemapScene(id)}
+                    onSetHpVisibility={(vis) => void v.setBattlemapHpVisibility(vis)}
+                    onApplyDamage={v.applyBattlemapDamage}
                   />
                 ) : null
               }
@@ -302,6 +369,7 @@ export function renderChatMain(v: ShellRenderState) {
                 onClose={() => setVoiceChatOpen(false)}
                 onImage={setLightboxImage}
                 onNotice={setNotice}
+                onCommand={(raw) => void runCommand(raw)}
               />
             )}
             </div>
@@ -542,13 +610,13 @@ export function renderChatMain(v: ShellRenderState) {
                   type="button"
                   className={`jump-latest ${showJumpLatest || unseenCount > 0 ? "visible" : ""} ${unseenCount > 0 ? "has-unseen" : ""}`}
                   onClick={jumpToLatest}
-                  aria-label={unseenCount > 0 ? `Jump to latest, ${unseenCount} new message${unseenCount === 1 ? "" : "s"}` : "Jump to latest message"}
+                  aria-label={unseenCount > 0 ? tNow("message.jumpToLatestUnread", { count: unseenCount }) : tNow("message.jumpToLatest")}
                   tabIndex={showJumpLatest || unseenCount > 0 ? 0 : -1}
                   aria-hidden={!(showJumpLatest || unseenCount > 0)}
                 >
                   {unseenCount > 0 && (
                     <span className="jump-latest-count">
-                      {unseenCount > 99 ? "99+" : unseenCount} new
+                      {tNow("message.newCount", { count: unseenCount > 99 ? "99+" : unseenCount })}
                     </span>
                   )}
                   <ChevronDown size={18} strokeWidth={2.4} />
@@ -562,7 +630,7 @@ export function renderChatMain(v: ShellRenderState) {
                     setNotice("");
                     voice.setError("");
                   }}
-                  aria-label="Dismiss notification"
+                  aria-label={tNow("chat.main.dismissNotice")}
                 >
                   {notice || voice.error}
                   <span>×</span>
@@ -590,6 +658,7 @@ export function renderChatMain(v: ShellRenderState) {
       setSlashIndex={setSlashIndex}
       pickCommand={pickCommand}
       slashMatches={slashMatches}
+      songSuggest={songSuggest}
       voice={voice}
       mentionActive={mentionActive}
       tagQuery={tagQuery}
@@ -623,6 +692,8 @@ export function renderChatMain(v: ShellRenderState) {
       setEmojiOpen={setEmojiOpen}
       replyTarget={replyTarget}
       setReplyTarget={setReplyTarget}
+      replyMention={replyMention}
+      setReplyMention={setReplyMention}
       pendingFiles={pendingFiles}
       setPendingFiles={setPendingFiles}
       showCustomPrompt={showCustomPrompt}
@@ -655,6 +726,17 @@ export function renderChatMain(v: ShellRenderState) {
       typingNames={typingNames}
       messages={messages}
       user={user}
+      myCharacterName={!inDmHome ? livingRoom.shared.characters[user.id]?.name ?? null : null}
+      icActive={Boolean(activeChannelId && v.icModeByChannel[activeChannelId])}
+      onToggleIc={
+        activeChannelId && !inDmHome
+          ? () =>
+              v.setIcModeByChannel((prev) => ({
+                ...prev,
+                [activeChannelId]: !prev[activeChannelId],
+              }))
+          : undefined
+      }
     />
               </AgeGateHidden>
             </>

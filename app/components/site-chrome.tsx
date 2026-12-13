@@ -30,7 +30,7 @@ export function GithubMark({ className = "" }: { className?: string }) {
 }
 
 /** The app icon and name, as in the browser tab and on the desktop. */
-function Wordmark({ className = "" }: { className?: string }) {
+function Wordmark({ className = "", nameClassName = "" }: { className?: string; nameClassName?: string }) {
   return (
     <span className={`inline-flex items-center gap-2.5 font-semibold tracking-tight ${className}`}>
       {/* The app's mark: an italic serif h, as in the chat rail and sign-in card. */}
@@ -40,9 +40,14 @@ function Wordmark({ className = "" }: { className?: string }) {
       >
         h
       </span>
-      <span className="lp-display text-(--violet)">Hoffle</span>
+      <span className={`lp-display text-(--violet) ${nameClassName}`}>Hoffle</span>
     </span>
   );
+}
+
+/** The user manual in `lang`: Turkish at /help, English at /en/help. */
+export function helpPath(lang: LandingLang): string {
+  return lang === "tr" ? "/help" : "/en/help";
 }
 
 /** A section of the landing page in `lang`: /#download or /tr#download. */
@@ -52,11 +57,14 @@ export function sectionHref(lang: LandingLang, hash: string): string {
 
 function navFor(lang: LandingLang) {
   const nav = LANDING_COPY[lang].nav;
+  // Features and "Will it last?" are sections of the landing page itself, so
+  // the bar gives their room to the pages you can't scroll to: Help first.
   return [
-    { href: sectionHref(lang, "features"), label: nav.features },
     { href: sectionHref(lang, "themes"), label: nav.themes },
-    { href: sectionHref(lang, "staying"), label: nav.staying },
+    { href: lang === "tr" ? "/tr/dnd" : "/dnd", label: "D&D" },
+    { href: lang === "tr" ? "/tr/discover" : "/discover", label: lang === "tr" ? "Keşfet" : "Discover" },
     { href: sectionHref(lang, "download"), label: nav.download },
+    { href: helpPath(lang), label: nav.help },
     { href: "/docs", label: nav.docs },
   ];
 }
@@ -75,6 +83,7 @@ const LIGHT_TOKENS = `
   --muted: #6b6676;
   --line: #e2e0e8;
   --violet: #6a4ddb;
+  --violet-tint: #f3f0fd;
   --coral: #6a4ddb;
   --violet-fill: #6a4ddb;
   --violet-fill-hover: #17151f;
@@ -90,6 +99,7 @@ const DARK_TOKENS = `
   --muted: #958ea6;
   --line: #2b2736;
   --violet: #a993ff;
+  --violet-tint: #1d1832;
   --coral: #a993ff;
   --violet-fill: #6a4ddb;
   --violet-fill-hover: #7d63ec;
@@ -107,10 +117,15 @@ const SITE_THEME_KEY = "hoffle-site-theme";
 const THEME_SCRIPT = `(function(){var d=document.documentElement,m=window.matchMedia("(prefers-color-scheme: dark)");function saved(){try{var s=localStorage.getItem("${SITE_THEME_KEY}");return s==="light"||s==="dark"?s:null}catch(e){return null}}function apply(){d.dataset.lpTheme=saved()||(m.matches?"dark":"light")}apply();m.addEventListener&&m.addEventListener("change",function(){if(!saved()){apply();window.dispatchEvent(new Event("lp-theme-change"))}})})();`;
 
 /** GitHub, Ko-fi, Sponsors and the Open Hoffle button, on the right of the header. */
-function HeaderLinks({ label }: { label: string }) {
+function HeaderLinks({ label, lang }: { label: string; lang: LandingLang }) {
+  const tr = lang === "tr";
   return (
     <>
-      <a href={REPO} className="hidden h-10 w-10 place-items-center rounded-full text-(--ink-2) hover:bg-(--paper-2) hover:text-(--ink) sm:grid" aria-label="Hoffle on GitHub">
+      <a
+        href={REPO}
+        className="hidden h-10 w-10 place-items-center rounded-full text-(--ink-2) hover:bg-(--paper-2) hover:text-(--ink) sm:grid"
+        aria-label={tr ? "GitHub'da Hoffle" : "Hoffle on GitHub"}
+      >
         <GithubMark className="h-5 w-5" />
       </a>
       {KOFI_URL && (
@@ -119,8 +134,8 @@ function HeaderLinks({ label }: { label: string }) {
           target="_blank"
           rel="noopener noreferrer"
           className="hidden h-10 w-10 place-items-center rounded-full text-(--ink-2) hover:bg-(--paper-2) hover:text-(--ink) sm:grid"
-          aria-label="Support Hoffle on Ko-fi"
-          title="Support Hoffle on Ko-fi"
+          aria-label={tr ? "Ko-fi'da Hoffle'ı destekle" : "Support Hoffle on Ko-fi"}
+          title={tr ? "Ko-fi'da Hoffle'ı destekle" : "Support Hoffle on Ko-fi"}
         >
           <Coffee className="h-5 w-5" />
         </a>
@@ -131,8 +146,8 @@ function HeaderLinks({ label }: { label: string }) {
           target="_blank"
           rel="noopener noreferrer"
           className="hidden h-10 w-10 place-items-center rounded-full text-(--ink-2) hover:bg-(--paper-2) hover:text-(--ink) sm:grid"
-          aria-label="Sponsor Hoffle on GitHub"
-          title="Sponsor Hoffle on GitHub"
+          aria-label={tr ? "GitHub'da Hoffle'a sponsor ol" : "Sponsor Hoffle on GitHub"}
+          title={tr ? "GitHub'da Hoffle'a sponsor ol" : "Sponsor Hoffle on GitHub"}
         >
           <Heart className="h-5 w-5" />
         </a>
@@ -156,15 +171,18 @@ export function SiteShell({
   bare = false,
   lang = "en",
   alternate,
+  className = "",
 }: {
   children: ReactNode;
   bare?: boolean;
   lang?: LandingLang;
   alternate?: { href: string; lang: LandingLang };
+  /** Extra root classes: the landing page passes "lp-fun" for its own look. */
+  className?: string;
 }) {
   const copy = LANDING_COPY[lang];
   return (
-    <div className="lp-root min-h-screen w-full overflow-x-clip bg-(--paper) text-(--ink) antialiased selection:bg-(--violet) selection:text-white">
+    <div className={`lp-root${className ? ` ${className}` : ""} min-h-screen w-full overflow-x-clip bg-(--paper) text-(--ink) antialiased selection:bg-(--violet) selection:text-white`}>
       {/* React hoists these into <head>. */}
       <style>{`
         .lp-root {${LIGHT_TOKENS}
@@ -194,16 +212,34 @@ export function SiteShell({
       <header className="border-b border-(--line)">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <a href={LANDING_PATH[lang]} aria-label="Hoffle" className="shrink-0">
-            <Wordmark className="text-[22px]" />
+            {/* The smallest phones get the mark alone, so the buttons on the right fit. */}
+            <Wordmark className="text-[22px]" nameClassName="max-[399px]:hidden" />
           </a>
           {!bare && (
-            <nav aria-label="Main" className="hidden items-center gap-6 text-[15px] font-medium text-(--ink-2) lg:flex">
+            <nav aria-label="Main" className="hidden items-center gap-5 whitespace-nowrap text-[15px] font-medium text-(--ink-2) lg:flex xl:gap-6">
               {navFor(lang).map((item) => (
-                <a key={item.href} href={item.href} className="hover:text-(--ink)">{item.label}</a>
+                <a key={item.href} href={item.href} className="hover:text-(--ink)">
+                  {item.label}
+                </a>
               ))}
             </nav>
           )}
           <div className="flex items-center gap-1.5">
+            {!bare && (
+              <a
+                href={helpPath(lang)}
+                aria-label={copy.nav.help}
+                title={copy.nav.help}
+                className="grid h-10 place-items-center rounded-full px-1.5 text-sm font-medium text-(--ink-2) hover:text-(--ink) sm:px-2 lg:hidden"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="h-5 w-5 sm:hidden">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3" />
+                  <path d="M12 17h.01" />
+                </svg>
+                <span className="hidden sm:inline">{copy.nav.help}</span>
+              </a>
+            )}
             {alternate && (
               <a
                 href={alternate.href}
@@ -217,7 +253,7 @@ export function SiteShell({
               </a>
             )}
             <SiteThemeToggle labels={THEME_TOGGLE_LABELS[lang]} />
-            {!bare && <HeaderLinks label={copy.nav.open} />}
+            {!bare && <HeaderLinks label={copy.nav.open} lang={lang} />}
           </div>
         </div>
       </header>
@@ -240,7 +276,12 @@ export function SiteShell({
             <nav aria-label="Footer" className="flex flex-wrap gap-x-6 gap-y-2 font-semibold">
               <a href={APP_URL} className="hover:text-(--ink)">{copy.footer.webApp}</a>
               <a href={sectionHref(lang, "download")} className="hover:text-(--ink)">{copy.footer.download}</a>
+              <a href={helpPath(lang)} className="hover:text-(--ink)">{copy.footer.help}</a>
               <a href="/docs" className="hover:text-(--ink)">{copy.footer.docs}</a>
+              <a href={lang === "tr" ? "/tr/dnd" : "/dnd"} className="hover:text-(--ink)">D&amp;D</a>
+              <a href={lang === "tr" ? "/tr/discover" : "/discover"} className="hover:text-(--ink)">
+                {lang === "tr" ? "Keşfet" : "Discover"}
+              </a>
               <a href="/docs/self-hosting" className="hover:text-(--ink)">{copy.footer.selfHost}</a>
               <a href={sectionHref(lang, "faq")} className="hover:text-(--ink)">{copy.footer.faq}</a>
               <a href={STATUS_URL} className="hover:text-(--ink)">{copy.footer.status}</a>

@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { DiceRollEvent } from "@/lib/protocol";
+import { tNow } from "@/app/lib/i18n-context";
 
 function seeded(seed: string) {
   let value = 2166136261;
@@ -34,12 +35,15 @@ function valueSprite(
   tone: "normal" | "critical" | "failure" = "normal",
 ): THREE.Sprite {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
+  // Wide enough for the text: "TOPLAM 16" did not fit 256 px and was cut at both ends.
+  const measure = document.createElement("canvas").getContext("2d")!;
+  measure.font = "800 62px system-ui";
+  canvas.width = Math.max(256, Math.ceil(measure.measureText(value).width) + 72);
   canvas.height = 128;
   const context = canvas.getContext("2d")!;
   context.fillStyle = discarded ? "rgba(28,28,32,.72)" : "rgba(15,12,18,.86)";
   context.beginPath();
-  context.roundRect(8, 8, 240, 112, 28);
+  context.roundRect(8, 8, canvas.width - 16, 112, 28);
   context.fill();
   context.strokeStyle = discarded
     ? "#9d9294"
@@ -60,7 +64,7 @@ function valueSprite(
   context.font = "800 62px system-ui";
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText(value, 128, 65);
+  context.fillText(value, canvas.width / 2, 65);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(
@@ -76,7 +80,8 @@ function valueSprite(
 
 export interface DiceOverlay {
   canvas: HTMLCanvasElement;
-  play: (roll: DiceRollEvent) => void;
+  /** `at`: the clock render() is called with (default performance.now()). */
+  play: (roll: DiceRollEvent, at?: number) => void;
   render: (now: number) => boolean;
   dispose: () => void;
 }
@@ -100,6 +105,7 @@ export function createDiceOverlay(width: number, height: number): DiceOverlay {
   scene.add(group);
   let activeUntil = 0;
   let settleAt = 0;
+  let startedAt = 0;
   let rollSeed = "";
 
   const clear = () => {
@@ -118,7 +124,9 @@ export function createDiceOverlay(width: number, height: number): DiceOverlay {
     }
   };
 
-  const play = (roll: DiceRollEvent) => {
+  // `at` is the clock the caller renders with: performance.now() live, the
+  // recording time when the render page draws the same roll again afterwards.
+  const play = (roll: DiceRollEvent, at = performance.now()) => {
     clear();
     rollSeed = roll.animationSeed;
     const random = seeded(roll.animationSeed);
@@ -180,6 +188,7 @@ export function createDiceOverlay(width: number, height: number): DiceOverlay {
         (random() - 0.5) * 1.4,
       );
       mesh.rotation.set(random() * 5, random() * 5, random() * 5);
+      mesh.userData.base = mesh.rotation.clone();
       mesh.userData.spin = new THREE.Vector3(
         1.5 + random() * 2.5,
         1.5 + random() * 3,
@@ -203,7 +212,7 @@ export function createDiceOverlay(width: number, height: number): DiceOverlay {
         : "";
     const total = valueSprite(
       roll.summary ||
-      `${natural}${roll.rollType === "advantage" ? "ADV · " : roll.rollType === "disadvantage" ? "DIS · " : roll.rollType === "critical-damage" ? "CRITICAL · " : ""}TOTAL ${roll.total}`,
+      `${natural}${roll.rollType === "advantage" ? `${tNow("rec.video.advantage")} · ` : roll.rollType === "disadvantage" ? `${tNow("rec.video.disadvantage")} · ` : roll.rollType === "critical-damage" ? `${tNow("rec.video.critical")} · ` : ""}${tNow("rec.video.total")} ${roll.total}`,
       false,
       natural === "NAT 20 · "
         ? "critical"
@@ -211,22 +220,29 @@ export function createDiceOverlay(width: number, height: number): DiceOverlay {
           ? "failure"
           : "normal",
     );
-    total.scale.set(4.7, 0.9, 1);
-    total.position.set(0, -3.2, 1.8);
+    // Keep the label's own proportions (its canvas is as wide as its text).
+    const totalCanvas = (total.material as THREE.SpriteMaterial).map?.image as HTMLCanvasElement | undefined;
+    total.scale.set(0.84 * ((totalCanvas?.width || 256) / 128), 0.84, 1);
+    total.position.set(0, -2.35, 1.8);
     group.add(total);
-    settleAt = performance.now() + 1_800;
-    activeUntil = performance.now() + 5_500;
+    startedAt = at;
+    settleAt = at + 1_800;
+    activeUntil = at + 5_500;
   };
 
+  // The spin is a function of the time since the throw (not of how many frames
+  // were drawn), so a frame at a given moment always looks the same.
+  const FRAME = 1000 / 60;
   const render = (now: number) => {
-    if (now >= activeUntil || !rollSeed) return false;
-    const speed = now < settleAt ? 0.018 : 0.0018;
+    if (now >= activeUntil || now < startedAt || !rollSeed) return false;
+    const fast = Math.min(now, settleAt) - startedAt;
+    const slow = Math.max(0, now - settleAt);
+    const angle = (fast / FRAME) * 0.018 + (slow / FRAME) * 0.0018;
     for (const child of group.children) {
       if (child instanceof THREE.Mesh) {
         const spin = child.userData.spin as THREE.Vector3;
-        child.rotation.x += spin.x * speed;
-        child.rotation.y += spin.y * speed;
-        child.rotation.z += spin.z * speed;
+        const base = child.userData.base as THREE.Euler;
+        child.rotation.set(base.x + spin.x * angle, base.y + spin.y * angle, base.z + spin.z * angle);
       } else if (child instanceof THREE.Sprite && child.userData.die) {
         child.position.copy((child.userData.die as THREE.Mesh).position);
         child.position.z += 1.05;

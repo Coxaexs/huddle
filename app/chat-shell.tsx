@@ -1,4 +1,5 @@
 "use client";
+import { basePath } from "./lib/client";
 import { AuthGate } from "./components/auth-gate";
 import { findThemeById } from "@/lib/themes";
 import { useShellState } from "./hooks/chat-shell/use-shell-state";
@@ -10,6 +11,7 @@ import { useShellActions } from "./hooks/chat-shell/use-shell-actions";
 import { useShellCommands } from "./hooks/chat-shell/use-shell-commands";
 import { useShellMessaging } from "./hooks/chat-shell/use-shell-messaging";
 import { useShellComposer } from "./hooks/chat-shell/use-shell-composer";
+import { syncModuleSwitches, useModulesOff } from "./lib/modules";
 import { renderChatShell } from "./components/chat/shell/chat-shell-view";
 import { AiAgeGate } from "./components/ai-age-gate";
 import { TermsConsent } from "./components/terms-consent";
@@ -30,8 +32,11 @@ export function ChatShell() {
   const messaging = useShellMessaging(commands);
   const shell = useShellComposer(messaging);
   const {
-    applyTheme, bootstrap, openSignup, ready, setBootstrap, setUser, turnstileSiteKey, user,
+    applyTheme, bootstrap, oauth, openSignup, ready, setBootstrap, setUser, turnstileSiteKey, user,
   } = shell;
+  // Before anything below renders, so buttons for switched-off modules never flash.
+  syncModuleSwitches(user?.disabledModules, shell.activeServer?.disabledModules);
+  useModulesOff();
 
   if (!ready) {
     return (
@@ -54,9 +59,15 @@ export function ChatShell() {
           bootstrap={bootstrap}
           openSignup={openSignup}
           turnstileSiteKey={turnstileSiteKey}
+          oauth={oauth}
           onSignedIn={(signedIn, defaultTheme) => {
             const startTheme = defaultTheme && findThemeById(defaultTheme);
             if (startTheme) applyTheme(startTheme);
+            // Whoever just claimed a fresh Hoffle goes straight to Finish setting up.
+            if (bootstrap && signedIn.isInstanceAdmin) {
+              window.location.assign(`${basePath}/finish-setup`);
+              return;
+            }
             setUser(signedIn);
             setBootstrap(false);
           }}

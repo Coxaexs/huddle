@@ -1,6 +1,8 @@
 import { isExternalReactorId, reactorUsers } from "@/lib/reactors";
 import { currentUser, unauthorized, type User } from "@/lib/auth";
 import { enforceAutomod } from "@/lib/automod";
+import { maybeRunCustomCommand } from "@/lib/community-bot/custom-commands";
+import { awardMessageXp } from "@/lib/community-bot/levels";
 import { canSeeServer, channelAccess, messageAccess } from "@/lib/access";
 import { channelAudience, isDmMember, reopenDmForAll } from "@/lib/dms";
 import { channelKindInfo, postableChannelKindsSql } from "@/lib/channel-kinds";
@@ -9,6 +11,7 @@ import { GUESTBOOK_CHANNEL_ID, GUESTBOOK_SERVER_ID } from "@/lib/guestbook";
 import { dispatchMessage } from "@/lib/discord/dispatch";
 import { hubState, publishMessage } from "@/lib/hub-client";
 import { sendPushNotifications } from "@/lib/push";
+import { keywordHit, normalizeNotifyPrefs } from "@/lib/notify-prefs";
 import { isSilentPayload, takeSilent } from "@/lib/silent-messages";
 import { deliverToFollowers } from "@/lib/channel-follows";
 import { parseForumTags, pickPostTags, requestedTags, withPostTags } from "@/lib/forum-tags";
@@ -18,7 +21,7 @@ import { can, canAny, hasPermission, Permission } from "@/lib/permissions";
 import { CHANNEL_DEFAULTS, channelOverwritePermissions, channelViewers, mayView } from "@/lib/channel-permissions";
 import { checkMemoryRateLimit, WRITE_RATE_LIMITS } from "@/lib/rate-limit";
 import { evaluateAndAward, tzFromRequest } from "@/lib/achievements";
-import { ensureSchema, DEFAULT_SERVER_ID } from "@/lib/schema";
+import { ensureSchema, DEFAULT_SERVER_ID, DM_SERVER_ID } from "@/lib/schema";
 import { bindings, type StoredMessage } from "@/lib/storage";
 import { blockIfTimedOut } from "@/lib/timeouts";
 import { blockIfUnverified } from "@/lib/verification-level";
@@ -26,6 +29,7 @@ import { slowmodeResponse, slowmodeWait } from "@/lib/slowmode";
 import { stripTextStyle } from "@/lib/text-style";
 import { afterResponse } from "@/lib/after-response";
 import { redactSecrets } from "@/lib/redact-secrets";
+import { ENCRYPTED_FALLBACK_TEXT, isEncryptedContent } from "@/lib/e2ee";
 
 export const dynamic = "force-dynamic";
 
@@ -491,7 +495,12 @@ async function decorateMessages(
       // would show words the reader may not be allowed to see.
       const sameChannel = parent && (parent.channel_id ?? null) === (message.channelId ?? null);
       message.replyPreview = parent && sameChannel
-        ? { author: parent.author, text: stripTextStyle(parent.content).slice(0, 120) }
+        ? {
+            author: parent.author,
+            text: isEncryptedContent(parent.content)
+              ? ENCRYPTED_FALLBACK_TEXT
+              : stripTextStyle(parent.content).slice(0, 120),
+          }
         : null;
     }
   }
@@ -524,6 +533,8 @@ export interface PostBody {
   payload?: unknown;
   /** Id of a message in the same channel this one replies to. */
   replyTo?: string;
+  /** Whether a reply pings the replied-to message author (defaults to true). */
+  replyMention?: boolean;
   /** Extra uploaded keys beyond `attachmentKey`. */
   attachmentKeys?: string[];
   /** Posting into a thread: the id of the message that started it. */
@@ -536,6 +547,8 @@ export interface PostBody {
   /** When a bot message answers a slash command: the command and who ran it. */
   commandText?: string;
   commandBy?: string;
+  /** Optional in-character identity attached by the sender while keeping user_id intact. */
+  asCharacter?: { name?: string; portraitUrl?: string | null; color?: string | null };
 }
 
 export async function POST(request: Request) {
@@ -745,12 +758,14 @@ export async function postMessageAs(
   // A reply or thread reply must point into this same channel, so a stray id
   // cannot pull another conversation's text into a preview.
   let replyTo = body.replyTo?.slice(0, 64) || null;
+  let replyAuthorId: string | null = null;
   if (replyTo && channelId) {
     const parent = await db
-      .prepare("SELECT 1 FROM messages WHERE id = ? AND channel_id = ? AND deleted_at IS NULL")
+      .prepare("SELECT sender_id FROM messages WHERE id = ? AND channel_id = ? AND deleted_at IS NULL")
       .bind(replyTo, channelId)
-      .first();
+      .first<{ sender_id: string | null }>();
     if (!parent) replyTo = null;
+    else replyAuthorId = parent.sender_id || null;
   }
   const threadId = body.threadId?.slice(0, 64) || null;
   if (threadId) {
@@ -781,6 +796,24 @@ export async function postMessageAs(
   payload = withImageAlts(payload, allKeys);
   if (silent) {
     payload = { ...(payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {}), silent: true };
+  }
+  if (body.asCharacter && typeof body.asCharacter === "object" && !body.asBot) {
+    const icName = typeof body.asCharacter.name === "string" ? body.asCharacter.name.trim().slice(0, 48) : "";
+    if (icName) {
+      const rawPortrait = typeof body.asCharacter.portraitUrl === "string" ? body.asCharacter.portraitUrl.trim() : "";
+      const safePortrait =
+        rawPortrait.startsWith("/hangout/api/uploads/") ||
+        rawPortrait.startsWith("/api/uploads/") ||
+        /^https:\/\/[^\s]+$/i.test(rawPortrait)
+          ? rawPortrait.slice(0, 300)
+          : null;
+      const rawColor = typeof body.asCharacter.color === "string" ? body.asCharacter.color.trim() : "";
+      const safeColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : null;
+      payload = {
+        ...(payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {}),
+        ic: { name: icName, portraitUrl: safePortrait, color: safeColor },
+      };
+    }
   }
   // A forum post wears the tags its author picked from the forum's list;
   // tags anywhere else are dropped.
@@ -841,7 +874,7 @@ export async function postMessageAs(
   // Resolve @mentions before writing anything: automod needs the count, and a
   // refused message must leave no row behind. A handle can be a username or a
   // role name; a role expands to its members.
-  const handles = content ? parseMentionHandles(content) : [];
+  const handles = content && !isEncryptedContent(content) ? parseMentionHandles(content) : [];
   let mentionedIds: string[] = [];
   if (handles.length && channelId) {
     const placeholders = handles.map(() => "?").join(",");
@@ -981,6 +1014,22 @@ export async function postMessageAs(
 
   const message = publicMessage(stored);
 
+  // A reply mentions the original message author unless the sender turned it off.
+  if (
+    replyTo &&
+    body.replyMention !== false &&
+    replyAuthorId &&
+    replyAuthorId !== user.id &&
+    (!audience || audience.includes(replyAuthorId)) &&
+    !mentionedIds.includes(replyAuthorId)
+  ) {
+    const canSee =
+      serverId && channelId && !audience
+        ? (await channelViewers(db, channelId, serverId, [replyAuthorId])).includes(replyAuthorId)
+        : true;
+    if (canSee) mentionedIds.push(replyAuthorId);
+  }
+
   // Record the mentions resolved before the insert. Doing it here keeps the
   // write after the message row exists, so an automod refusal above cannot
   // leave orphaned mention rows behind.
@@ -1006,7 +1055,9 @@ export async function postMessageAs(
     if (parent) {
       message.replyPreview = {
         author: parent.author,
-        text: stripTextStyle(parent.content).slice(0, 120),
+        text: isEncryptedContent(parent.content)
+          ? ENCRYPTED_FALLBACK_TEXT
+          : stripTextStyle(parent.content).slice(0, 120),
       };
     }
   }
@@ -1016,6 +1067,28 @@ export async function postMessageAs(
   // Connected Discord bots see the same message. This runs after the hub
   // publish so a slow or absent gateway never delays the sender's own tabs.
   afterResponse(dispatchMessage("MESSAGE_CREATE", stored, { origin: options.origin }));
+  // Built-in Community Bot XP & leveling + custom commands (human messages in server channels only).
+  if (!body.asBot && serverId && serverId !== DM_SERVER_ID && channelId) {
+    afterResponse(
+      awardMessageXp(db, {
+        serverId,
+        channelId,
+        userId: user.id,
+        displayName: user.display_name,
+        username: user.username,
+      }).catch(() => null),
+    );
+    afterResponse(
+      maybeRunCustomCommand(db, {
+        serverId,
+        channelId,
+        userId: user.id,
+        username: user.username,
+        displayName: user.display_name,
+        content: stored.content,
+      }).catch(() => false),
+    );
+  }
   // A post in an announcement channel goes out to every channel following it.
   if (postedKind === "announcement" && channelId && !threadId) {
     afterResponse(deliverToFollowers(db, channelId, stored).catch(() => 0));
@@ -1030,13 +1103,19 @@ export async function postMessageAs(
       if (id !== user.id) pushTargets.add(id);
     }
   }
+  // Someone's keyword was said: it notifies them the way a mention would.
+  const keywordTargets =
+    serverId && channelId && !audience && !silent && stored.content
+      ? await keywordListeners(db, serverId, channelId, user.id, stripTextStyle(stored.content))
+      : [];
+  for (const id of keywordTargets) pushTargets.add(id);
   // A silent message still counts as unread and as a mention, but pushes no one.
   if (pushTargets.size > 0 && !silent) {
     // Filter pushTargets by per-channel or per-server notification levels and temporary mutes.
     const targetIds = Array.from(pushTargets);
     const channelKey = stored.channel_id || "";
     const serverKey = serverId ? `server:${serverId}` : "";
-    const mentionsSet = new Set(message.mentions || []);
+    const mentionsSet = new Set([...(message.mentions || []), ...keywordTargets]);
 
     try {
       const placeholders = targetIds.map(() => "?").join(",");
@@ -1090,7 +1169,11 @@ export async function postMessageAs(
       // which silently lost these notifications. sendPushNotifications never throws.
       await sendPushNotifications(db, Array.from(pushTargets), {
         title: stripTextStyle(stored.author),
-        body: stored.content ? stripTextStyle(stored.content).slice(0, 120) : "Shared an attachment",
+        body: isEncryptedContent(stored.content)
+          ? "New encrypted message"
+          : stored.content
+            ? stripTextStyle(stored.content).slice(0, 120)
+            : "Shared an attachment",
         url: `/hangout`,
         tag: `msg-${stored.channel_id || stored.channel}`,
       });
@@ -1098,6 +1181,41 @@ export async function postMessageAs(
   }
 
   return Response.json({ message, newAchievements }, { status: 201 });
+}
+
+/** At most this many keyword matches are notified per message. */
+const KEYWORD_PUSH_LIMIT = 25;
+
+/**
+ * Members of the server who asked to hear about a word in this message and
+ * can see the channel it was said in. Never the author. Best effort: a failed
+ * lookup notifies nobody.
+ */
+async function keywordListeners(
+  db: D1Database,
+  serverId: string,
+  channelId: string,
+  authorId: string,
+  text: string,
+): Promise<string[]> {
+  try {
+    const rows = await db
+      .prepare(
+        `SELECT u.id, u.notify_prefs FROM users u
+           JOIN server_members m ON m.user_id = u.id
+          WHERE m.server_id = ? AND u.id != ? AND u.notify_prefs LIKE '%"keywords":["%'`,
+      )
+      .bind(serverId, authorId)
+      .all<{ id: string; notify_prefs: string | null }>();
+    const hits = (rows.results || [])
+      .filter((row) => keywordHit(normalizeNotifyPrefs(row.notify_prefs), text) !== null)
+      .map((row) => row.id)
+      .slice(0, KEYWORD_PUSH_LIMIT);
+    // A private channel's words stay with the people who can read it.
+    return hits.length ? await channelViewers(db, channelId, serverId, hits) : [];
+  } catch {
+    return [];
+  }
 }
 
 /** The names a signed-in member's browser may post bot answers under. */
@@ -1115,7 +1233,7 @@ function botName(raw: string | undefined): string {
  */
 function refusedPost(body: PostBody): string | null {
   const kind = body.kind?.trim() || "";
-  if (kind === "game" || kind === "poll" || kind === "ai" || kind.startsWith("system")) {
+  if (kind === "game" || kind === "play" || kind === "listen" || kind === "jam" || kind === "poll" || kind === "ai" || kind.startsWith("system")) {
     return "That kind of message can't be posted directly.";
   }
   return null;
@@ -1214,7 +1332,7 @@ async function forwardedCard(
     avatar: original.avatar,
     avatarUrl: original.avatar_url || null,
     color: original.color,
-    text: original.content,
+    text: isEncryptedContent(original.content) ? ENCRYPTED_FALLBACK_TEXT : original.content,
     image: shown.image,
     images: shown.images,
     file: shown.file,

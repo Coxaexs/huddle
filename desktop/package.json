@@ -1,6 +1,6 @@
 {
   "name": "huddle-desktop",
-  "version": "2.1.1",
+  "version": "2.3.2",
   "private": true,
   "description": "Hoffle desktop app (Electron shell around chat.hoffle.online)",
   "author": "coxaexs",
@@ -9,7 +9,7 @@
     "start": "electron .",
     "dist:mac": "node native/build.js mac && electron-builder --mac --publish never",
     "dist:win": "node native/build.js win && electron-builder --win --publish never",
-    "dist:linux": "electron-builder --linux --publish never",
+    "dist:linux": "node native/build.js linux && electron-builder --linux --publish never",
     "pack": "electron-builder --dir"
   },
   "devDependencies": {
@@ -64,7 +64,8 @@
         "NSCameraUsageDescription": "Hoffle uses your camera for video calls.",
         "NSMicrophoneUsageDescription": "Hoffle uses your microphone for voice chat.",
         "NSScreenCaptureUsageDescription": "Hoffle needs screen recording to share your screen.",
-        "NSAudioCaptureUsageDescription": "Hoffle captures the audio of the apps you share, so it goes out with your screen share."
+        "NSAudioCaptureUsageDescription": "Hoffle captures the audio of the apps you share, so it goes out with your screen share.",
+        "NSAppleEventsUsageDescription": "Hoffle asks Spotify what you are playing to show it on your profile, and plays songs in Spotify when you listen along with a friend."
       },
       "extraResources": [
         {
@@ -106,6 +107,12 @@
       "category": "Network",
       "target": [
         "AppImage"
+      ],
+      "extraResources": [
+        {
+          "from": "native/bin/hoffle-app-audio-linux",
+          "to": "hoffle-app-audio-linux"
+        }
       ]
     }
   },

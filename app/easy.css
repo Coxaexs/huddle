@@ -25,6 +25,14 @@
 .guest-save-card label { font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: -8px; }
 .username-card .guest-switch { display: block; width: 100%; margin-top: 4px; }
 @media (max-width: 640px) { .guest-bar { bottom: 76px; } }
+/* While the welcome tour is open the bar would sit on top of its Next button;
+   it comes back when the tour closes. */
+body:has(.tutorial-backdrop) .guest-bar { display: none; }
+
+/* The channel name in the top bar keeps its width (up to half the bar) and the
+   buttons beside it give way; it used to shrink with them to "g...". */
+.chat-header > .channel-heading { flex: 0 0 auto; max-width: 50%; min-width: 0; }
+.chat-header > .header-actions { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
 
 /* The notification offer (app/components/notify-prompt.tsx) is one of Hoffy's
    tips; while it is up, the tip of the moment waits its turn. */
@@ -125,7 +133,7 @@ img.message-image[src*="/stickers/gang/gang-"] { width: 300px; max-width: 300px;
   :root[data-ui="simple"]:not([data-custom-theme-id^="msn"]) .composer-wrap { width: 100%; max-width: 952px; margin-inline: auto; box-sizing: border-box; }
 }
 
-:root[data-ui="simple"] .composer :is(.composer-more-mobile-btn, .gif-button, .desktop-composer-item) { display: none !important; }
+:root[data-ui="simple"] .composer :is(.gif-button, .desktop-composer-item) { display: none !important; }
 :root[data-ui="simple"] .user-footer-controls .control-btn-group { display: none; }
 :root[data-ui="simple"] .message { padding-top: 10px; padding-bottom: 10px; }
 
@@ -215,3 +223,16 @@ button.simple-tile:hover { border-color: color-mix(in srgb, var(--lavender) 55%,
 :where(.settings-modal.is-simple .settings-content-scroll) > * { max-width: 772px; margin-inline: auto; }
 /* Every page sits in the middle, including the ones that set their own left margin. */
 .settings-modal.is-simple .settings-content-scroll > * { margin-inline: auto; }
+
+/* Help in the simple header: desktop only, phones find it under More. */
+.header-help-simple { display: contents; }
+@media (max-width: 760px) {
+  .header-help-simple { display: none; }
+}
+.header-help { display: contents; }
+/* The desktop app's title bar has its own Help button at the top right; one is enough. */
+@media (min-width: 761px) {
+  :root[data-desktop-titlebar]:not([data-custom-theme-id="winamp"], [data-custom-theme-id="teamspeak"], [data-custom-theme-id^="msn"]) :is(.chat-header .header-help, .header-help-simple) {
+    display: none;
+  }
+}

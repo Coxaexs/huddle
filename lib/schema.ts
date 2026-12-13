@@ -18,7 +18,7 @@ export const DEFAULT_SERVER_ID = "hangout";
  * reports which version its schema matches. All statements in `migrate()` stay
  * idempotent, so applying an older version to a newer DB is a no-op.
  */
-export const SCHEMA_VERSION = 30;
+export const SCHEMA_VERSION = 38;
 
 /**
  * DM conversations live in the channels table so messages, pins and deletes all
@@ -498,6 +498,50 @@ async function migrate(db: D1Database): Promise<void> {
         message_id TEXT PRIMARY KEY,
         secret TEXT NOT NULL DEFAULT '{}'
       )`),
+    // Play together (lib/play-together.ts): invite cards for real games.
+    db.prepare(`CREATE TABLE IF NOT EXISTS play_invites (
+        message_id TEXT PRIMARY KEY,
+        host_id TEXT NOT NULL,
+        game TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        -- What the host's game mod last reported (GameParty JSON), and when (ms).
+        -- Secret: only handed out, as a join plan, to people the host let in.
+        party TEXT,
+        party_at INTEGER
+      )`),
+    // A linked Steam account (lib/steam.ts). Private: never sent to others,
+    // except as part of a join link the host allowed.
+    db.prepare(`CREATE TABLE IF NOT EXISTS steam_links (
+        user_id TEXT PRIMARY KEY,
+        steam_id TEXT NOT NULL UNIQUE,
+        persona TEXT NOT NULL DEFAULT '',
+        linked_at TEXT NOT NULL
+      )`),
+    // One-time "Sign in through Steam" tickets, so linking works even when the
+    // Steam page opens in a browser that isn't signed in to Hoffle.
+    // Listen along (lib/listen-along.ts): who follows whose Spotify.
+    db.prepare(`CREATE TABLE IF NOT EXISTS listen_along (
+        listener_id TEXT PRIMARY KEY,
+        host_id TEXT NOT NULL,
+        since TEXT NOT NULL
+      )`),
+    // A shared Spotify Jam invite link per person (lib/listen-along.ts).
+    db.prepare(`CREATE TABLE IF NOT EXISTS spotify_jams (
+        user_id TEXT PRIMARY KEY,
+        url TEXT NOT NULL,
+        started_at TEXT NOT NULL
+      )`),
+    // Spotify track ids found by name (lib/spotify-search.ts); null = not found.
+    db.prepare(`CREATE TABLE IF NOT EXISTS spotify_track_cache (
+        query TEXT PRIMARY KEY,
+        track_id TEXT,
+        at INTEGER NOT NULL
+      )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS steam_link_states (
+        nonce TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
+      )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS room_activities (
         channel_id TEXT PRIMARY KEY,
         kind TEXT NOT NULL,
@@ -662,6 +706,19 @@ async function migrate(db: D1Database): Promise<void> {
       )`),
     db.prepare(
       "CREATE INDEX IF NOT EXISTS recording_outputs_session_idx ON recording_outputs(session_id)",
+    ),
+    // A video of a recording anyone with the link may watch (/video/<token>).
+    db.prepare(`CREATE TABLE IF NOT EXISTS recording_shares (
+        token TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        filename TEXT NOT NULL,
+        title TEXT NOT NULL,
+        created_by TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+      )`),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS recording_shares_session_idx ON recording_shares(session_id)",
     ),
     db.prepare(`CREATE TABLE IF NOT EXISTS recorder_diagnostics (
         id TEXT PRIMARY KEY,
@@ -950,6 +1007,8 @@ async function migrate(db: D1Database): Promise<void> {
     ["layout_prefs", "ALTER TABLE users ADD COLUMN layout_prefs TEXT"],
     // When this person said they are 18 or older, for AI features (lib/ai-age.ts).
     ["ai_adult_at", "ALTER TABLE users ADD COLUMN ai_adult_at TEXT"],
+    // Quiet hours and keyword alerts (lib/notify-prefs.ts). NULL is neither.
+    ["notify_prefs", "ALTER TABLE users ADD COLUMN notify_prefs TEXT"],
   ] as const) {
     if (!userColumns.has(column)) userMigrations.push(db.prepare(ddl));
   }
@@ -1052,10 +1111,24 @@ async function migrate(db: D1Database): Promise<void> {
   if (!roleColumns.has("icon")) {
     await db.prepare("ALTER TABLE roles ADD COLUMN icon TEXT").run();
   }
+  // Roles members pick for themselves (lib/role-picker.ts). NULL order = not offered.
+  if (!roleColumns.has("pick_order")) {
+    await db.batch([
+      db.prepare("ALTER TABLE roles ADD COLUMN pick_order INTEGER"),
+      db.prepare("ALTER TABLE roles ADD COLUMN pick_emoji TEXT"),
+      db.prepare("ALTER TABLE roles ADD COLUMN pick_note TEXT"),
+    ]);
+  }
 
   const pollColumns = await columnNames(db, "polls");
   if (!pollColumns.has("is_private")) {
     await db.prepare("ALTER TABLE polls ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0").run();
+  }
+  if (!pollColumns.has("kind")) {
+    await db.prepare("ALTER TABLE polls ADD COLUMN kind TEXT NOT NULL DEFAULT 'standard'").run();
+  }
+  if (!pollColumns.has("grid_json")) {
+    await db.prepare("ALTER TABLE polls ADD COLUMN grid_json TEXT").run();
   }
 
   const serverColumns = await columnNames(db, "servers");
@@ -1075,6 +1148,8 @@ async function migrate(db: D1Database): Promise<void> {
     ["everyone_permissions", "ALTER TABLE servers ADD COLUMN everyone_permissions INTEGER NOT NULL DEFAULT 0"],
     // Readable on the web at hoffle.online/s/... (lib/web-public.ts); off unless the owner turns it on.
     ["web_public", "ALTER TABLE servers ADD COLUMN web_public INTEGER NOT NULL DEFAULT 0"],
+    // Public directory category for /discover (lib/server-templates.ts).
+    ["discover_category", "ALTER TABLE servers ADD COLUMN discover_category TEXT NOT NULL DEFAULT 'community'"],
   ] as const) {
     if (!serverColumns.has(column)) serverMigrations.push(db.prepare(ddl));
   }
@@ -1219,6 +1294,45 @@ async function migrate(db: D1Database): Promise<void> {
       .prepare("ALTER TABLE battlemaps ADD COLUMN encounter TEXT NOT NULL DEFAULT 'exploration'")
       .run();
   }
+  if (!battlemapColumns.has("hp_visibility")) {
+    await db
+      .prepare("ALTER TABLE battlemaps ADD COLUMN hp_visibility TEXT NOT NULL DEFAULT 'exact'")
+      .run();
+  }
+  if (!battlemapColumns.has("areas")) {
+    await db
+      .prepare("ALTER TABLE battlemaps ADD COLUMN areas TEXT NOT NULL DEFAULT '[]'")
+      .run();
+  }
+  if (!battlemapColumns.has("saved")) {
+    await db
+      .prepare("ALTER TABLE battlemaps ADD COLUMN saved INTEGER NOT NULL DEFAULT 0")
+      .run();
+  }
+
+  // Blind DM rolls: server holds the real card so only DMs can fetch or reveal it.
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS blind_rolls (
+        seed TEXT PRIMARY KEY,
+        server_id TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        roller_id TEXT NOT NULL,
+        card_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )`,
+    ),
+    db.prepare("CREATE INDEX IF NOT EXISTS blind_rolls_server_idx ON blind_rolls(server_id, created_at)"),
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS dnd_party_state (
+        server_id TEXT PRIMARY KEY,
+        currency_json TEXT NOT NULL DEFAULT '{}',
+        items_json TEXT NOT NULL DEFAULT '[]',
+        quests_json TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL
+      )`,
+    ),
+  ]);
 
   // Per-server D&D settings: rules edition for lookups, homebrew, and the
   // music a battlemap's combat and exploration switch to.
@@ -1246,7 +1360,7 @@ async function migrate(db: D1Database): Promise<void> {
     )
     .run();
   const dndColumns = await columnNames(db, "server_dnd_settings");
-  for (const column of ["combat_music", "explore_music", "game_system"]) {
+  for (const column of ["combat_music", "explore_music", "game_system", "gm_role_id"]) {
     if (!dndColumns.has(column)) {
       await db.prepare(`ALTER TABLE server_dnd_settings ADD COLUMN ${column} TEXT`).run();
     }
@@ -1555,6 +1669,239 @@ async function migrate(db: D1Database): Promise<void> {
       db.prepare("CREATE INDEX IF NOT EXISTS server_bots_application_idx ON server_bots(application_id)"),
     ]);
   }
+
+  // OAuth 2.0 linked accounts & short-lived PKCE/state nonces (lib/oauth.ts).
+  await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS oauth_accounts (
+      provider TEXT NOT NULL,
+      provider_user_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      email TEXT,
+      display_name TEXT,
+      avatar_url TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (provider, provider_user_id)
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS oauth_accounts_user_idx ON oauth_accounts(user_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS oauth_states (
+      state TEXT PRIMARY KEY,
+      provider TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      code_verifier TEXT NOT NULL,
+      invite_code TEXT,
+      user_id TEXT,
+      redirect_to TEXT,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS oauth_states_expiry_idx ON oauth_states(expires_at)"),
+    // Built-in MEE6-style Community Bot (config, XP/levels, warnings, reaction role panels).
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_bot_config (
+      server_id TEXT PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 0,
+      bot_name TEXT NOT NULL DEFAULT 'HoffBot',
+      bot_avatar TEXT NOT NULL DEFAULT '🤖',
+      bot_color TEXT NOT NULL DEFAULT '#6366f1',
+      plugins_json TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_xp (
+      server_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      xp INTEGER NOT NULL DEFAULT 0,
+      level INTEGER NOT NULL DEFAULT 0,
+      messages INTEGER NOT NULL DEFAULT 0,
+      voice_minutes INTEGER NOT NULL DEFAULT 0,
+      last_xp_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (server_id, user_id)
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_xp_rank_idx ON community_xp(server_id, xp DESC)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_warnings (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      moderator_id TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_warnings_user_idx ON community_warnings(server_id, user_id, created_at DESC)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_reaction_panels (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT '#6366f1',
+      mode TEXT NOT NULL DEFAULT 'normal',
+      style TEXT NOT NULL DEFAULT 'buttons',
+      items_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_reaction_panels_server_idx ON community_reaction_panels(server_id)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_reaction_panels_msg_idx ON community_reaction_panels(message_id)"),
+    // Community Bot Phase 2: Custom Commands, Embeds, Timers, Giveaways, Starboard, Ticketing.
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_custom_commands (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      trigger TEXT NOT NULL,
+      response TEXT NOT NULL,
+      use_embed INTEGER NOT NULL DEFAULT 0,
+      embed_title TEXT,
+      embed_color TEXT NOT NULL DEFAULT '#6366f1',
+      grant_role_id TEXT,
+      remove_role_id TEXT,
+      cooldown_sec INTEGER NOT NULL DEFAULT 5,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      uses INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS community_custom_commands_trigger_idx ON community_custom_commands(server_id, trigger)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_embeds (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT,
+      name TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      embed_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_embeds_server_idx ON community_embeds(server_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_timers (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      message TEXT NOT NULL,
+      use_embed INTEGER NOT NULL DEFAULT 0,
+      embed_color TEXT NOT NULL DEFAULT '#6366f1',
+      interval_min INTEGER NOT NULL DEFAULT 60,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      next_run_at INTEGER NOT NULL,
+      last_run_at INTEGER,
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_timers_due_idx ON community_timers(enabled, next_run_at)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_giveaways (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT,
+      prize TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      winner_count INTEGER NOT NULL DEFAULT 1,
+      required_role_id TEXT,
+      host_id TEXT NOT NULL,
+      ends_at INTEGER NOT NULL,
+      ended INTEGER NOT NULL DEFAULT 0,
+      winner_ids_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_giveaways_due_idx ON community_giveaways(ended, ends_at)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_giveaway_entries (
+      giveaway_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (giveaway_id, user_id)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_starboard_posts (
+      server_id TEXT NOT NULL,
+      source_message_id TEXT NOT NULL,
+      starboard_message_id TEXT NOT NULL,
+      star_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (server_id, source_message_id)
+    )`),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_ticket_panels (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      channel_id TEXT NOT NULL,
+      message_id TEXT,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL,
+      button_label TEXT NOT NULL DEFAULT 'Open Ticket',
+      button_emoji TEXT NOT NULL DEFAULT '🎫',
+      color TEXT NOT NULL DEFAULT '#6366f1',
+      welcome_message TEXT NOT NULL,
+      support_role_id TEXT,
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_ticket_panels_server_idx ON community_ticket_panels(server_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_tickets (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      panel_id TEXT,
+      channel_id TEXT NOT NULL,
+      thread_id TEXT,
+      opener_id TEXT NOT NULL,
+      claimer_id TEXT,
+      status TEXT NOT NULL DEFAULT 'open',
+      subject TEXT NOT NULL DEFAULT 'Support Ticket',
+      created_at TEXT NOT NULL,
+      closed_at TEXT
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_tickets_server_idx ON community_tickets(server_id, status)"),
+    // Community Bot Phase 3: Economy, Role Shop, Birthdays, Temp Voice Channels.
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_economy (
+      server_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      balance INTEGER NOT NULL DEFAULT 0,
+      last_daily_at INTEGER NOT NULL DEFAULT 0,
+      last_work_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (server_id, user_id)
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_economy_bal_idx ON community_economy(server_id, balance DESC)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_shop_items (
+      id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      emoji TEXT NOT NULL DEFAULT '🎁',
+      price INTEGER NOT NULL DEFAULT 100,
+      role_id TEXT,
+      created_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_shop_server_idx ON community_shop_items(server_id)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_birthdays (
+      server_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      month INTEGER NOT NULL,
+      day INTEGER NOT NULL,
+      last_wished_year INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (server_id, user_id)
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS community_birthdays_md_idx ON community_birthdays(month, day)"),
+    db.prepare(`CREATE TABLE IF NOT EXISTS community_temp_voice (
+      channel_id TEXT PRIMARY KEY,
+      server_id TEXT NOT NULL,
+      owner_id TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`),
+    // Per-device ECDH P-256 public keys for end-to-end encrypted Direct Messages.
+    // Private keys never leave the client device.
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_e2ee_keys (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      public_key TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      device_label TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL
+    )`),
+    db.prepare("CREATE INDEX IF NOT EXISTS user_e2ee_keys_user_idx ON user_e2ee_keys(user_id)"),
+    // Zero-knowledge client-encrypted key backups (PBKDF2-SHA256 + AES-256-GCM)
+    // so users can restore their DM history on new devices with their recovery passphrase.
+    db.prepare(`CREATE TABLE IF NOT EXISTS user_e2ee_backups (
+      user_id TEXT PRIMARY KEY,
+      key_id TEXT NOT NULL,
+      encrypted_backup TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`),
+  ]);
 
   await seedDefaultServer(db);
   await backfillServerMembers(db);

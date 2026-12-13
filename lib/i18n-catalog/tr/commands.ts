@@ -14,6 +14,7 @@ export const commands: Record<keyof typeof en, string> = {
   "command.poll.desc": "Kanalda etkileşimli bir anket oluştur",
   "command.play.desc": "Ses kanalında çal ya da sıraya ekle",
   "command.playnext.desc": "Parçayı sıradaki şarkı olarak ekle",
+  "command.album.desc": "Bir albümün tamamını albüm sırasıyla sıraya ekle",
   "command.pause.desc": "Oynatmayı duraklat",
   "command.resume.desc": "Oynatmaya devam et",
   "command.skip.desc": "Sonraki parçaya geç",

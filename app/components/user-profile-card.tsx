@@ -1,11 +1,13 @@
 "use client";
 
+import { ProfileJam, startListenAlong } from "./listen-along";
+import { useModuleOn } from "@/app/lib/modules";
 import { getAchievement } from "@/lib/achievement-defs";
 import { openAchievements } from "../lib/achievement-client";
 import { AchievementMedal } from "./achievement-medal";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "@/app/lib/i18n-context";
-import {
+import { Headphones,
   MessageSquare,
   AtSign,
   ShieldAlert,
@@ -42,7 +44,7 @@ import { MemberTag } from "./member-tag";
 import { apiFetch } from "../lib/client";
 import { scopeProfileCss } from "@/lib/themes";
 import { StyledText } from "./message-body";
-import { AvatarDecoration, ProfileEffect, ProfileFrameArt } from "./cosmetics";
+import { AvatarDecoration, ProfileEffect, ProfileFrameArt } from "./cosmetics-lite";
 import { stripTextStyle } from "@/lib/text-style";
 import { cardLook, useCardPointer } from "../lib/profile-look";
 import { CardBackdrop, CardChrome, StyledName } from "./profile-style-parts";
@@ -170,6 +172,9 @@ export function UserProfileCard({
   presence,
   onToggleRole,
 }: UserProfileCardProps) {
+  const cosmeticsOn = useModuleOn("cosmetics");
+  const musicOn = useModuleOn("music");
+  const achievementsOn = useModuleOn("achievements");
   const { t } = useI18n();
   const cardRef = useRef<HTMLDivElement>(null);
   const hostRef = useRef<HTMLDivElement>(null);
@@ -352,7 +357,7 @@ export function UserProfileCard({
     <div ref={hostRef} className={`pframe-host profile-popover-host ${look.host}`} style={{ ...stylePosition, ...look.style }}>
     <div
       ref={cardRef}
-      className={`user-profile-card-popover profile-card user-profile-scoped-${safeScopeId}${member.profileFrame && member.profileFrame !== "none" ? ` profile-frame-${member.profileFrame}` : ""}${look.card ? ` ${look.card}` : ""}`}
+      className={`user-profile-card-popover profile-card user-profile-scoped-${safeScopeId}${cosmeticsOn && member.profileFrame && member.profileFrame !== "none" ? ` profile-frame-${member.profileFrame}` : ""}${look.card ? ` ${look.card}` : ""}`}
       data-user-profile={member.id}
       data-has-custom-css={Boolean(member.customCss && member.customCss.trim())}
       style={{
@@ -400,7 +405,7 @@ export function UserProfileCard({
       </div>
 
       <div className="profile-card-avatar-row">
-        <div className={`profile-card-avatar-wrap avatar-frame-${member.avatarFrame || "none"}`}>
+        <div className={`profile-card-avatar-wrap avatar-frame-${(cosmeticsOn && member.avatarFrame) || "none"}`}>
           <Avatar
             className="profile-card-avatar"
             avatar={member.avatar}
@@ -435,7 +440,7 @@ export function UserProfileCard({
                 {member.globalName} ·
               </span>
             )}
-            <span className="profile-username">@{member.username}</span>
+            <span className="profile-username">@{member.username}{member.home ? `@${member.home}` : ""}</span>
             {member.pronouns && (
               <span className="profile-pronouns-tag">• {member.pronouns}</span>
             )}
@@ -466,7 +471,7 @@ export function UserProfileCard({
           </div>
         )}
 
-        {member.achievementShowcase && member.achievementShowcase.length > 0 && (
+        {achievementsOn && member.achievementShowcase && member.achievementShowcase.length > 0 && (
           <div className="profile-achievements-shelf">
             <div className="profile-achievements-head">
               <span>Achievements</span>
@@ -539,14 +544,33 @@ export function UserProfileCard({
             </>
           );
           const cls = "bg-green-950/40 border border-green-500/30 rounded-lg p-2.5 flex items-center gap-3 my-1";
-          return song.url ? (
+          const card = song.url ? (
             <a href={song.url} target="_blank" rel="noopener noreferrer" className={`${cls} no-underline`}>
               {body}
             </a>
           ) : (
             <div className={cls}>{body}</div>
           );
+          // Listen along: follow this song in your own Spotify (needs its track id).
+          if (isSelf || !song.trackId || !musicOn) return card;
+          return (
+            <>
+              {card}
+              <button
+                type="button"
+                className="listen-along-button"
+                onClick={() => {
+                  startListenAlong(member.id, member.displayName || member.username);
+                  onClose?.();
+                }}
+              >
+                <Headphones size={14} aria-hidden="true" /> {t("listen.button")}
+              </button>
+            </>
+          );
         })()}
+
+        {musicOn && <ProfileJam userId={member.id} isSelf={isSelf} />}
 
         {(() => {
           const activity = liveActivity(member.activity);

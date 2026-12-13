@@ -13,6 +13,7 @@ export const commands = {
   "command.poll.desc": "Create an interactive poll in the channel",
   "command.play.desc": "Play in your voice channel, or add to the queue",
   "command.playnext.desc": "Queue something as the next track",
+  "command.album.desc": "Queue a whole album, in album order",
   "command.pause.desc": "Pause playback",
   "command.resume.desc": "Resume playback",
   "command.skip.desc": "Skip to the next track",

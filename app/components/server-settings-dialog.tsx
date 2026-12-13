@@ -249,8 +249,6 @@ export function ServerSettingsDialog({
   const [roles, setRoles] = useState<PublicRole[]>(server.roles || []);
   const [activeRole, setActiveRole] = useState<PublicRole | null>(roles[0] || null);
   const [roleSearch, setRoleSearch] = useState("");
-  const [editingRoleName, setEditingRoleName] = useState(false);
-  const [roleNameDraft, setRoleNameDraft] = useState("");
 
   // Members state
   const [serverMembers, setServerMembers] = useState<Member[]>(members || []);
@@ -269,7 +267,7 @@ export function ServerSettingsDialog({
   }, [server.id]);
 
   useEffect(() => {
-    if (tab === "members") void loadServerMembers();
+    if (tab === "members" || tab === "roles") void loadServerMembers();
   }, [tab, loadServerMembers]);
 
   useEffect(() => {
@@ -593,13 +591,16 @@ export function ServerSettingsDialog({
             "/api/roles",
             {
               method: "POST",
-              body: JSON.stringify({ serverId: server.id, name: roleName.trim() }),
+              // New roles start at the bottom, as on Discord, so they never
+              // outrank the roles already there until someone moves them up.
+              body: JSON.stringify({ serverId: server.id, name: roleName.trim(), atBottom: true }),
             },
           );
           const updatedServer = res.servers.find((s) => s.id === server.id);
           if (updatedServer) {
+            const before = new Set(roles.map((r) => r.id));
             setRoles(updatedServer.roles);
-            const newRole = updatedServer.roles[updatedServer.roles.length - 1];
+            const newRole = updatedServer.roles.find((r) => !before.has(r.id));
             if (newRole) setActiveRole(newRole);
           }
           onServerUpdated();
@@ -611,28 +612,54 @@ export function ServerSettingsDialog({
     });
   };
 
-  const updateRoleName = async (name: string) => {
-    if (!activeRole || !canManageRolesEffective || !name.trim()) return;
+  const updateRoleDetails = async (
+    roleId: string,
+    patch: { name?: string; color?: string },
+  ) => {
+    if (!canManageRolesEffective) return;
+    const body: { name?: string; color?: string } = {};
+    if (patch.name !== undefined && patch.name.trim()) body.name = patch.name.trim();
+    if (patch.color !== undefined) body.color = patch.color;
+    if (!Object.keys(body).length) return;
     try {
       const res = await apiFetch<{ servers: PublicServer[] }>(
-        `/api/roles/${activeRole.id}`,
+        `/api/roles/${roleId}`,
         {
           method: "PATCH",
-          body: JSON.stringify({ name: name.trim() }),
+          body: JSON.stringify(body),
         },
       );
       const updatedServer = res.servers.find((s) => s.id === server.id);
       if (updatedServer) {
         setRoles(updatedServer.roles);
         setActiveRole(
-          updatedServer.roles.find((r) => r.id === activeRole.id) || null,
+          updatedServer.roles.find((r) => r.id === roleId) || null,
         );
       }
       onServerUpdated();
-      setEditingRoleName(false);
-      setNotice("Role name updated.");
+      setNotice("Role updated.");
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Could not update role name");
+      setNotice(e instanceof Error ? e.message : "Could not update role");
+    }
+  };
+
+  /** Saves a new role order (ids, highest first). */
+  const reorderRoles = async (order: string[]) => {
+    if (!canManageRolesEffective) return;
+    const previous = roles;
+    const byId = new Map(roles.map((r) => [r.id, r]));
+    setRoles(order.map((id) => byId.get(id)).filter((r): r is PublicRole => Boolean(r)));
+    try {
+      const res = await apiFetch<{ servers: PublicServer[] }>("/api/roles/reorder", {
+        method: "POST",
+        body: JSON.stringify({ serverId: server.id, order }),
+      });
+      const updatedServer = res.servers.find((s) => s.id === server.id);
+      if (updatedServer) setRoles(updatedServer.roles);
+      onServerUpdated();
+    } catch (e) {
+      setRoles(previous);
+      setNotice(e instanceof Error ? e.message : "Could not move that role.");
     }
   };
 
@@ -864,7 +891,7 @@ export function ServerSettingsDialog({
             className={`sidebar-item ${tab === "tag" ? "active" : ""}`}
             onClick={() => setTab("tag")}
           >
-            Server Tag
+            {t("serverSettings.tab.tag")}
           </button>
         )}
         {isTabVisible("engagement") && (
@@ -873,7 +900,7 @@ export function ServerSettingsDialog({
             className={`sidebar-item ${tab === "engagement" ? "active" : ""}`}
             onClick={() => setTab("engagement")}
           >
-            Engagement
+            {t("serverSettings.tab.engagement")}
           </button>
         )}
         {isTabVisible("boost") && (
@@ -882,7 +909,7 @@ export function ServerSettingsDialog({
             className={`sidebar-item ${tab === "boost" ? "active" : ""}`}
             onClick={() => setTab("boost")}
           >
-            Boost Perks
+            {t("serverSettings.tab.boost")}
           </button>
         )}
 
@@ -991,7 +1018,7 @@ export function ServerSettingsDialog({
                 className={`sidebar-item ${tab === "app_directory" ? "active" : ""}`}
                 onClick={() => setTab("app_directory")}
               >
-                App Directory <ExternalLink size={13} />
+                {t("serverSettings.tab.appDirectory")} <ExternalLink size={13} />
               </button>
             )}
           </>
@@ -1049,7 +1076,7 @@ export function ServerSettingsDialog({
                 className={`sidebar-item ${tab === "community" ? "active" : ""}`}
                 onClick={() => setTab("community")}
               >
-                Enable Community
+                {t("serverSettings.tab.enableCommunity")}
               </button>
             )}
             {isTabVisible("template") && (
@@ -1136,7 +1163,7 @@ export function ServerSettingsDialog({
         handleDeleteEmoji={handleDeleteEmoji}
       />
 
-        {tab === "welcome" && <WelcomeTab serverId={server.id} onNotice={setNotice} />}
+        {tab === "welcome" && <WelcomeTab server={server} onNotice={setNotice} />}
 
         {tab === "stickers" && (
           <StickersTab
@@ -1178,18 +1205,24 @@ export function ServerSettingsDialog({
         {/* Tab 3: Roles (SS 3) */}
         <ServerRolesTab
         tab={tab}
+        serverId={server.id}
         roleSearch={roleSearch}
         setRoleSearch={setRoleSearch}
         canManageRolesEffective={canManageRolesEffective}
         handleCreateRole={handleCreateRole}
         filteredRoles={filteredRoles}
+        allRoleIds={roles.map((r) => r.id)}
+        reorderRoles={reorderRoles}
         everyoneRole={everyoneRoleOf(server)}
         activeRole={activeRole}
         setActiveRole={setActiveRole}
-        members={members}
+        members={serverMembers}
         toggleRolePermission={toggleRolePermission}
         updateRoleIcon={updateRoleIcon}
         uploadRoleIcon={uploadRoleIcon}
+        updateRoleDetails={updateRoleDetails}
+        handleDeleteRole={handleDeleteRole}
+        toggleMemberRole={toggleMemberRole}
       />
 
         {/* Tab 4: Bans (SS 4) */}

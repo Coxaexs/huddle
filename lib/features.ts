@@ -45,9 +45,11 @@ export const SIDE_FEATURES = {
   games: "Chat games",
   gifs: "GIF search",
   guestbook: "Landing page guestbook",
-  integrations: "Music bot, D&D and Spotify integrations",
+  integrations: "Music bot, D&D, Spotify and Steam integrations",
+  listen: "Listen along (follow a friend on Spotify)",
   media: "Living Room covers",
   msn: "Y2K mode",
+  play: "Play together (invites into Steam games)",
   music: "Music commands",
   polls: "Polls",
   qa: "Q&A",
@@ -175,6 +177,14 @@ export const FEATURE_MODULES = {
   cosmetics: {
     label: "Profile Cosmetics & FX",
     description: "Animated profile effects, avatar decorations, frames, and nameplates",
+  },
+  achievements: {
+    label: "Achievements",
+    description: "Unlock popups, the achievements board and its button in the header",
+  },
+  y2k: {
+    label: "Nudges & Winks",
+    description: "Window shakes and full-screen wink animations other people send you (you can still play a wink from its line in chat)",
   },
 } as const;
 

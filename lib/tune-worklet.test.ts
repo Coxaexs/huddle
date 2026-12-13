@@ -216,6 +216,33 @@ describe("tune worklet: knowing what you mean", () => {
   });
 });
 
+describe("character voice", () => {
+  it("moves every note by a fixed step, whatever note it is", () => {
+    // A character's voice: down three semitones, on two different notes.
+    for (const hz of [140, 220]) {
+      const output = render(note(hz, 1.5), undefined, { fixed: -3 });
+      expect(Math.abs(centsFrom(pitch(output, RATE, RATE + 4000), hz * Math.pow(2, -3 / 12)))).toBeLessThan(25);
+    }
+    // And back to tuning when the shift is taken off.
+    const plain = render(note(440, 1.5), undefined, { fixed: -3 }, { fixed: null });
+    expect(Math.abs(centsFrom(pitch(plain, RATE, RATE + 4000), 440))).toBeLessThan(5);
+  });
+
+  it("fits a race to the measured voice", async () => {
+    const { designCharacterVoice } = await import("../app/lib/voice-effects");
+    // A dwarf from a deep voice moves less than from a light one: both stay a person's voice.
+    const deep = designCharacterVoice("dwarf", { pitchHz: 90, brightnessHz: 1400 });
+    const light = designCharacterVoice("dwarf", { pitchHz: 210, brightnessHz: 2600 });
+    expect(deep.pitch).toBeGreaterThan(light.pitch);
+    expect(90 * Math.pow(2, deep.pitch / 12)).toBeGreaterThanOrEqual(79.5);
+    // A bright voice has more of its top taken off to sound dark.
+    expect(light.high).toBeLessThan(deep.high);
+    // A gnome goes up; with nothing measured the race's own shape is used.
+    expect(designCharacterVoice("gnome", { pitchHz: 120, brightnessHz: 1800 }).pitch).toBeGreaterThan(2);
+    expect(designCharacterVoice("elf").pitch).toBe(1);
+  });
+});
+
 describe("camelotScale", () => {
   it("reads a Camelot key as its notes", async () => {
     const { camelotScale } = await import("../app/lib/voice-effects");

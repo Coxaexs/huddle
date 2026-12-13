@@ -19,3 +19,274 @@
   color: #ff8792;
   font: 600 18px system-ui;
 }
+
+/* ── The render page (render/render-studio.tsx) ───────────────────────────── */
+.render-studio {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: #120d16;
+  color: #f4eadc;
+  font-family: system-ui, sans-serif;
+}
+
+.render-shot {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.render-shot > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.render-table {
+  position: absolute;
+  inset: 0;
+}
+
+.render-table > * {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.render-table-title {
+  position: absolute;
+  z-index: 59;
+  top: 0;
+  left: 0;
+  right: 0;
+  padding: 2.4vh 3.8vh 6vh;
+  display: grid;
+  gap: 0.4vh;
+  background: linear-gradient(rgba(0, 0, 0, 0.55), transparent);
+  pointer-events: none;
+}
+
+.render-table-title strong {
+  font-size: 3.9vh;
+}
+
+.render-table-title span,
+.render-vertical-title span {
+  color: #cbbfae;
+  font-size: 2vh;
+}
+
+.render-studio .render-dice {
+  position: absolute;
+  inset: 0;
+  z-index: 61;
+}
+
+.render-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 5vh;
+  z-index: 63;
+  max-width: 82%;
+  margin: 0;
+  padding: 1.1vh 2.2vh;
+  transform: translateX(-50%);
+  border-radius: 1.2vh;
+  background: rgba(8, 6, 12, 0.8);
+  color: #fff6e4;
+  font-size: 3.2vh;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/* Vertical (9:16): title up top, the shot as a 16:9 band in the middle, the words under it. */
+.render-vertical {
+  background: radial-gradient(circle at 50% 40%, #3a2534, #120d16 70%);
+}
+
+.render-vertical .render-shot {
+  inset: auto 0 auto 0;
+  top: 30%;
+  height: calc(100vw * 9 / 16);
+}
+
+.render-vertical-title {
+  position: absolute;
+  top: 12%;
+  left: 6%;
+  right: 6%;
+  display: grid;
+  gap: 1vh;
+  text-align: center;
+}
+
+.render-vertical-title strong {
+  font-size: 3.6vh;
+  font-weight: 800;
+}
+
+.render-vertical > .render-caption {
+  bottom: 16%;
+  font-size: 2.6vh;
+}
+
+.render-studio .render-status {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #d8cdbd;
+  font: 600 16px system-ui;
+  text-align: center;
+  padding: 24px;
+}
+
+/* Who rolled: the roller's portrait, name and roll while the dice show. */
+.render-roll {
+  position: absolute;
+  top: 13vh;
+  left: 50%;
+  z-index: 62;
+  display: flex;
+  align-items: center;
+  gap: 1.4vh;
+  padding: 1vh 1.8vh 1vh 1vh;
+  transform: translateX(-50%);
+  border: 0.3vh solid var(--accent, #ffd67c);
+  border-radius: 1.6vh;
+  background: rgba(14, 10, 18, 0.86);
+  box-shadow: 0 1vh 3vh rgba(0, 0, 0, 0.45);
+  color: #fff4e2;
+  white-space: nowrap;
+}
+
+.render-roll img {
+  width: 6.4vh;
+  height: 6.4vh;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 0.25vh solid var(--accent, #ffd67c);
+}
+
+.render-roll div {
+  display: grid;
+  gap: 0.3vh;
+}
+
+.render-roll strong {
+  color: var(--accent, #ffd67c);
+  font-size: 2.7vh;
+}
+
+.render-roll span {
+  color: #d6cabb;
+  font-size: 2vh;
+}
+
+.render-roll b {
+  margin-left: 0.8vh;
+  font-size: 4.6vh;
+  line-height: 1;
+}
+
+.render-roll em {
+  font-style: normal;
+  color: #d6cabb;
+  font-size: 2.4vh;
+}
+
+.render-roll.nat-20 b {
+  color: #75f0a6;
+}
+
+.render-roll.nat-1 b {
+  color: #ff697b;
+}
+
+/* The camera shot: one camera big, or a grid of them, each named. */
+.render-cameras {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  gap: 1vh;
+  padding: 1vh;
+  background: #0d0a10;
+}
+
+.render-cameras figure {
+  position: relative;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 1.2vh;
+  background: #000;
+  box-shadow: inset 0 0 0 0.3vh var(--accent, #ffd67c);
+}
+
+.render-cameras video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.render-cameras figcaption {
+  position: absolute;
+  left: 1.6vh;
+  bottom: 1.6vh;
+  padding: 0.6vh 1.4vh;
+  border-left: 0.5vh solid var(--accent, #ffd67c);
+  border-radius: 0.6vh;
+  background: rgba(10, 8, 14, 0.78);
+  color: #fff4e2;
+  font-size: 2.6vh;
+  font-weight: 700;
+}
+
+.cams-1 figure {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Camera layers from the editor, laid over the shot (the living room view sits on its own layers: these go above it). */
+.render-overlays {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+}
+
+.render-overlays figure {
+  position: absolute;
+  margin: 0;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 1.2vh;
+  border: 0.35vh solid var(--accent, #ffd67c);
+  background: #000;
+  box-shadow: 0 1vh 3vh rgba(0, 0, 0, 0.5);
+}
+
+.render-overlays video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.render-overlays figcaption {
+  position: absolute;
+  left: 0.8vh;
+  bottom: 0.8vh;
+  padding: 0.3vh 0.9vh;
+  border-radius: 0.5vh;
+  background: rgba(10, 8, 14, 0.78);
+  color: #fff4e2;
+  font-size: 1.8vh;
+  font-weight: 700;
+}
