@@ -291,6 +291,21 @@ fn xp_button(id: &'static str, label: &str, default: bool) -> gpui::Stateful<gpu
         .child(label.to_string())
 }
 
+/// HOFFLE_DEV_MSN_DIALOG=2|3|4 (backgrounds, font, picture) and HOFFLE_DEV_MSN_WINK=1 open them at start.
+pub(super) fn dev_hooks(cx: &mut Context<Shell>) {
+    static ONCE: AtomicBool = AtomicBool::new(false);
+    if ONCE.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if let Some(n) = std::env::var("HOFFLE_DEV_MSN_DIALOG").ok().and_then(|v| v.parse::<usize>().ok()) {
+        *DRAFT.lock().unwrap() = Some(font_now());
+        DIALOG.store(n, Ordering::Relaxed);
+    }
+    if std::env::var_os("HOFFLE_DEV_MSN_WINK").is_some() {
+        Shell::retro_wink("💋", cx);
+    }
+}
+
 pub(super) fn open_picture() {
     PICTURE.store(usize::MAX, Ordering::Relaxed);
     DIALOG.store(4, Ordering::Relaxed);
@@ -829,6 +844,70 @@ impl Shell {
 }
 
 impl Shell {
+    /// The contact list (msn.css `.member-panel`): "Online (1)" and "Not Online (2)" groups, each a 16px buddy icon and a name.
+    pub(in crate::shell) fn msn_contacts(&self, online: &[&crate::model::Member], offline: &[&crate::model::Member], cx: &mut Context<Self>) -> AnyElement {
+        let title = |text: String| {
+            // The web shows "Online (1)" where the shared label says "Online — 1".
+            let text = match text.rsplit_once(" — ") {
+                Some((name, n)) => format!("{name} ({n})"),
+                None => text,
+            };
+            div().flex_none().h(px(20.)).px(px(2.)).pt(px(3.)).flex().items_center().gap(px(6.)).font_weight(FontWeight::BOLD).text_size(px(12.)).text_color(rgb(0x1b4a92)).child(div().text_size(px(8.)).child("▼")).child(text)
+        };
+        let buddy = |on: bool| {
+            let c = if on { rgb(0x3aa845) } else { rgb(0x9aa0a8) };
+            div()
+                .relative()
+                .flex_none()
+                .size(px(16.))
+                .child(div().absolute().left(px(5.)).top(px(1.)).size(px(6.)).rounded_full().bg(c))
+                .child(div().absolute().left(px(2.)).top(px(8.)).w(px(12.)).h(px(7.)).rounded_t(px(6.)).bg(c))
+        };
+        let row = |m: &crate::model::Member, on: bool, cx: &mut Context<Self>| {
+            let spot = crate::shell::profile_card::spot();
+            let (id, s2) = (m.id.clone(), spot.clone());
+            let line = if m.id == self.me.id { t("members.hereNow") } else { m.status_text().unwrap_or_default() };
+            div()
+                .id(gpui::SharedString::from(format!("msn-contact-{}", m.id)))
+                .child(crate::shell::profile_card::track(&spot))
+                .h(px(18.))
+                .pl(px(18.))
+                .pr(px(4.))
+                .gap(px(6.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(0xe6eefb)))
+                .font_family(FONT)
+                .text_size(px(12.))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_profile(&id, s2.get(), window, cx)))
+                .child(buddy(on))
+                .child(div().truncate().text_color(if on { rgb(0x000000) } else { rgb(0x777777) }).child(m.name().to_string()))
+                .when(!line.is_empty(), |d| d.child(div().truncate().text_color(rgb(0x777777)).child(line)))
+        };
+        let mut list = div().id("msn-contacts").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(title(crate::i18n::tv("members.online", &[("count", &online.len().to_string())])));
+        for m in online {
+            list = list.child(row(m, true, cx));
+        }
+        list = list.child(div().flex_none().h(px(8.))).child(title(crate::i18n::tv("members.offline", &[("count", &offline.len().to_string())])));
+        for m in offline {
+            list = list.child(row(m, false, cx));
+        }
+        div()
+            .w(px(250.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .pt(px(8.))
+            .px(px(10.))
+            .border_l_1()
+            .border_color(rgb(LINE))
+            .bg(linear_gradient(180., linear_color_stop(rgb(0xffffff), 0.), linear_color_stop(rgb(0xdde6f7), 1.)))
+            .child(list)
+            .into_any_element()
+    }
+
     /// The history pane's background for this conversation (BackgroundPicker), behind the messages.
     pub(in crate::shell) fn msn_background(&self, w: f32, h: f32, window: &Window) -> Option<AnyElement> {
         let channel = self.channel_id.as_ref()?;

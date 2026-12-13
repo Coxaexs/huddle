@@ -894,6 +894,8 @@ impl Shell {
     pub(super) fn send_with_files(&mut self, channel: String, text: String, reply: Option<String>, cx: &mut Context<Self>) {
         let files: Vec<Pending> = std::mem::take(&mut self.pending_files);
         let client = self.client.clone();
+        // In-character mode (/ic): files go out as your character too.
+        let speaker = self.ic_speaker();
         self.notice = None;
         cx.spawn(async move |this, cx| {
             let result: anyhow::Result<Message> = async {
@@ -922,7 +924,7 @@ impl Shell {
                 }
                 let payload = (!alts.is_empty()).then(|| serde_json::json!({ "imageAlts": alts }));
                 let c = client.clone();
-                let message = cx.background_executor().spawn(async move { c.send_with_files(&channel, text.trim(), reply.as_deref(), &keys, payload) }).await?;
+                let message = cx.background_executor().spawn(async move { c.send_with_files(&channel, text.trim(), reply.as_deref(), &keys, payload, speaker) }).await?;
                 Ok(message)
             }
             .await;

@@ -2051,6 +2051,7 @@ impl Shell {
                         if let Some(call) = this.call.as_mut() {
                             call.region = Some(region);
                         }
+                        settings::apply_mic_chain(&settings::load_mic());
                         this.voice.send(VoiceCmd::Join { url: token.url, token: token.token, bitrate, muted, deafened })
                     }
                     Err(err) => {

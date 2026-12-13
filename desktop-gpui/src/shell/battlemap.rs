@@ -166,6 +166,11 @@ impl Shell {
 
     /// After drawing: the view over the window, the page told where the stage column is.
     pub(super) fn place_battlemap(&mut self) {
+        // HOFFLE_DEV_BATTLEMAP=1: press the stage's map button once the page is ready (tests).
+        static DEV_PRESS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if std::env::var_os("HOFFLE_DEV_BATTLEMAP").is_some() && self.battlemap.ready && !DEV_PRESS.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            self.toggle_battlemap();
+        }
         let spot = self.battlemap_frame.take();
         let Some(view) = self.battlemap.view.as_mut() else { return };
         let (ww, wh) = view.parent_size();

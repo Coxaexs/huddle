@@ -84,6 +84,7 @@ impl Conn {
 pub(super) struct Extras {
     pub(super) dmove: Option<super::dmove::DMove>,
     dmove_dev: bool,
+    conn_dev: bool,
     pub(super) conn: super::conn_modal::ConnModal,
     mic: Option<crate::mic_test::MicTest>,
     mic_level: f32,
@@ -126,6 +127,7 @@ impl Extras {
         Self {
             dmove: None,
             dmove_dev: false,
+            conn_dev: false,
             conn: Default::default(),
             mic: None,
             mic_level: -80.,
@@ -325,6 +327,11 @@ impl Shell {
 
     /// Called every render: starts the loads these pieces need once, and the polls.
     pub(super) fn extras_tick(&mut self, cx: &mut Context<Self>) {
+        // Development: HOFFLE_DEV_CONN=1 opens the voice connection card once in a call.
+        if std::env::var_os("HOFFLE_DEV_CONN").is_some() && self.call.as_ref().is_some_and(|c| matches!(c.state, super::CallState::Connected)) && !self.extras.conn_dev {
+            self.extras.conn_dev = true;
+            self.conn_modal_toggle(cx);
+        }
         // Development: HOFFLE_DEV_DMOVE=1 opens the Discord-move dialog on made-up numbers.
         if std::env::var_os("HOFFLE_DEV_DMOVE").is_some() && self.extras.dmove.is_none() && !self.servers.is_empty() && !self.extras.dmove_dev {
             self.extras.dmove_dev = true;

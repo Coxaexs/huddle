@@ -3673,7 +3673,8 @@ pub fn load_mic() -> MicPrefs {
 /// Gives the capture hook (mic_chain) the saved gate, clarity, effect and delay; nothing on = no hook.
 pub(super) fn apply_mic_chain(m: &MicPrefs) {
     crate::mic_chain::apply(crate::mic_chain::Settings {
-        gate: m.input_mode == "voice",
+        // Automatic sensitivity leaves the gate to libwebrtc (its voice detection); only a manual threshold gates here.
+        gate: m.input_mode == "voice" && !m.auto_sensitivity,
         sensitivity: (!m.auto_sensitivity).then_some(m.sensitivity as f32),
         clarity: m.clarity,
         effect: m.voice_effect.clone(),

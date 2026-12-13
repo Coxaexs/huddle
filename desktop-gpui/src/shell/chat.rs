@@ -647,6 +647,8 @@ impl Shell {
         let (row_left, row_right) = (self.row_left(window), self.row_right(window));
         // TeamSpeak 2 shows the chat as IRC lines: "<17:06> Name:" over the text (retro.rs).
         let irc = crate::theme::retro_skin() == Some("teamspeak");
+        // msn.css: "(17:19) Alice says:" over the text, indented 12px, 12px black.
+        let msn = crate::theme::retro_skin() == Some("msn");
         // Classic Winamp: playlist-style lines, white names and bracketed green times.
         let wa = crate::theme::retro_skin() == Some("winamp");
         let Some(list) = self.channel_id.as_ref().and_then(|c| self.messages.get(c)) else {
@@ -760,6 +762,7 @@ impl Shell {
                     .items_center()
                     .gap(px(6.))
                     .when(irc, |d| d.gap(px(3.)).child(div().text_size(px(11.)).line_height(px(18.)).text_color(gpui::rgb(0x555555)).child(format!("<{}>", model::client_time(&message.created_at)))))
+                    .when(msn, |d| d.gap(px(4.)).child(div().text_size(px(12.)).line_height(px(18.)).text_color(gpui::rgb(0x595959)).child(format!("({})", model::client_time(&message.created_at)))))
                     .child(
                         // The name's line is 24px; a styled name's own box can be taller and hangs over it.
                         div()
@@ -783,12 +786,14 @@ impl Shell {
                             .font_weight(FontWeight::BOLD)
                             .text_color(name_color)
                             .when(irc, |d| d.h(px(18.)).text_size(px(11.)).line_height(px(18.)))
+                            .when(msn, |d| d.h(px(18.)).text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::NORMAL))
                             .child({
                                 let style = message.user_id.as_ref().filter(|_| ic_name.is_none()).and_then(|id| self.name_style(id));
-                                crate::names::styled_name(&display, style.as_ref(), if irc { 11. } else { 16. }, FontWeight::BOLD, if irc { gpui::rgb(0x0a246a).into() } else { name_color }, window, cx)
+                                crate::names::styled_name(&display, style.as_ref(), if irc { 11. } else if msn { 12. } else { 16. }, if msn { FontWeight::NORMAL } else { FontWeight::BOLD }, if irc { gpui::rgb(0x0a246a).into() } else if msn { gpui::rgb(0x595959).into() } else { name_color }, window, cx)
                             }),
                     )
                     .when(irc, |d| d.child(div().text_size(px(11.)).line_height(px(18.)).font_weight(FontWeight::BOLD).text_color(gpui::rgb(0x0a246a)).child(":")))
+                    .when(msn, |d| d.child(div().text_size(px(12.)).line_height(px(18.)).text_color(gpui::rgb(0x595959)).child("says:")))
                     // `.bot-tag` IC and the account's own name beside the character's.
                     .when(ic_name.is_some(), |d| {
                         d.child(div().px(px(5.)).py(px(3.)).rounded(px(4.)).bg(Theme::lavender_soft()).text_color(Theme::lavender_light()).text_size(px(8.)).line_height(px(12.)).font_weight(FontWeight::BLACK).child("IC"))
@@ -849,7 +854,7 @@ impl Shell {
                     .when(payload.and_then(|p| p.get("silent")).is_some_and(|v| !v.is_null() && v.as_bool() != Some(false) && v.as_str() != Some("") && v.as_i64() != Some(0)), |d| {
                         d.child(div().id(SharedString::from(format!("silent-{}", message.id))).flex().items_center().tooltip(ui::tooltip(t("message.silentNotice"))).child(ui::icon("bell-off", 12., Theme::ink())))
                     })
-                    .when(!irc, |d| d.child(
+                    .when(!irc && !msn, |d| d.child(
                         div()
                             .text_size(px(12.))
                             .line_height(px(18.))
@@ -897,12 +902,13 @@ impl Shell {
             let text_width = self.text_column_width(window) - if in_ai { px(32.) } else { px(0.) };
             // Message paragraphs have a 1px top margin.
             // `--chat-font-size` (Settings → Accessibility), with the paragraph's 1.55 leading.
-            let chat_font = if irc { 12. } else if wa { 13. } else { self.access.chat_font_size as f32 };
+            let chat_font = if irc || msn { 12. } else if wa { 13. } else { self.access.chat_font_size as f32 };
             let text = div()
                 .pt(px(1.))
                 .text_size(px(chat_font))
-                .line_height(px(chat_font * 1.55))
+                .line_height(px(if msn { 16.8 } else { chat_font * 1.55 }))
                 .text_color(Theme::ink())
+                .when(msn, |d| d.pl(px(12.)).text_color(gpui::black()))
                 .child({
                     let (font, size) = rich::ui_font(chat_font);
                     let weak = cx.weak_entity();
@@ -1070,6 +1076,8 @@ impl Shell {
                 None => div().flex_none().child(face).into_any_element(),
             }
         };
+        // msn.css: no avatar column in a conversation window.
+        let gutter: AnyElement = if msn { div().w(px(0.)).into_any_element() } else { gutter };
 
         // `article.message`: 1px margins; 7px padding at a group start, 1px on a continuation; a new
         // day is a 40px top margin with the label drawn in it; the list adds 36px above the first
@@ -1736,12 +1744,12 @@ impl Shell {
                     .pl(px(7.))
                     .pr(px(6.))
                     .py(px(5.))
-                    .rounded(px(crate::theme::composer_look().1))
+                    .rounded(px(if msn { 3. } else { crate::theme::composer_look().1 }))
                     .bg(crate::theme::glass("composer").unwrap_or(Theme::card()))
                     .border_1()
                     .border_color(crate::theme::composer_look().0)
                     .shadow(vec![gpui::BoxShadow {
-                        color: gpui::hsla(0., 0., 0., 0.28),
+                        color: gpui::hsla(0., 0., 0., if msn { 0. } else { 0.28 }),
                         offset: gpui::point(px(0.), px(4.)),
                         blur_radius: px(20.),
                         spread_radius: px(0.),

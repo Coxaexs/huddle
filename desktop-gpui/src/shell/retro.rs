@@ -526,6 +526,7 @@ impl Shell {
 
     fn msn_panels(&self, window: &Window, cx: &mut Context<Self>, centre: Vec<AnyElement>, members: Option<AnyElement>, side: AnyElement) -> Vec<AnyElement> {
         msn_today::auto_open();
+        msn_extras::dev_hooks(cx);
         // HOFFLE_DEV_MSN_TODAY=1: opens MSN Today at start.
         static DEV_TODAY: AtomicBool = AtomicBool::new(false);
         if std::env::var_os("HOFFLE_DEV_MSN_TODAY").is_some() && !DEV_TODAY.swap(true, Ordering::Relaxed) {

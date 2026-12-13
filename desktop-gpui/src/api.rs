@@ -429,8 +429,11 @@ impl Client {
     }
 
     /// A message carrying uploaded files: the first key as `attachmentKey`, the rest after it.
-    pub fn send_with_files(&self, channel_id: &str, content: &str, reply_to: Option<&str>, keys: &[String], payload: Option<Value>) -> Result<Message> {
+    pub fn send_with_files(&self, channel_id: &str, content: &str, reply_to: Option<&str>, keys: &[String], payload: Option<Value>, character: Option<Value>) -> Result<Message> {
         let mut body = json!({ "channelId": channel_id, "content": content });
+        if let Some(character) = character {
+            body["asCharacter"] = character;
+        }
         if let Some(payload) = payload {
             body["payload"] = payload;
         }

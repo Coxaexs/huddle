@@ -38,6 +38,24 @@ impl Shell {
         {
             self.open_pdf(url.to_string(), name.to_string(), cx);
         }
+        // HOFFLE_DEV_PDF_SHOT=<png>: the viewer's own picture 6 s after it opens (tests).
+        static DEV_SHOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if let Ok(path) = std::env::var("HOFFLE_DEV_PDF_SHOT")
+            && self.pdf.open
+            && self.pdf.view.is_some()
+            && !DEV_SHOT.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_secs(6)).await;
+                this.update(cx, |this, _| {
+                    if let Some(view) = &this.pdf.view {
+                        view.snapshot(&path);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        }
         if !self.pdf.open {
             if let Some(view) = &self.pdf.view {
                 view.set_hidden(true);

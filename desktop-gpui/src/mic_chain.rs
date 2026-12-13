@@ -30,7 +30,8 @@ pub struct Settings {
 
 impl Settings {
     fn idle(&self) -> bool {
-        !self.gate && !self.clarity && self.effect == "none" && self.delay_ms == 0
+        // Clarity alone is not worth a hook: libwebrtc's own high-pass already trims the rumble.
+        !self.gate && self.effect == "none" && self.delay_ms == 0
     }
 }
 

@@ -618,7 +618,7 @@ pub fn hazard_tape() -> gpui::Div {
             stripes.push_str(&format!(r##"<path fill="#111111" d="M{x} 5 L{} 0 L{} 0 L{} 5Z"/>"##, x + 5., x + 5. + 14.142, x + 14.142));
             x += 28.284;
         }
-        let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="5" viewBox="0 0 {w} 5"><rect width="{w}" height="5" fill="#e3c21c"/>{stripes}</svg>"##);
+        let svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="5" viewBox="0 0 {w} 5"><rect width="{w}" height="5" fill="#1cc2e3"/>{stripes}</svg>"##);
         std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()))
     });
     gpui::div().absolute().left_0().right_0().bottom_0().h(gpui::px(5.)).overflow_hidden().child(gpui::img(img.clone()).w(gpui::px(2400.)).h(gpui::px(5.)))

@@ -48,6 +48,9 @@ impl Shell {
         let (online, offline): (Vec<&Member>, Vec<&Member>) =
             all.iter().partition(|m| self.presence_of(&m.id) != "offline");
 
+        if crate::theme::retro_skin() == Some("msn") {
+            return self.msn_contacts(&online, &offline, cx);
+        }
         let mut list = div()
             .id("members")
             .flex_1()

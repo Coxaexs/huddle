@@ -86,6 +86,14 @@ impl Shell {
         if !self.song_enabled() || !searchable(&query) || query == self.song.asked {
             return;
         }
+        // HOFFLE_DEV_SONGS=a|b|c stands in for the server's answer in tests.
+        if let Ok(list) = std::env::var("HOFFLE_DEV_SONGS") {
+            self.song.found = list.split('|').map(str::to_string).collect();
+            let active = self.slash_active(&text) || self.song_active(&text);
+            self.composer.update(cx, |c, _| c.set_intercept(active));
+            cx.notify();
+            return;
+        }
         self.song.asked = query.clone();
         self.song.seq += 1;
         let seq = self.song.seq;
