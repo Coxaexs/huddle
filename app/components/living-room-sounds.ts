@@ -679,3 +679,92 @@ export function playNoteBlock(pc = 0) {
   tone(context, out, "sine", frequency * 2, now, 0.003, 0.08, 0.3);
   tone(context, out, "sine", frequency * 3, now, 0.002, 0.03, 0.12);
 }
+
+/* ---------- the apartments' things (app/components/apartment-scene.ts) ---------- */
+
+/** A toilet flushing: a rush of water swirling down, then the cistern refilling. */
+export function playFlush() {
+  const a = audio();
+  if (!a) return;
+  const { context, out } = a;
+  const now = context.currentTime;
+  tone(context, out, "square", 90, now, 0.002, 0.05, 0.05); // the handle
+  const rush = burst(context, out, now + 0.08, "bandpass", 900, 0.8, 0.32, 1.7);
+  rush.band.frequency.setValueAtTime(1400, now + 0.08);
+  rush.band.frequency.exponentialRampToValueAtTime(260, now + 1.7);
+  const swirl = burst(context, out, now + 0.3, "bandpass", 500, 4, 0.12, 1.3);
+  for (let i = 0; i < 6; i++) swirl.band.frequency.setValueAtTime(380 + (i % 2) * 260, now + 0.3 + i * 0.2);
+  const refill = burst(context, out, now + 1.7, "highpass", 2600, 0.6, 0.05, 2.2);
+  refill.band.frequency.linearRampToValueAtTime(3600, now + 3.8);
+}
+
+/** The fridge: the seal letting go, the motor's hum, the door thudding shut. */
+export function playFridge() {
+  const a = audio();
+  if (!a) return;
+  const { context, out } = a;
+  const now = context.currentTime;
+  burst(context, out, now, "lowpass", 600, 0.7, 0.16, 0.12);
+  tone(context, out, "sawtooth", 58, now + 0.1, 0.2, 0.025, 1.4);
+  tone(context, out, "sine", 116, now + 0.1, 0.2, 0.03, 1.4);
+  burst(context, out, now + 1.8, "lowpass", 320, 0.9, 0.3, 0.16);
+  tone(context, out, "sine", 70, now + 1.8, 0.004, 0.22, 0.18);
+}
+
+/** The coffee machine: a gurgle, a hiss of steam, the last drips. */
+export function playCoffee() {
+  const a = audio();
+  if (!a) return;
+  const { context, out } = a;
+  const now = context.currentTime;
+  for (let i = 0; i < 10; i++) {
+    const at = now + i * 0.11 + Math.random() * 0.05;
+    const osc = tone(context, out, "sine", 220 + Math.random() * 180, at, 0.004, 0.07, 0.07);
+    osc.frequency.exponentialRampToValueAtTime(520, at + 0.06);
+  }
+  const steam = burst(context, out, now + 1.0, "highpass", 3200, 0.7, 0.09, 0.9);
+  steam.band.frequency.linearRampToValueAtTime(5200, now + 1.9);
+  for (const at of [2.1, 2.45, 2.7]) tone(context, out, "sine", 1300, now + at, 0.002, 0.05, 0.06);
+}
+
+/** A brass horn's three notes: warm, a little wobbly, the way a horn off the wall would sound. */
+export function playHorn() {
+  const a = audio();
+  if (!a) return;
+  const { context, out } = a;
+  const now = context.currentTime;
+  [[261.63, 0, 0.45], [329.63, 0.45, 0.45], [392, 0.9, 1.1]].forEach(([f, at, length]) => {
+    const start = now + at;
+    const osc = context.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(f * 0.97, start);
+    osc.frequency.exponentialRampToValueAtTime(f, start + 0.08);
+    const vibrato = context.createOscillator();
+    vibrato.frequency.value = 5.2;
+    const depth = context.createGain();
+    depth.gain.value = f * 0.006;
+    vibrato.connect(depth).connect(osc.frequency);
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(500, start);
+    filter.frequency.linearRampToValueAtTime(1500, start + 0.12);
+    filter.Q.value = 1.4;
+    osc.connect(filter).connect(envelope(context, out, start, 0.06, 0.16, length));
+    osc.start(start);
+    vibrato.start(start);
+    osc.stop(start + length + 0.1);
+    vibrato.stop(start + length + 0.1);
+  });
+}
+
+/** An umbrella snapping open: a whoosh and the click of the runner. */
+export function playUmbrella() {
+  const a = audio();
+  if (!a) return;
+  const { context, out } = a;
+  const now = context.currentTime;
+  const whoosh = burst(context, out, now, "bandpass", 500, 1.1, 0.22, 0.4);
+  whoosh.band.frequency.exponentialRampToValueAtTime(2400, now + 0.32);
+  tone(context, out, "square", 1900, now + 0.34, 0.001, 0.08, 0.03);
+  burst(context, out, now + 0.34, "highpass", 4000, 0.6, 0.12, 0.08);
+}

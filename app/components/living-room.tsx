@@ -11,6 +11,8 @@ import { useClubSkin, type LivingRoom, type RoomTheme } from "../hooks/use-livin
 import { CLUB_DJ_SEAT, CLUB_STAGE, GM_SEAT_ID, JUMP_SIGNAL, LOUNGE_EMOTES, TABLE_CENTRE, TABLE_RADIUS, VENUE_IDS, fishingSpot, headingTo, inAnnex, routeTo, seatById, stepTo, venueById, wrapHeading, type LoungePose, type VenueId } from "../lib/living-room";
 import { FishingRod, readTackle, recordCatch, type FishingPhase, type TackleEntry } from "./meadow-fishing";
 import { buildRoom, type BuiltRoom, type RoomThings } from "./living-room-scene";
+import { buildApartment } from "./apartment-scene";
+import { useLoungeLayout } from "../lib/lounge-layout";
 import { setSurfaceStyle } from "./room-surfaces";
 import { RoomProbe } from "./living-room-fx";
 import { ROOM_POST, RoomPost, type RoomQuality } from "./room-post";
@@ -102,6 +104,9 @@ const VENUE_HINTS: Record<VenueId, string> = {
   meadow: "A little world outside. Walk anywhere (WASD, Shift or double-tap W to hurry, Space to jump), sit by the campfire, go home to the cabin, or fish off the jetty (F).",
   club: "The club: the lights play the music, part by part when a song has stems. Dance on the floor, sit in a booth or at the bar, or click the decks to DJ. Nothing on? Start the night from the club bar.",
 };
+
+/** The hint for an apartment, in place of the classic living room's. */
+const APARTMENT_HINT = "A whole flat: walk from room to room through the doors (click a room and you go the right way round). Voices in another room come through the wall, so a bedroom is good for a quiet word. Click any couch, chair, stool or bed to sit; lamps, the fridge and a few other things do something. WASD walks, Q/E turns, X sits.";
 
 /** The club's lights, per browser: strobes allowed, how much later the lights hit (Bluetooth headphones lag), how bright. */
 const CLUB_LIGHTS_KEY = "huddle-club-lights";
@@ -518,7 +523,10 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   const [view, setView] = useState<CameraView>("overhead");
   const theme = room.theme;
   const venueId = room.venue;
-  const venue = venueById(venueId);
+  // The living room is the server's choice of home: the classic room or a whole apartment (lib/lounge-layouts.ts).
+  const layout = useLoungeLayout();
+  const apartment = venueId === "lounge" && layout !== "classic" ? layout : null;
+  const venue = venueById(venueId, layout);
   // Winamp, Star Wars, the Matrix and Minecraft dress the club as their own (club-skins.ts).
   const themedClub = useClubSkin();
   const clubSkin = venueId === "club" ? themedClub : "plain";
@@ -546,7 +554,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   }, []);
   // Falls back to filling the window (and the window itself) where the webview has no Fullscreen API.
   const toggleFullscreen = () => void toggleElementFullscreen(shellRef.current);
-  const venueHint = VENUE_HINTS[venueId] + (venueId === "cinema" && canProject ? " You can run the show from the projection booth: the door at the back of the hall, on the left." : "");
+  const venueHint = (apartment ? APARTMENT_HINT : VENUE_HINTS[venueId]) + (venueId === "cinema" && canProject ? " You can run the show from the projection booth: the door at the back of the hall, on the left." : "");
   const [hint, setHint] = useState<string | null>(venueHint);
   useEffect(() => {
     setHint(venueHint);
@@ -754,7 +762,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   // The room's recorded sounds, placed in 3D and heard from where you are.
   const ambience = useRef<RoomAmbience | null>(null);
   // Recorded fire, rain and wind belong to the living room; the other rooms have no sounds of their own.
-  const ambienceOn = room.settings.ambience && venueId === "lounge";
+  const ambienceOn = room.settings.ambience && venueId === "lounge" && !apartment;
   useEffect(() => {
     if (!ambienceOn) return;
     const engine = new RoomAmbience(theme);
@@ -800,7 +808,8 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
         : venueId === "boardhall" ? buildBoardHall(theme)
           : venueId === "meadow" ? buildMeadow(theme)
             : venueId === "club" ? buildClub(theme, clubSkin)
-              : buildRoom(theme);
+              : apartment ? buildApartment(apartment)
+                : buildRoom(theme);
     parts.club?.calm(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false);
     if (parts.cinemaLights) { cinemaLightsRef.current = parts.cinemaLights; applyHouse(parts.cinemaLights, live.current.room.shared.house); }
     house.add(parts.root);
@@ -813,7 +822,8 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     thingsRef.current = things;
     things?.set(switchesOf(live.current.room.shared.lounge));
     // Its light bounces: the room photographed into an environment map once the props are in, and again when a lamp changes.
-    const probeAt = venueId === "lounge" ? new THREE.Vector3(0, 1.3, -0.3)
+    const probeAt = apartment ? new THREE.Vector3(venue.focus.x, 1.3, venue.focus.z)
+      : venueId === "lounge" ? new THREE.Vector3(0, 1.3, -0.3)
       : venueId === "club" ? new THREE.Vector3(0, 1.6, -1)
         : new THREE.Vector3(venue.focus.x, venue.floorY(venue.focus.x, venue.focus.z) + 1.4, venue.focus.z);
     const probe = new RoomProbe(renderer, scene, probeAt, venueId === "meadow" ? 0.35 : 0.5);
@@ -1875,6 +1885,9 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
             ? pose ? new THREE.Vector3(pose.x * 0.45, 0.4, pose.z * 0.45) : new THREE.Vector3(0, 0.4, 0)
             : venueId === "meadow"
               ? pose ? new THREE.Vector3(pose.x, venue.floorY(pose.x, pose.z) + 0.8, pose.z) : new THREE.Vector3(venue.focus.x, 0.8, venue.focus.z)
+              : apartment
+                // A flat is big: overhead stays on you, wherever in it you are.
+                ? pose ? new THREE.Vector3(pose.x, 0.5, pose.z - 0.4) : new THREE.Vector3(venue.focus.x, 0.5, venue.focus.z)
               : venueId === "club"
                 // The club frames the floor and the stage behind it.
                 ? pose ? new THREE.Vector3(pose.x * 0.5, 0.9, pose.z * 0.4 - 2.2) : new THREE.Vector3(0, 0.9, -2.4)
@@ -2042,7 +2055,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       renderer.forceContextLoss();
       mount.removeChild(canvas);
     };
-  }, [theme, venueId, clubSkin]);
+  }, [theme, venueId, clubSkin, apartment]);
 
   // A roll in the call: at the tabletop it is thrown onto the table from the roller's seat.
   useEffect(() => {
@@ -2629,7 +2642,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
   const tvShowing = screens[0]?.name ?? (nowPlaying?.track && venueId !== "club" ? `♫ ${nowPlaying.track.title}` : null);
 
   return (
-    <div ref={shellRef} className={`living-room living-room-${theme}`} role="region" aria-label={VENUE_NAMES[venueId]}>
+    <div ref={shellRef} className={`living-room living-room-${theme}`} role="region" aria-label={apartment ? venue.label : VENUE_NAMES[venueId]}>
       <style>{LIVING_ROOM_CSS}</style>
       <div ref={mountRef} className="living-room-canvas" />
       {controlsHidden && (
@@ -2638,7 +2651,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       {!controlsHidden && <div className="living-room-top">
         <div className="living-room-title">
           {(() => { const Icon = VENUE_ICONS[venueId]; return <Icon size={16} />; })()}
-          <span>{VENUE_NAMES[venueId]}</span>
+          <span>{apartment ? venue.label : VENUE_NAMES[venueId]}</span>
           {atDecks ? <small>{tNow("lr.atDecks")}</small> : seatName ? <small>{venueId === "cinema" ? `· ${seatName}` : tNow("lr.onSeat", { seat: seatName.toLowerCase() })}</small> : me?.seat === "floor" ? <small>{tNow("lr.onFloor")}</small> : null}
           {tvShowing && <small>· {venueId === "lounge" ? tNow("lr.tvLabel") : tNow("lr.screenLabel")}: {tvShowing}</small>}
         </div>
@@ -2684,7 +2697,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
           <button type="button" className={view === "overhead" ? "active" : ""} onClick={() => setView("overhead")} title={tNow("livingRoom.overheadView")} aria-label={tNow("livingRoom.overheadView")}><MapIcon size={16} /></button>
           <button type="button" className={view === "eyes" ? "active" : ""} onClick={() => setView("eyes")} title={tNow("livingRoom.throughYourEyes")} aria-label={tNow("livingRoom.firstPersonView")}><Eye size={16} /></button>
           {venueId === "boardhall" && <button type="button" className={view === "pawn" ? "active" : ""} onClick={() => setView("pawn")} title={tNow("livingRoom.behindPawn")} aria-label={tNow("livingRoom.behindPawn")}><Navigation size={16} /></button>}
-          {venueId === "lounge" && <button type="button" className={room.settings.ambience ? "active" : ""} onClick={() => room.setSettings({ ambience: !room.settings.ambience })} title={tNow("livingRoom.roomSounds")} aria-label={tNow("livingRoom.roomSounds")} aria-pressed={room.settings.ambience}><Flame size={16} /></button>}
+          {venueId === "lounge" && !apartment && <button type="button" className={room.settings.ambience ? "active" : ""} onClick={() => room.setSettings({ ambience: !room.settings.ambience })} title={tNow("livingRoom.roomSounds")} aria-label={tNow("livingRoom.roomSounds")} aria-pressed={room.settings.ambience}><Flame size={16} /></button>}
           <button type="button" className={settingsOpen ? "active" : ""} onClick={() => setSettingsOpen((open) => !open)} title={tNow("livingRoom.settings")} aria-label={tNow("livingRoom.settings")} aria-expanded={settingsOpen}><Settings2 size={16} /></button>
           <button type="button" onClick={toggleFullscreen} title={fullscreen ? tNow("livingRoom.exitFullScreen") : tNow("livingRoom.fullScreen")} aria-label={fullscreen ? tNow("livingRoom.exitFullScreen") : tNow("livingRoom.fullScreen")}>{fullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>
           <button type="button" onClick={() => { setControlsHidden(true); setSettingsOpen(false); }} title={tNow("livingRoom.hideControls")} aria-label={tNow("livingRoom.hideControls")}><EyeOff size={16} /></button>

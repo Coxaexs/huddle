@@ -30,6 +30,7 @@ import {
   type HeardFrom, type LoungePose, type Venue, type VenueId,
 } from "../lib/living-room";
 import { clubSkinFor, type ClubSkin } from "@/lib/club-skins";
+import { useLoungeLayout } from "../lib/lounge-layout";
 
 /** use-hub re-dispatches lounge traffic as this window event. */
 export const LOUNGE_EVENT = "huddle-lounge";
@@ -224,7 +225,11 @@ export function useLivingRoom({ roomId, connectionId, participants, send }: {
   const [everyone, setEveryone] = useState<Map<string, { pose: LoungePose; venue: VenueId }>>(new Map());
   // The room is the call's, chosen once for everyone: the hub keeps it and tells the room.
   const [venueId, setVenueState] = useState<VenueId>("lounge");
-  const venue: Venue = venueById(venueId);
+  // The living room is whichever home the server chose: the classic room or an apartment.
+  const layout = useLoungeLayout();
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const venue: Venue = venueById(venueId, layout);
   const setVenue = useCallback((next: VenueId) => {
     setVenueState(next);
     sendRef.current({ t: "lounge-venue", venue: next });
@@ -324,7 +329,7 @@ export function useLivingRoom({ roomId, connectionId, participants, send }: {
       const read = (raw: unknown): { pose: LoungePose; venue: VenueId } | null => {
         const sent = (raw as { venue?: unknown } | null)?.venue;
         const room = isVenueId(sent) ? sent : "lounge";
-        const pose = clampPose(raw, venueById(room), true); // whoever is in the booth is shown there
+        const pose = clampPose(raw, venueById(room, layoutRef.current), true); // whoever is in the booth is shown there
         return pose ? { pose, venue: room } : null;
       };
       if (detail.t === "lounge-state") {

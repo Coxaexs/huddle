@@ -12,6 +12,8 @@
  */
 import type { Vector } from "./spatial-audio";
 import { CLUB_DECKS_SEAT } from "@/lib/club-desk";
+import type { LoungeLayout } from "@/lib/lounge-layouts";
+import { APARTMENTS, planDoors, roomAt, routeThrough, wallSolids, type ApartmentPlan, type PlanDoor, type PlanRoom } from "./apartments";
 
 export interface LoungePose {
   x: number;
@@ -147,6 +149,10 @@ export interface Venue {
   capacity: number;
   /** A staff-only room behind a door in the far wall (the cinema's projection booth). */
   annex?: Annex;
+  /** An apartment: its rooms (walls between them muffle voices) and the doors between them (app/lib/apartments.ts). */
+  plan?: ApartmentPlan;
+  rooms?: PlanRoom[];
+  doors?: PlanDoor[];
 }
 
 /** A room off the hall: through a door in the wall at `z0`, out to `z1`. Only those allowed in can walk through. */
@@ -579,6 +585,7 @@ export const CABIN_DOOR_IN = { x: CABIN.x, z: cabinZ1 - 0.7 };
  * cabin, which goes through its door.
  */
 export function routeTo(venue: Venue, from: Spot, to: Spot): Spot[] {
+  if (venue.rooms && venue.doors) return routeThrough(venue.rooms, venue.doors, from, to);
   if (venue.id !== "meadow") return [to];
   const fromIn = inCabin(from.x, from.z);
   const toIn = inCabin(to.x, to.z);
@@ -593,7 +600,40 @@ export function fishingSpot(pose: Spot): boolean {
 }
 
 export const VENUES: Record<VenueId, Venue> = { lounge: LOUNGE, cinema: CINEMA, tabletop: TABLETOP, boardhall: BOARD_HALL, meadow: MEADOW, club: CLUB };
-export const venueById = (id: VenueId | null | undefined): Venue => VENUES[id ?? "lounge"] ?? LOUNGE;
+
+/** An apartment as a venue: the same pose maths, with its walls as solids. */
+function apartmentVenue(plan: ApartmentPlan): Venue {
+  const seats: LoungeSeat[] = plan.seats.map((s) => ({ ...s }));
+  const solids = [...plan.furniture, ...wallSolids(plan)];
+  return {
+    id: "lounge",
+    label: plan.label,
+    halfX: plan.halfX,
+    halfZ: plan.halfZ,
+    height: plan.height,
+    seats,
+    seatIndex: indexSeats(seats),
+    solids,
+    nook: null,
+    tv: plan.tv,
+    focus: plan.focus,
+    crowd: crowdSpots({ halfX: plan.halfX, halfZ: plan.halfZ, solids, seats, centre: plan.centre, margin: 0.55, top: 0.55, step: 0.8 }),
+    spawn: plan.spawn,
+    floorY: () => 0,
+    capacity: 40,
+    plan,
+    rooms: plan.rooms,
+    doors: planDoors(plan),
+  };
+}
+const APARTMENT_VENUES = Object.fromEntries(Object.entries(APARTMENTS).map(([id, plan]) => [id, apartmentVenue(plan)])) as Record<Exclude<LoungeLayout, "classic">, Venue>;
+
+/** The venue; the living room is whichever home the server chose (lib/lounge-layouts.ts). */
+export const venueById = (id: VenueId | null | undefined, layout: LoungeLayout = "classic"): Venue =>
+  (id ?? "lounge") === "lounge" && layout !== "classic" ? APARTMENT_VENUES[layout] ?? LOUNGE : VENUES[id ?? "lounge"] ?? LOUNGE;
+
+/** Which room of an apartment a spot is in; null outside apartments. */
+export const roomOf = (spot: Spot, venue: Venue): PlanRoom | null => (venue.rooms ? roomAt(venue.rooms, spot) : null);
 
 export const seatById = (id: string | null | undefined, venue: Venue = LOUNGE) => (id ? venue.seatIndex.get(id) ?? null : null);
 
@@ -723,7 +763,8 @@ export function hearFrom(listener: LoungePose, speaker: LoungePose, speakerHeigh
   const facingYou = (1 + toListener) / 2; // 1 facing you, 0 facing away
   const directivity = 0.62 + 0.38 * facingYou;
   // The nook keeps a conversation private-ish: in or out, the other side is muffled.
-  const walled = inNook(listener, venue) !== inNook(speaker, venue);
+  // In an apartment the walls do it: a voice from another room comes through the wall.
+  const walled = venue.rooms ? roomAt(venue.rooms, listener).id !== roomAt(venue.rooms, speaker).id : inNook(listener, venue) !== inNook(speaker, venue);
   const privacy = walled ? 0.45 : 1;
   const air = 18000 / (1 + 0.22 * Math.max(0, distance - 1.5));
   const turned = 5200 + 14000 * facingYou;

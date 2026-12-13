@@ -381,6 +381,16 @@ export const settingsMore: Record<keyof typeof enSettingsMore, string> = {
   "serverSettings.access.descPlaceholder":
     "Bu sunucu ne hakkında? (ör. Sıcak oyun geceleri, D&D oturumları ve müzik)",
   "serverSettings.access.saving": "Kaydediliyor…",
+  "serverSettings.lounge.title": "Oturma odası",
+  "serverSettings.lounge.desc": "Bu sunucunun aramalarında 3D Oturma Odası hangi ev olsun. Buradaki herkes aynısını görür; sinema, masa, çayır ve kulüp olduğu gibi kalır.",
+  "serverSettings.lounge.saved": "Oturma odası artık: {layout}",
+  "serverSettings.lounge.managersOnly": "Bunu yalnızca sunucuyu yönetebilenler değiştirebilir.",
+  "serverSettings.lounge.classic": "Klasik oturma odası",
+  "serverSettings.lounge.classicDesc": "Şömineli, minder çemberli ve pencere köşeli tek odalı sıcak salon.",
+  "serverSettings.lounge.purple": "Mor daire",
+  "serverSettings.lounge.purpleDesc": "90'lardan bir şehir dairesi: mor duvarlar, kocaman açık mutfak, birbirini tutmayan yemek sandalyeleri, iki yatak odası, banyo ve şehre bakan balkon.",
+  "serverSettings.lounge.upperwest": "Upper West Side dairesi",
+  "serverSettings.lounge.upperwestDesc": "2000'lerden bir şehir dairesi: tuğla kırmızısı salon, cumba penceresinde oturak, servis penceresinin arkasında mutfak, iki yatak odası ve banyo.",
   "serverSettings.access.modulesTitle": "Sunucu Özellik Modülleri (\"Varsayılan olarak basit, istediğinde derin\")",
   "serverSettings.access.modulesDesc":
     "Topluluğunun kullanmadığı isteğe bağlı modülleri kapatarak {server} sunucusundaki herkes için eğik çizgi komutlarını ve araç çubuklarını sade tut.",

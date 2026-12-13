@@ -1139,6 +1139,8 @@ async function migrate(db: D1Database): Promise<void> {
     ["is_public", "ALTER TABLE servers ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0"],
     ["description", "ALTER TABLE servers ADD COLUMN description TEXT NOT NULL DEFAULT ''"],
     ["disabled_modules", "ALTER TABLE servers ADD COLUMN disabled_modules TEXT NOT NULL DEFAULT '[]'"],
+    // Which home the Living Room is (lib/lounge-layouts.ts).
+    ["lounge_layout", "ALTER TABLE servers ADD COLUMN lounge_layout TEXT NOT NULL DEFAULT 'classic'"],
     ["raid_mode", "ALTER TABLE servers ADD COLUMN raid_mode INTEGER NOT NULL DEFAULT 0"],
     // What an account needs before it may post here (lib/verification-level.ts).
     ["verification_level", "ALTER TABLE servers ADD COLUMN verification_level INTEGER NOT NULL DEFAULT 0"],

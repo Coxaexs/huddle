@@ -1,14 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Globe, Lock, Layers } from "lucide-react";
+import { Globe, Lock, Layers, Sofa } from "lucide-react";
 import type { PublicServer } from "@/lib/servers";
 import { DISCOVER_CATEGORIES, isDiscoverCategory, type DiscoverCategory } from "@/lib/server-templates";
 import { FEATURE_MODULES, FEATURE_MODULE_KEYS, normalizeDisabledModules, type FeatureModuleKey } from "@/lib/features";
+import { LOUNGE_LAYOUTS, normalizeLoungeLayout, type LoungeLayout } from "@/lib/lounge-layouts";
 import { apiFetch } from "../../lib/client";
 import { useI18n } from "../../lib/i18n-context";
 import type { Tab } from "./types";
 import { FederationAccess } from "./federation-access";
+
+/** A strip of each home's colours, so the choice is recognisable at a glance. */
+const LAYOUT_SWATCH: Record<LoungeLayout, string> = {
+  classic: "linear-gradient(90deg, #8a5d3b 0 30%, #e8d5b9 30% 70%, #ff9a4a 70%)",
+  purple: "linear-gradient(90deg, #9483c9 0 45%, #5fb3b3 45% 70%, #f2c94c 70% 80%, #6b3fa0 80%)",
+  upperwest: "linear-gradient(90deg, #b4654a 0 45%, #ecdca8 45% 70%, #2f5fa8 70% 82%, #f2d024 82%)",
+};
 
 export function ServerAccessTab({
   tab,
@@ -34,6 +42,7 @@ export function ServerAccessTab({
     normalizeDisabledModules(server.disabledModules || []),
   );
   const [saving, setSaving] = useState(false);
+  const [loungeLayout, setLoungeLayout] = useState<LoungeLayout>(normalizeLoungeLayout(server.loungeLayout));
 
   useEffect(() => {
     setIsPublic(Boolean(server.isPublic));
@@ -43,7 +52,25 @@ export function ServerAccessTab({
       isDiscoverCategory(server.discoverCategory) ? server.discoverCategory : "community",
     );
     setDisabledModules(normalizeDisabledModules(server.disabledModules || []));
+    setLoungeLayout(normalizeLoungeLayout(server.loungeLayout));
   }, [server]);
+
+  const chooseLayout = async (next: LoungeLayout) => {
+    if (!canManageServer || next === loungeLayout) return;
+    const was = loungeLayout;
+    setLoungeLayout(next);
+    setSaving(true);
+    try {
+      await apiFetch(`/api/servers/${server.id}`, { method: "PATCH", body: JSON.stringify({ loungeLayout: next }) });
+      onServerUpdated();
+      setNotice(t("serverSettings.lounge.saved", { layout: t(`serverSettings.lounge.${next}`) }));
+    } catch (err) {
+      setLoungeLayout(was);
+      setNotice(err instanceof Error ? err.message : t("serverSettings.access.saveError"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   if (tab !== "access" && tab !== "community") return null;
 
@@ -222,6 +249,44 @@ export function ServerAccessTab({
           })}
         </div>
       </div>
+
+      {(
+        <div className="mt-6 p-4 rounded-xl bg-white/5 border border-white/10 space-y-3" role="radiogroup" aria-label={t("serverSettings.lounge.title")}>
+          <div>
+            <h3 className="text-sm font-semibold flex items-center gap-2">
+              <Sofa size={16} className="text-indigo-400" />
+              {t("serverSettings.lounge.title")}
+            </h3>
+            <p className="text-xs opacity-75 mt-1">{t("serverSettings.lounge.desc")}</p>
+          </div>
+          <div className="grid gap-2 pt-1" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+            {LOUNGE_LAYOUTS.map((id) => {
+              const on = loungeLayout === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={!canManageServer || saving}
+                  onClick={() => void chooseLayout(id)}
+                  className="text-left rounded-lg border p-3 transition"
+                  style={{
+                    borderColor: on ? "var(--accent, #818cf8)" : "rgba(255,255,255,0.12)",
+                    background: on ? "color-mix(in srgb, var(--accent, #818cf8) 16%, transparent)" : "transparent",
+                    cursor: canManageServer ? "pointer" : "default",
+                  }}
+                >
+                  <span aria-hidden="true" className="block rounded mb-2" style={{ height: 34, background: LAYOUT_SWATCH[id] }} />
+                  <strong className="block text-sm">{t(`serverSettings.lounge.${id}`)}{on ? " ✓" : ""}</strong>
+                  <small className="text-xs opacity-70 block mt-1">{t(`serverSettings.lounge.${id}Desc`)}</small>
+                </button>
+              );
+            })}
+          </div>
+          {!canManageServer && <p className="text-xs opacity-60">{t("serverSettings.lounge.managersOnly")}</p>}
+        </div>
+      )}
 
       <FederationAccess server={server} canManageServer={canManageServer} setNotice={setNotice} />
     </div>

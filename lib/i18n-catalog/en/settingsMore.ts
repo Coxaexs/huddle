@@ -383,6 +383,16 @@ export const settingsMore = {
   "serverSettings.access.descPlaceholder":
     "What is this server about? (e.g. Cozy gaming nights, D&D campaigns, and music)",
   "serverSettings.access.saving": "Saving…",
+  "serverSettings.lounge.title": "Living room",
+  "serverSettings.lounge.desc": "Which home the 3D Living Room is in this server's calls. Everyone here gets the same one; the cinema, tabletop, meadow and club stay as they are.",
+  "serverSettings.lounge.saved": "Living room is now: {layout}",
+  "serverSettings.lounge.managersOnly": "Only people who can manage the server can change this.",
+  "serverSettings.lounge.classic": "Classic living room",
+  "serverSettings.lounge.classicDesc": "The cosy one-room lounge with the fireplace, the cushion circles and the window nook.",
+  "serverSettings.lounge.purple": "Purple apartment",
+  "serverSettings.lounge.purpleDesc": "A 90s city flat: purple walls, a big open kitchen, mismatched dining chairs, two bedrooms, a bathroom and a balcony over the city.",
+  "serverSettings.lounge.upperwest": "Upper West Side apartment",
+  "serverSettings.lounge.upperwestDesc": "A 2000s uptown flat: brick-red living room, a bay window seat, a kitchen behind a hatch, two bedrooms and a bathroom.",
   "serverSettings.access.modulesTitle": "Server Feature Modules (\"Simple by default, deep when you want it\")",
   "serverSettings.access.modulesDesc":
     "Switch off optional modules your community doesn't use to keep slash commands and toolbars clean for everyone in {server}.",

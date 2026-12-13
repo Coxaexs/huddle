@@ -12,6 +12,7 @@ import { useShellCommands } from "./hooks/chat-shell/use-shell-commands";
 import { useShellMessaging } from "./hooks/chat-shell/use-shell-messaging";
 import { useShellComposer } from "./hooks/chat-shell/use-shell-composer";
 import { syncModuleSwitches, useModulesOff } from "./lib/modules";
+import { syncLoungeLayout } from "./lib/lounge-layout";
 import { renderChatShell } from "./components/chat/shell/chat-shell-view";
 import { AiAgeGate } from "./components/ai-age-gate";
 import { TermsConsent } from "./components/terms-consent";
@@ -36,6 +37,7 @@ export function ChatShell() {
   } = shell;
   // Before anything below renders, so buttons for switched-off modules never flash.
   syncModuleSwitches(user?.disabledModules, shell.activeServer?.disabledModules);
+  syncLoungeLayout(shell.activeServer?.loungeLayout);
   useModulesOff();
 
   if (!ready) {

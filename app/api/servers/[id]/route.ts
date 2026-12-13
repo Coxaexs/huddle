@@ -1,3 +1,4 @@
+import { LOUNGE_LAYOUT_INFO, isLoungeLayout } from "@/lib/lounge-layouts";
 import { currentUser, unauthorized } from "@/lib/auth";
 import { recordAudit } from "@/lib/audit";
 import { publishStructureChange } from "@/lib/hub-client";
@@ -45,6 +46,7 @@ export async function PATCH(
     isPublic?: boolean;
     description?: string;
     disabledModules?: unknown;
+    loungeLayout?: unknown;
     raidMode?: boolean;
     verificationLevel?: number;
     vanityCode?: string | null;
@@ -139,6 +141,17 @@ export async function PATCH(
       id,
     )
     .run();
+
+  if (body.loungeLayout !== undefined && isLoungeLayout(body.loungeLayout)) {
+    await db.prepare("UPDATE servers SET lounge_layout = ? WHERE id = ?").bind(body.loungeLayout, id).run();
+    await recordAudit(db, {
+      serverId: id,
+      actor: user,
+      action: "server.lounge_layout",
+      targetName: server.name,
+      detail: `Living room: ${LOUNGE_LAYOUT_INFO[body.loungeLayout].label}`,
+    });
+  }
 
   if (body.webPublic !== undefined) {
     await db.prepare("UPDATE servers SET web_public = ? WHERE id = ?").bind(body.webPublic ? 1 : 0, id).run();
