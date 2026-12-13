@@ -3608,6 +3608,9 @@ pub struct MicPrefs {
     pub sensitivity: i32,
     /// The character voice's race (voice-effects.ts CHARACTER_RACES).
     pub character_race: String,
+    /// What measuring the voice found (middle pitch Hz, brightness Hz); 0 = not measured.
+    pub character_pitch_hz: u32,
+    pub character_bright_hz: u32,
     /// "off", "browser", "rnnoise" or "voice".
     pub suppression: String,
     pub clarity: bool,
@@ -3619,6 +3622,8 @@ pub struct MicPrefs {
     pub deafen_key: String,
     /// The push-to-talk key, held while the window is in front (gpui key name; Space by default).
     pub ptt_key: String,
+    /// The whisper key, held to whisper to the person picked last in a call (gpui key name; empty = none).
+    pub whisper_key: String,
 }
 
 impl Default for MicPrefs {
@@ -3628,6 +3633,8 @@ impl Default for MicPrefs {
             auto_sensitivity: true,
             sensitivity: -50,
             character_race: "human".into(),
+            character_pitch_hz: 0,
+            character_bright_hz: 0,
             suppression: "browser".into(),
             clarity: true,
             voice_effect: "none".into(),
@@ -3636,6 +3643,7 @@ impl Default for MicPrefs {
             mute_key: "ctrl-shift-m".into(),
             deafen_key: "ctrl-shift-d".into(),
             ptt_key: "space".into(),
+            whisper_key: String::new(),
         }
     }
 }
@@ -3679,6 +3687,7 @@ pub(super) fn apply_mic_chain(m: &MicPrefs) {
         clarity: m.clarity,
         effect: m.voice_effect.clone(),
         race: m.character_race.clone(),
+        measured: (m.character_pitch_hz > 0).then_some((m.character_pitch_hz as f32, m.character_bright_hz as f32)),
         delay_ms: m.delay_ms,
     });
 }
@@ -3722,6 +3731,8 @@ impl Shell {
                 s.mic.mute_key = combo;
             } else if which == "ptt" {
                 s.mic.ptt_key = combo;
+            } else if which == "whisper" {
+                s.mic.whisper_key = combo;
             } else {
                 s.mic.deafen_key = combo;
             }
@@ -3729,6 +3740,7 @@ impl Shell {
             if std::env::var_os("GPUI_SNAPSHOT").is_none() {
                 crate::desktop::set_mute_hotkey(&s.mic.mute_key);
                 crate::desktop::set_ptt_key((s.mic.input_mode == "ptt").then_some(s.mic.ptt_key.as_str()));
+                crate::desktop::set_whisper_key((!s.mic.whisper_key.is_empty()).then_some(s.mic.whisper_key.as_str()));
             }
             self.voice_keys = (s.mic.mute_key.clone(), s.mic.deafen_key.clone());
         }
@@ -4288,10 +4300,6 @@ impl Shell {
                     d.child(div().px(px(8.)).py(px(3.)).rounded(px(6.)).bg(Hsla::from(Theme::ink()).opacity(0.1)).border_1().border_color(Theme::line()).text_size(px(12.)).line_height(px(18.)).text_color(Theme::muted()).child(if capturing { t("settings.voice.pressKeyClear") } else { c }))
                 })
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    if id == "whisper" {
-                        this.settings_note("Whispering is not in this app yet.", cx);
-                        return;
-                    }
                     if let Some(s) = this.settings.as_mut() {
                         s.capturing_key = if s.capturing_key == Some(id) { None } else { Some(id) };
                         cx.notify();
@@ -4305,7 +4313,37 @@ impl Shell {
             .child(Self::hint(t("settings.voice.keybindsDesc")).mb(px(12.)))
             .child(bind_row("mute", &t("settings.voice.toggleMute"), Some(key_label(&s.mic.mute_key)), capturing == Some("mute"), cx).mb(px(14.)))
             .child(bind_row("deafen", &t("settings.voice.toggleDeafen"), Some(key_label(&s.mic.deafen_key)), capturing == Some("deafen"), cx).mb(px(14.)))
-            .child(bind_row("whisper", &t("settings.voice.setWhisperKey"), None, false, cx));
+            .child({
+                let listening = capturing == Some("whisper");
+                let label = if listening {
+                    t("settings.voice.pressKeyClear")
+                } else if s.mic.whisper_key.is_empty() {
+                    t("settings.voice.setWhisperKey")
+                } else {
+                    tv("settings.voice.whisperKey", &[("key", &ptt_label(&s.mic.whisper_key))])
+                };
+                div()
+                    .id("whisper-key")
+                    .px(px(12.))
+                    .py(px(9.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(if listening { Theme::lavender().into() } else { Hsla::from(Theme::line()) })
+                    .bg(if listening { Theme::lavender_soft() } else { Theme::paper() })
+                    .text_size(px(16.))
+                    .line_height(px(24.))
+                    .text_color(Theme::ink())
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(Theme::lavender()))
+                    .tooltip(ui::tooltip(t("settings.voice.whisperTitle")))
+                    .child(label)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(s) = this.settings.as_mut() {
+                            s.capturing_key = if s.capturing_key == Some("whisper") { None } else { Some("whisper") };
+                            cx.notify();
+                        }
+                    }))
+            });
         out.push(foldout("keybinds", &t("settings.voice.keybinds"), s.open_details.contains("keybinds"), keybinds, cx));
         let spatial = div().child(
             Self::switch_box("spatial-table")

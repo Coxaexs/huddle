@@ -12,6 +12,8 @@ pub enum TrayAction {
     Quit,
     /// The push-to-talk key went down or up while another app was in front.
     Ptt(bool),
+    /// The whisper key went down or up while another app was in front.
+    Whisper(bool),
 }
 
 #[cfg(target_os = "macos")]
@@ -227,6 +229,8 @@ mod mac {
     // Hoffle is in front, as in the desktop app without its hook.
     static PTT_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
     static PTT_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static WHISPER_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    static WHISPER_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
@@ -259,25 +263,40 @@ mod mac {
                 }
             }
         });
+        ensure_key_monitor();
+    }
+
+    /// Listens for the whisper key system-wide the same way; None stops.
+    pub fn set_whisper_key(key: Option<&str>) {
+        use std::sync::atomic::Ordering;
+        let code = key.filter(|k| !k.is_empty()).and_then(|k| carbon_combo(&format!("shift-{k}")).map(|(c, _)| c as i32)).unwrap_or(-1);
+        WHISPER_CODE.store(code, Ordering::Relaxed);
+        WHISPER_HELD.store(false, Ordering::Relaxed);
+        if code >= 0 {
+            ensure_key_monitor();
+        }
+    }
+
+    fn ensure_key_monitor() {
+        use std::sync::atomic::Ordering;
         static MONITOR: OnceLock<()> = OnceLock::new();
         MONITOR.get_or_init(|| unsafe {
             let handler = block::ConcreteBlock::new(|event: id| {
-                let code = PTT_CODE.load(Ordering::Relaxed);
-                if code < 0 {
-                    return;
-                }
                 let key: u16 = msg_send![event, keyCode];
-                if key as i32 != code {
-                    return;
-                }
                 let kind: u64 = msg_send![event, type];
                 // NSEventTypeKeyDown 10, NSEventTypeKeyUp 11
                 let down = kind == 10;
-                if PTT_HELD.swap(down, Ordering::Relaxed) == down {
-                    return;
-                }
-                if let Some(s) = SENDER.get() {
-                    let _ = s.try_send(TrayAction::Ptt(down));
+                let (ptt, whisper) = (PTT_CODE.load(Ordering::Relaxed), WHISPER_CODE.load(Ordering::Relaxed));
+                if ptt >= 0 && key as i32 == ptt {
+                    if PTT_HELD.swap(down, Ordering::Relaxed) != down {
+                        if let Some(s) = SENDER.get() {
+                            let _ = s.try_send(TrayAction::Ptt(down));
+                        }
+                    }
+                } else if whisper >= 0 && key as i32 == whisper && WHISPER_HELD.swap(down, Ordering::Relaxed) != down {
+                    if let Some(s) = SENDER.get() {
+                        let _ = s.try_send(TrayAction::Whisper(down));
+                    }
                 }
             })
             .copy();
@@ -330,11 +349,13 @@ mod mac {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::{app_active, notify, ptt_access, set_badge, set_mute_hotkey, set_ptt_key};
+pub use mac::{app_active, notify, ptt_access, set_badge, set_mute_hotkey, set_ptt_key, set_whisper_key};
 #[cfg(not(target_os = "macos"))]
 pub fn set_mute_hotkey(_: &str) {}
 #[cfg(not(target_os = "macos"))]
 pub fn set_ptt_key(_: Option<&str>) {}
+#[cfg(not(target_os = "macos"))]
+pub fn set_whisper_key(_: Option<&str>) {}
 #[cfg(not(target_os = "macos"))]
 pub fn ptt_access() -> bool {
     true

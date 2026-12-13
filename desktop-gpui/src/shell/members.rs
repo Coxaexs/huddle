@@ -51,6 +51,9 @@ impl Shell {
         if crate::theme::retro_skin() == Some("msn") {
             return self.msn_contacts(&online, &offline, cx);
         }
+        if crate::theme::retro_skin() == Some("winamp") {
+            return self.wa_members(&online, &offline, cx);
+        }
         let mut list = div()
             .id("members")
             .flex_1()
@@ -1182,6 +1185,7 @@ impl gpui::Render for Shell {
             .when(self.widgets_customizing(), |d| d.pb(px(280.)))
             .children(self.render_backdrop_fx(window, cx))
             .children(panels)
+            .children(self.wink_overlay(window))
             .children(self.render_panel(window, cx))
             .children(self.render_user_menu(window, cx))
             .children(self.render_group_menu(window, cx))
@@ -1246,9 +1250,14 @@ impl gpui::Render for Shell {
             .on_action(cx.listener(|this, _: &crate::TrayToggleMute, _, cx| this.toggle_mute(cx)))
             .on_action(cx.listener(|this, _: &crate::TrayPttDown, _, cx| this.set_ptt_held(true, cx)))
             .on_action(cx.listener(|this, _: &crate::TrayPttUp, _, cx| this.set_ptt_held(false, cx)))
+            .on_action(cx.listener(|this, _: &crate::TrayWhisperDown, _, cx| this.whisper_key(true, cx)))
+            .on_action(cx.listener(|this, _: &crate::TrayWhisperUp, _, cx| this.whisper_key(false, cx)))
             .capture_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, _, cx| {
                 if this.ptt_held && event.keystroke.key == super::settings::load_mic().ptt_key {
                     this.set_ptt_held(false, cx);
+                }
+                if this.extras.whisper.is_held() && event.keystroke.key == super::settings::load_mic().whisper_key {
+                    this.whisper_key(false, cx);
                 }
             }))
             // Escape closes the message menu before anything else hears it.
@@ -1279,6 +1288,22 @@ impl gpui::Render for Shell {
                     } else if !["shift", "control", "alt", "platform", "function"].contains(&k.key.as_str()) {
                         this.end_key_capture(Some(("ptt", k.key.clone())), cx);
                     }
+                    cx.stop_propagation();
+                    return;
+                }
+                // The whisper key in Settings: any key at all; Escape clears it (voice-tab.tsx).
+                if this.settings.as_ref().and_then(|s| s.capturing_key) == Some("whisper") {
+                    if k.key == "escape" {
+                        this.end_key_capture(Some(("whisper", String::new())), cx);
+                    } else if !["shift", "control", "alt", "platform", "function"].contains(&k.key.as_str()) {
+                        this.end_key_capture(Some(("whisper", k.key.clone())), cx);
+                    }
+                    cx.stop_propagation();
+                    return;
+                }
+                // The whisper key in a call, in front: held to whisper to the seat picked last.
+                if this.call.is_some() && !event.is_held && this.settings.is_none() && !super::settings::load_mic().whisper_key.is_empty() && k.key == super::settings::load_mic().whisper_key && !k.modifiers.control && !k.modifiers.platform && !k.modifiers.alt && !this.typing_in_box(window, cx) {
+                    this.whisper_key(true, cx);
                     cx.stop_propagation();
                     return;
                 }

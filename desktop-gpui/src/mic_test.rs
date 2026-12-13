@@ -93,6 +93,10 @@ pub struct MicTest {
     player: id,
     format: id,
     level: Arc<AtomicU32>,
+    /// What the tap hears, mono, while `recording` is set (record-a-sample, measuring the voice).
+    rec: Arc<std::sync::Mutex<Vec<f32>>>,
+    recording: Arc<std::sync::atomic::AtomicBool>,
+    pub rate: u32,
 }
 
 // Only touched from the UI thread.
@@ -101,6 +105,32 @@ unsafe impl Send for MicTest {}
 impl MicTest {
     /// `input` and `output` are the chosen devices' (id, name), when one is chosen.
     pub fn start(input: Option<(String, String)>, output: Option<(String, String)>) -> Result<Self, String> {
+        Self::open(input, output, true)
+    }
+
+    /// Listens on the chosen microphone with nothing played back, for recording a sample or measuring a voice.
+    pub fn listen(input: Option<(String, String)>) -> Result<Self, String> {
+        Self::open(input, None, false)
+    }
+
+    /// Starts keeping what the microphone hears, from now.
+    pub fn start_recording(&self) {
+        self.rec.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.recording.store(true, Ordering::Relaxed);
+    }
+
+    /// How many seconds have been kept so far.
+    pub fn recorded_seconds(&self) -> f32 {
+        self.rec.lock().map(|r| r.len() as f32 / self.rate.max(1) as f32).unwrap_or(0.)
+    }
+
+    /// Stops keeping and hands over what was heard, with its sample rate.
+    pub fn finish_recording(&self) -> (Vec<f32>, u32) {
+        self.recording.store(false, Ordering::Relaxed);
+        (std::mem::take(&mut *self.rec.lock().unwrap_or_else(|e| e.into_inner())), self.rate)
+    }
+
+    fn open(input: Option<(String, String)>, output: Option<(String, String)>, play: bool) -> Result<Self, String> {
         match crate::recorder::permission() {
             0 => {
                 crate::recorder::ask_permission(|_| {});
@@ -164,7 +194,7 @@ impl MicTest {
                     let _ = AudioUnitSetProperty(unit, 2000, 0, 0, &device as *const u32 as *const c_void, 4);
                 }
             }
-            let playing = objc_exception::r#try(|| {
+            let playing = play && objc_exception::r#try(|| {
                 let mixer: id = msg_send![out_engine, mainMixerNode];
                 let _: () = msg_send![out_engine, attachNode: player];
                 let _: () = msg_send![out_engine, connect: player to: mixer format: format];
@@ -177,6 +207,9 @@ impl MicTest {
             })
             .unwrap_or(false);
             crate::trace(format!("mic test: {rate} Hz x{channels}, playback {playing}"));
+            let rec = Arc::new(std::sync::Mutex::new(Vec::<f32>::new()));
+            let recording = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let (rec_tap, recording_tap) = (rec.clone(), recording.clone());
 
             // The level, and a copy of each buffer for the player.
             let meter = level.clone();
@@ -193,6 +226,11 @@ impl MicTest {
                 // The web's meter: dBFS from -80 up to 0 (voice-input.tsx meterPercent).
                 let db = if rms > 0. { 20. * rms.log10() } else { -80. };
                 meter.store(db.clamp(-80., 0.).to_bits(), Ordering::Relaxed);
+                if recording_tap.load(Ordering::Relaxed) {
+                    if let Ok(mut r) = rec_tap.try_lock() {
+                        r.extend_from_slice(samples);
+                    }
+                }
                 if player_for_tap == 0 {
                     return;
                 }
@@ -236,7 +274,7 @@ impl MicTest {
                 failed(&[in_engine, out_engine]);
                 return Err("Couldn't start the microphone. Check that one is connected and on.".into());
             }
-            Ok(Self { engine: in_engine, out_engine, player, format, level })
+            Ok(Self { engine: in_engine, out_engine, player, format, level, rec, recording, rate: rate as u32 })
         }
     }
 

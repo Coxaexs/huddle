@@ -3,7 +3,7 @@
 
 use crate::i18n::tv;
 use crate::i18n::Upper;
-use gpui::{AnyElement, AppContext as _, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb};
+use gpui::{AnyElement, AppContext as _, Context, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgb, linear_gradient, linear_color_stop};
 
 use super::Shell;
 use crate::model::{Channel, VoiceParticipant};
@@ -34,6 +34,12 @@ impl Shell {
             .items_center()
             .border_b_1()
             .border_color(Theme::line())
+            // msn.css `.space-header`: the sky gradient, "PUBLIC SPACE" over the name.
+            .when(crate::theme::retro_skin() == Some("msn"), |d| {
+                d.border_color(rgb(0x9ab8e0)).bg(linear_gradient(180., linear_color_stop(rgb(0xe9f2fc), 0.), linear_color_stop(rgb(0xbcd4f1), 1.))).child(
+                    div().absolute().top(px(5.)).left(px(16.)).text_size(px(11.)).line_height(px(13.)).text_color(rgb(0x595959)).font_family("Tahoma").child(t(if server.is_public { "sidebar.publicSpace" } else { "sidebar.privateSpace" })),
+                )
+            })
             .child(
                 div()
                     .id("server-menu")
@@ -45,16 +51,17 @@ impl Shell {
                     .gap(px(6.))
                     .cursor_pointer()
                     .tooltip(ui::tooltip(t("sidebar.serverMenu")))
-                    .child(icon(if server.is_public { "globe" } else { "sparkles" }, 15., Theme::muted()))
+                    .when(crate::theme::retro_skin() != Some("msn"), |d| d.child(icon(if server.is_public { "globe" } else { "sparkles" }, 15., Theme::muted())))
+                    .when(crate::theme::retro_skin() == Some("msn"), |d| d.pt(px(14.)))
                     .child(crate::theme::style_title(
                         div()
                             .min_w_0()
                             .truncate()
-                            .font_family(DISPLAY_FONT)
-                            .text_size(px(15.))
+                            .font_family(if crate::theme::retro_skin() == Some("msn") { "Tahoma" } else { DISPLAY_FONT })
+                            .text_size(px(if crate::theme::retro_skin() == Some("msn") { 14. } else { 15. }))
                             .line_height(px(18.))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(Theme::ink()),
+                            .text_color(if crate::theme::retro_skin() == Some("msn") { gpui::Hsla::from(rgb(0x000000)) } else { Theme::ink().into() }),
                         if crate::theme::retro_skin() == Some("winamp") { format!("Playlist: {}", server.name) } else { server.name.clone() },
                         true,
                     ))
@@ -397,8 +404,12 @@ impl Shell {
             .text_size(px(if simple { 14.5 } else { 13. }))
             .line_height(px(if simple { 21.75 } else { 19.5 }))
             .when(selected, |d| d.bg(Theme::lavender_soft()).text_color(Theme::lavender()).font_weight(FontWeight::BOLD))
+            // The theme CSS's own selected row (gradient wash, edge, text colour, italic).
+            .when_some(crate::theme::selected_row().filter(|_| selected && !ts), |d, (bg, edge, w, text, radius, italic)| {
+                d.bg(bg).rounded(px(radius)).when_some(text, |d, c| d.text_color(c)).when(italic, |d| d.italic()).child(div().absolute().inset_0().rounded(px(radius)).border_l(px(w)).border_color(edge))
+            })
             // `.channel.selected` (redesign.css): a 2px accent edge on its left, in every mode.
-            .when(selected && !ts && !cyber && !mc, |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
+            .when(selected && !ts && !cyber && !mc && crate::theme::selected_row().is_none(), |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
             // cyberpunk.css `.channel.selected`: a solid yellow block, square, dark text (the cut corner is not drawn).
             .when(selected && cyber, |d| d.rounded(px(0.)).bg(gpui::rgb(0xfcee0a)).text_color(gpui::rgb(0x07070b)))
             // The clip-path's cut corner: a triangle in the sidebar's colour over the block's bottom-right.
@@ -429,6 +440,12 @@ impl Shell {
             // TeamSpeak 2's channel tree: 20px Tahoma rows, the open one in selection blue (retro.rs).
             .when(ts, |d| {
                 d.h(px(20.)).px(px(4.)).mx(px(0.)).rounded(px(0.)).gap(px(5.)).font_family("Tahoma").text_size(px(11.)).line_height(px(18.)).font_weight(FontWeight::NORMAL).text_color(if selected { gpui::white() } else { gpui::black() }).when(selected, |d| d.bg(rgb(0x316ac5))).hover(|s| s.bg(rgb(0xe8eefa)))
+            })
+            // msn.css `.channel`: 2px corners, 12px black; the open one in the selection gradient.
+            .when(crate::theme::retro_skin() == Some("msn"), |d| {
+                d.rounded(px(2.)).h(px(22.)).px(px(6.)).mx(px(0.)).gap(px(6.)).font_family("Tahoma").text_size(px(12.)).line_height(px(16.)).font_weight(FontWeight::NORMAL).text_color(gpui::black()).border_1().border_color(gpui::transparent_black())
+                    .when(selected, |d| d.bg(linear_gradient(180., linear_color_stop(rgb(0xdcebfc), 0.), linear_color_stop(rgb(0xc1dbfa), 1.))).border_color(rgb(0x7da2ce)).font_weight(FontWeight::SEMIBOLD))
+                    .hover(|s| s.bg(linear_gradient(180., linear_color_stop(rgb(0xf2f8fe), 0.), linear_color_stop(rgb(0xd9ebfc), 1.))).border_color(rgb(0xb8d6fb)))
             })
             // Winamp's playlist lines: 19px, green, the open one in selection blue.
             .when(wa, |d| {
@@ -752,7 +769,7 @@ impl Shell {
                 }))
         };
         // The nameplate behind your card (cosmetics on, a plate picked).
-        let plate = (!self.me.disabled_modules.iter().any(|m| m == "cosmetics") && crate::cosmetics::has_nameplate(&self.me.nameplate)).then(|| crate::cosmetics::nameplate(&self.me.nameplate, 150., 40., window.scale_factor())).flatten();
+        let plate = (!self.me.disabled_modules.iter().any(|m| m == "cosmetics") && crate::cosmetics::has_nameplate(&self.me.nameplate)).then(|| crate::cosmetics::nameplate_image(&self.me.nameplate, 156., 42., window.scale_factor())).flatten().map(|image| gpui::img(gpui::ImageSource::Render(image)).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill).into_any_element());
         let plated = plate.is_some();
         let plate_text = |c: gpui::Hsla| if plated { gpui::white() } else { c };
         div()

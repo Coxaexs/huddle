@@ -539,6 +539,42 @@ pub fn effect_overlay(window: &gpui::Window, id: &str) -> Option<WebOverlay> {
     }
 }
 
+/// A wink (Messenger's Flash animation) played by the web's own Ruffle, from the server's
+/// /ruffle and /winks, over `frame` of the window. Posts "done" when its timeline has run.
+pub fn wink_overlay(window: &gpui::Window, ruffle_dir: &str, swf: &str, muted: bool) -> Option<WebOverlay> {
+    #[cfg(target_os = "macos")]
+    {
+        let dir = serde_json::to_string(ruffle_dir).ok()?;
+        let swf = serde_json::to_string(swf).ok()?;
+        let html = format!(
+            r#"<!doctype html><html><head><meta charset="utf-8"><style>html,body{{margin:0;background:transparent;overflow:hidden;width:100%;height:100%}}</style></head><body>
+<script>
+var dir={dir}, swf={swf}, muted={muted};
+window.RufflePlayer={{config:{{publicPath:dir,polyfills:false,autoplay:"on",unmuteOverlay:"hidden",splashScreen:false,wmode:"transparent",backgroundColor:null,letterbox:"off",contextMenu:"off",showSwfDownload:false,warnOnUnsupportedContent:false,allowNetworking:"none",openUrlMode:"deny",allowScriptAccess:false,logLevel:"error"}}}};
+function say(m){{ try{{ webkit.messageHandlers.hoffle.postMessage(m); }}catch(e){{}} }}
+function done(e){{ say("done"+(e?":"+e:"")); }}
+window.onerror=function(m){{say("log:"+m)}};
+var tag=document.createElement("script"); tag.src=dir+"ruffle.js";
+tag.onload=function(){{
+  var src=window.RufflePlayer.newest&&window.RufflePlayer.newest(); if(!src){{done("noplayer");return;}}
+  var p=src.createPlayer(); p.style.cssText="position:absolute;left:0;top:0;width:100%;height:100%"; document.body.appendChild(p);
+  p.addEventListener("loadedmetadata",function(){{ var m=p.ruffle().metadata; var secs=m&&m.frameRate>0?m.numFrames/m.frameRate:8; setTimeout(done,(Math.min(Math.max(secs,2),18))*1000+400); }});
+  p.ruffle().load({{url:swf,volume:muted?0:1}}).catch(function(e){{done("load "+e)}});
+}};
+tag.onerror=function(){{done("script")}}; document.head.appendChild(tag);
+</script></body></html>"#,
+            muted = muted
+        );
+        let base = ruffle_dir.rsplit_once("/ruffle/").map(|(origin, _)| format!("{origin}/")).unwrap_or_else(|| ruffle_dir.to_string());
+        Some(WebOverlay::with_messages(content_view(window)?, &html, &base, false, true))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, ruffle_dir, swf, muted);
+        None
+    }
+}
+
 /// A site's own player (an iframe of `src`, filling the view) inside `host`.
 pub fn player_overlay(host: &ClipHost, src: &str, allow: &str) -> Option<WebOverlay> {
     #[cfg(target_os = "macos")]

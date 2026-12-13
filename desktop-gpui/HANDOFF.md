@@ -222,3 +222,19 @@ The owner prefers long grind work split across cheaper sub-agents (Sonnet for po
 - Screenshots go through `lockf`.
 - Agents never commit; the lead does, one piece at a time.
 - Before committing, check that the committed files don't depend on another agent's uncommitted edits.
+
+## 10. Left for next week (wrap-up 2026-12-13)
+
+Main was merged into gpui-client on 2026-12-13. The web-vs-native delta from that day is in the lead's scratchpad (main-delta.md); the items below are what is still open. Many were written but never seen on screen: look at them first.
+
+- **Owner to test:** the mic test ("Kontrol edelim") in the owner's own app, and the deep voice with AirPods (rate watcher in voice.rs). If the app crashes, read ~/Library/Logs/Hoffle GPUI/crash.log. The mouse-up objc paths in webview.rs, desktop.rs, capture.rs and fx.rs still need `objc_exception::r#try`.
+- **3D dice:** layout CSS is now inlined in dice.html, and the roll waits until the overlay is placed, so dice are the web's size. Not checked: the result overlay (values, TOTAL) and dice stacking at the edge. `HOFFLE_DEV_ROLL="/roll 2d20" HOFFLE_DEV_DICE_SHOT=<png> HOFFLE_DEV_DICE_SHOT_MS=<ms>` gives the overlay's own picture.
+- **Voice (set2):** written but not run: autotune, character voice (measure + design), whisper (key, ear, banner), the mic-test recording tap. No UI yet: record-a-sample panel, character race picker, delay slider (static mock), relay check. Use `HOFFLE_DEV_MIC_TONE=1` for audible tests.
+- **Themes:** second round not seen on screen: Creepster, Minecraft textures, cyberpunk cut corner, dark-academia fonts, gradient panels. Not swept yet: amber, midnight, light, linen, linen-dark, legacy, msn, winamp, teamspeak. Missing: star-wars lightsaber, letter-spacing, glows.
+- **Retro skins:** not seen on screen: Ruffle winks (loaded from /hangout/ruffle and /hangout/winks), handwriting pad, Winamp members/composer, MSN left column. Remove the `HOFFLE_DEV_MSN_WINK` eprintln debug in msn_extras.rs. Not started: voice rings, join flourishes, profile-card tilt/glare/holo.
+- **Avatar rings:** cosmetics.rs rewrite (neon, rainbow, cyber, gold, sakura, diamond). The gold ring looked fine in a shot; check the others, and revert to the early return if they look wrong.
+- **Bundles:** the PDF viewer paints blank pages in the app but not in Chrome; pdf.js warnings are now forwarded to the log (HOFFLE_DEBUG=1). Activity tiles look disabled (grey) in the app but not in Chrome.
+- **Music / watch (P5):** lyrics timing nudge and borrow, blurred cover, hover preview on the film row, the connection modal stream tab. Watch hide, theater, fullscreen and queue are written but not run.
+- **Song suggestions:** the QA copy has no /api/music/suggest; test with `HOFFLE_DEV_SONGS="a|b|c"`. The /ic toggle is not tested in a real call with a character.
+- **Message column:** 15px narrower than the web; this is the scrollbar lane (GUTTER in chat.rs). Check whether the web lane is really 5px.
+- **Build hygiene:** never delete target/; a wipe costs a 250 MB webrtc download. The auto-install loop is stopped; restart it with `tools/auto-install.sh 10 &` if wanted.

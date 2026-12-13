@@ -26,8 +26,32 @@ pub fn decorate(avatar: AnyElement, frame: &str, size: f32) -> AnyElement {
 
 /// The same, greyed out (an offline member's avatar).
 pub fn decorate_grey(avatar: AnyElement, frame: &str, size: f32, grey: bool) -> AnyElement {
-    if frame.is_empty() || frame == "none" || RINGS.contains(&frame) {
+    if frame.is_empty() || frame == "none" {
         return avatar;
+    }
+    // Rings are plain CSS on the web (globals.css "Avatar Frames & Auras"): a 3px ring plus a glow,
+    // drawn here at the middle of the animated ones; cyber and diamond also square the avatar's corners.
+    if RINGS.contains(&frame) {
+        let (ring, glow, glow_a, blur, corner): ((u8, u8, u8), (u8, u8, u8), f32, f32, Option<f32>) = match frame {
+            "neon" => ((0x06, 0xb6, 0xd4), (0x06, 0xb6, 0xd4), 1., 14., None),
+            "rainbow" => ((0xff, 0x00, 0x7f), (0xff, 0x00, 0x80), 0.6, 15., None),
+            "cyber" => ((0x00, 0xff, 0x66), (0x00, 0xff, 0x66), 0.7, 16., Some(8.)),
+            "gold" => ((0xf5, 0x9e, 0x0b), (0xf5, 0x9e, 0x0b), 0.6, 18., None),
+            "sakura" => ((0xf4, 0x72, 0xb6), (0xf4, 0x72, 0xb6), 0.6, 16., None),
+            _ => ((0x38, 0xbd, 0xf8), (0x38, 0xbd, 0xf8), 0.5, 14., Some(18.)),
+        };
+        let c = |(r, g, b): (u8, u8, u8), a: f32| gpui::Hsla::from(gpui::Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a });
+        let corner = corner.map_or(size / 2., |r| r.min(size / 2.));
+        let glow_shadow = vec![gpui::BoxShadow { color: c(glow, glow_a), offset: gpui::point(px(0.), px(0.)), blur_radius: px(blur), spread_radius: px(0.) }];
+        // gpui's shadow spread keeps the corner radius, so the ring is a 3px border on a box 3px larger all round.
+        let ring_box = div().absolute().left(px(-3.)).top(px(-3.)).size(px(size + 6.)).rounded(px(corner + 3.)).border_3().border_color(c(ring, 1.)).shadow(glow_shadow);
+        return div()
+            .relative()
+            .size(px(size))
+            .flex_none()
+            .child(ring_box)
+            .child(div().size(px(size)).flex_none().overflow_hidden().rounded(px(corner)).child(avatar))
+            .into_any_element();
     }
     let path = format!("cosmetics/decorations/{frame}.svg");
     if asset(&path).is_none() {
@@ -66,19 +90,25 @@ pub fn has_nameplate(id: &str) -> bool {
 /// `.has-nameplate` backdrop at `w`×`h`: the base colour, the CSS gradients (`background-size:
 /// cover`), the art on the right 64% faded in over its first 38%, the inset border, 8px corners.
 pub fn nameplate(id: &str, w: f32, h: f32, scale: f32) -> Option<AnyElement> {
+    let image = nameplate_image(id, w, h, scale)?;
+    Some(img(ImageSource::Render(image)).absolute().left_0().top_0().w(px(w)).h(px(h)).into_any_element())
+}
+
+/// The plate's picture alone, for a box whose size is only known when it is laid out (it is then
+/// stretched to it).
+pub fn nameplate_image(id: &str, w: f32, h: f32, scale: f32) -> Option<Arc<RenderImage>> {
     let key = format!("{id}|{w}|{h}|{scale}");
     static CACHE: OnceLock<Mutex<HashMap<String, Arc<RenderImage>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
     let cached = cache.lock().unwrap().get(&key).cloned();
-    let image = match cached {
+    Some(match cached {
         Some(image) => image,
         None => {
             let image = Arc::new(paint_nameplate(id, w, h, scale)?);
             cache.lock().unwrap().insert(key, image.clone());
             image
         }
-    };
-    Some(img(ImageSource::Render(image)).absolute().left_0().top_0().w(px(w)).h(px(h)).into_any_element())
+    })
 }
 
 fn paint_nameplate(id: &str, w: f32, h: f32, scale: f32) -> Option<RenderImage> {

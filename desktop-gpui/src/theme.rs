@@ -509,6 +509,7 @@ pub fn ui_font() -> &'static str {
         "star-wars" => "News Cycle",
         "cyberpunk" => "Rajdhani",
         "minecraft" => "Pixelify Sans",
+        "dark-academia" => "EB Garamond",
         // --ts-font / --msn-font: Tahoma (Segoe UI is not on a Mac).
         "teamspeak" | "msn" | "msn-dark" => "Tahoma",
         _ => "Instrument Sans",
@@ -531,7 +532,7 @@ pub struct TextRules {
 pub fn text_rules() -> TextRules {
     let plain = TextRules { label_upper: false, label_font: None, label_color: None, title_upper: false, title_font: None, title_color: None };
     match active_theme().as_str() {
-        "matrix" => TextRules { label_upper: true, label_font: Some("JetBrains Mono"), label_color: Some(rgb(0x3fd477)), title_color: Some(rgb(0xb9ffd0)), ..plain },
+        "matrix" => TextRules { label_upper: true, label_font: Some("JetBrains Mono"), label_color: Some(rgb(0x3fd477)), title_font: Some("Share Tech Mono"), title_color: Some(rgb(0xb9ffd0)), ..plain },
         "star-wars" => TextRules {
             label_upper: true,
             label_font: Some("Share Tech Mono"),
@@ -550,7 +551,7 @@ pub fn text_rules() -> TextRules {
         },
         "zombie" => TextRules { label_upper: true, label_font: Some("Special Elite"), label_color: Some(rgb(0xb8c79c)), title_font: Some("Creepster"), title_color: Some(rgb(0x9ad53b)), ..plain },
         "vampire" => TextRules { label_color: Some(rgb(0xe0566b)), title_font: Some("Pirata One"), title_color: Some(rgb(0xf3e7e7)), ..plain },
-        "dark-academia" => TextRules { label_color: Some(rgb(0xb8975a)), title_color: Some(rgb(0xf1e3c2)), ..plain },
+        "dark-academia" => TextRules { label_color: Some(rgb(0xb8975a)), title_font: Some("Cormorant Garamond"), title_color: Some(rgb(0xf1e3c2)), ..plain },
         "minecraft" => TextRules { label_color: Some(rgb(0xe0e0e0)), title_font: Some("Pixelify Sans"), title_color: Some(rgb(0xffff55)), ..plain },
         _ => plain,
     }
@@ -600,6 +601,8 @@ pub fn title_size(server: bool) -> Option<f32> {
         ("vampire", false) => Some(30.),
         ("zombie", true) => Some(25.),
         ("zombie", false) => Some(28.),
+        ("dark-academia", true) => Some(26.),
+        ("dark-academia", false) => Some(28.),
         ("minecraft", true) => Some(21.),
         _ => None,
     }
@@ -613,6 +616,8 @@ pub fn style_title(d: gpui::Div, text: String, server: bool) -> gpui::Div {
     let rules = text_rules();
     let theme = active_theme();
     let text = if rules.title_upper { crate::i18n::Upper::upper(&text) } else { text };
+    // matrix.css `.channel-heading strong::after`: a terminal caret.
+    let text = if theme == "matrix" && !server { format!("{text}_") } else { text };
     let weight = match theme.as_str() {
         "star-wars" | "cyberpunk" => Some(gpui::FontWeight::BOLD),
         "minecraft" | "dark-academia" => Some(gpui::FontWeight::SEMIBOLD),
@@ -733,4 +738,35 @@ fn mc_tiles(layers: &[&str], alpha: f32, scale: u32, w: f32, h: f32) -> gpui::Di
         .child(gpui::img(img).w(gpui::px(w)).h(gpui::px(h)).object_fit(gpui::ObjectFit::Fill))
         .when(alpha > 0., |d| d.child(gpui::div().absolute().top_0().left_0().size_full().bg(gpui::hsla(0., 0., 0., alpha))))
         .when(layers.len() > 1, |d| d.child(gpui::div().absolute().top_0().left_0().size_full().bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.), 0.3), gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.35), 1.)))))
+}
+
+/// The open channel's row where the theme's CSS gives it more than the accent pill: (gradient from the
+/// left, edge colour, edge width, text colour, corner radius, italic).
+pub fn selected_row() -> Option<(gpui::Background, Rgba, f32, Option<Rgba>, f32, bool)> {
+    let g = |c1: Rgba, a1: f32, c2: Rgba, a2: f32| {
+        let mix_a = |c: Rgba, a: f32| Rgba { a, ..c };
+        gpui::linear_gradient(90., gpui::linear_color_stop(mix_a(c1, a1), 0.), gpui::linear_color_stop(mix_a(c2, a2), 1.))
+    };
+    match active_theme().as_str() {
+        "vampire" => Some((g(rgb(0xc8102e), 0.3, rgb(0xc8102e), 0.05), rgb(0xc8102e), 2., Some(rgb(0xffffff)), 12., false)),
+        "zombie" => Some((g(rgb(0x9ad53b), 0.24, rgb(0x9ad53b), 0.03), rgb(0x9ad53b), 3., Some(rgb(0xf0f7e4)), 12., false)),
+        "sunset" => Some((g(rgb(0xffa25e), 0.22, rgb(0xff5e62), 0.08), rgb(0xffa25e), 2., None, 12., false)),
+        "dark-academia" => Some((g(rgb(0x9b3030), 0.28, rgb(0x9b3030), 0.06), rgb(0x9b3030), 3., None, 12., true)),
+        "matrix" => Some((gpui::Background::from(Rgba { a: 0.14, ..rgb(0x00ff66) }), rgb(0x00ff66), 2., Some(rgb(0xd8ffe4)), 2., false)),
+        _ => None,
+    }
+}
+
+/// dark-academia: the header's 3px double rule in gilt (two hairlines, a gap between).
+pub fn gilt_rule() -> gpui::Div {
+    use gpui::prelude::*;
+    let gilt = gpui::hsla(40. / 360., 0.5, 0.58, 0.38);
+    gpui::div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .bottom_0()
+        .h(gpui::px(3.))
+        .child(gpui::div().absolute().left_0().right_0().top_0().h(gpui::px(1.)).bg(gilt))
+        .child(gpui::div().absolute().left_0().right_0().bottom_0().h(gpui::px(1.)).bg(gilt))
 }

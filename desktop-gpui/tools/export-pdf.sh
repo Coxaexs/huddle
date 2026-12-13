@@ -64,7 +64,13 @@ void fetch("/hangout/", { credentials: "include" })
 // The viewer logs what fails (a page that will not paint, a font that will not load) with console.error
 // and console.warn. Pass those to the app log too, so a blank page says why.
 const text = (args: unknown[]) => args.map((a) => (a instanceof Error ? a.stack || a.message : String(a))).join(" ");
-const logged = { error: console.error, warn: console.warn };
+const logged = { error: console.error, warn: console.warn, log: console.log };
+// pdf.js reports its own warnings ("Warning: ...") through console.log.
+console.log = (...args: unknown[]) => {
+  const first = typeof args[0] === "string" ? args[0] : "";
+  if (/^(Warning|Error):/.test(first)) post({ t: "error", message: `pdf.js: ${text(args)}`.slice(0, 1000) });
+  logged.log(...args);
+};
 console.error = (...args: unknown[]) => {
   post({ t: "error", message: `console.error: ${text(args)}`.slice(0, 1000) });
   logged.error(...args);

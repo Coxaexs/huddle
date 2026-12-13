@@ -47,6 +47,23 @@ pub(super) fn nudge_or_wink(message: &Message) -> Option<Line> {
     WINKS.iter().find(|(w, _, _)| *w == id).map(|(_, name, emoji)| Line::Wink(name, emoji))
 }
 
+/// The id of the winkie a message carries (the old ids mapped), for the player.
+pub(super) fn wink_id(message: &Message) -> Option<&'static str> {
+    let payload = message.payload.as_ref()?;
+    let id = payload.get("wink").and_then(serde_json::Value::as_str)?;
+    let id = match id {
+        "hearts" => "heart",
+        "cake" => "birthday",
+        "storm" => "water-balloon",
+        "fireworks" => "stars",
+        "guitar" => "guitar-smash",
+        "flowers" => "sunflower",
+        "ghost" => "ufo",
+        other => other,
+    };
+    WINKS.iter().find(|(w, _, _)| *w == id).map(|(w, _, _)| *w)
+}
+
 /// A row's vertical margin: articles 1px, system lines 2px, Nudge / winkie lines 8px.
 pub(super) fn row_margin(message: &Message) -> f32 {
     if nudge_or_wink(message).is_some() {

@@ -552,7 +552,6 @@ impl Shell {
             .children(self.msn_toasts(cx))
             .children(self.msn_sounds_dialog(cx))
             .children(self.msn_dialogs(window, cx))
-            .children(self.wink_overlay())
             .children(msn_today::render(&self.retro_today(), cx))
             .into_any_element()]
     }

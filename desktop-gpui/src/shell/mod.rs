@@ -101,6 +101,7 @@ mod conn_modal;
 mod dmove;
 mod extras;
 mod settings_invites;
+mod whisper;
 mod welcome_gate;
 mod dock;
 mod second_screen;
@@ -972,6 +973,7 @@ impl Shell {
                 if std::env::var_os("GPUI_SNAPSHOT").is_none() {
                     crate::desktop::set_mute_hotkey(&m.mute_key);
                     crate::desktop::set_ptt_key((m.input_mode == "ptt").then_some(m.ptt_key.as_str()));
+                    crate::desktop::set_whisper_key((!m.whisper_key.is_empty()).then_some(m.whisper_key.as_str()));
                 }
                 (m.mute_key, m.deafen_key)
             },
@@ -1668,8 +1670,8 @@ impl Shell {
             return;
         }
         // A winkie sent now plays over the conversation, in every theme.
-        if let Some(system_message::Line::Wink(_, emoji)) = system_message::nudge_or_wink(&message) {
-            Self::retro_wink(emoji, cx);
+        if let (Some(system_message::Line::Wink(_, emoji)), Some(id)) = (system_message::nudge_or_wink(&message), system_message::wink_id(&message)) {
+            Self::retro_wink(id, emoji, cx);
         }
         // MSN skin: its message / nudge sounds for what others send (msn-sounds.ts).
         if crate::theme::retro_skin() == Some("msn") && message.user_id.as_deref() != Some(self.me.id.as_str()) {
@@ -1768,6 +1770,7 @@ impl Shell {
                 self.msn_presence(&online, cx);
                 self.online = online;
             }
+            "voice-whisper" => self.on_voice_whisper(&value, cx),
             "play" => self.on_play_event(&value, cx),
             "room-watch" => self.watch_room(&value),
             "session-notes" => self.set_session_notes(channel.as_deref().unwrap_or_default(), value.get("state").cloned()),
@@ -2070,6 +2073,7 @@ impl Shell {
     fn leave_voice(&mut self, cx: &mut Context<Self>) {
         self.close_stage();
         self.ptt_held = false;
+        self.whisper_reset();
         for (_, old) in self.videos.drain() {
             cx.drop_image(old, None);
         }
@@ -2092,7 +2096,8 @@ impl Shell {
             return;
         }
         let ptt = settings::load_mic().input_mode == "ptt";
-        let on = if ptt { self.ptt_held } else { !self.muted };
+        // A confirmed whisper opens the mic whatever mute or push to talk says (use-voice.ts micOpen).
+        let on = self.extras.whisper.open() || if ptt { self.ptt_held } else { !self.muted };
         self.voice.send(VoiceCmd::Mute(!on));
     }
 

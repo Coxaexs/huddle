@@ -55,7 +55,7 @@ cd ~/huddle && NODE_PATH=$HOME/huddle/node_modules node_modules/.bin/esbuild ~/.
 js=$(ssh -o ClearAllForwardings=yes home 'cat ~/.cache/fx-bundle/dice.js')
 {
   print -r -- '<!doctype html><html data-theme="cozy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
-  print -r -- '<style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent!important;overflow:hidden}#root{position:relative;width:100%;height:100%}</style>'
+  print -r -- '<style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent!important;overflow:hidden}#root{position:relative;width:100%;height:100%}.dice-overlay{position:absolute;inset:0;z-index:30;width:100%;height:100%;pointer-events:none!important}.dice-box-host{display:flex;align-items:center;justify-content:center;pointer-events:none!important}.dice-box-canvas{width:100%;height:100%;pointer-events:none!important}.dice-box-canvas canvas{width:100%!important;height:100%!important;pointer-events:none!important}</style>'
   print -r -- "</head><body><div id=\"root\"></div><script>$js</script></body></html>"
 } > $out
 echo "wrote $out ($(wc -c < $out) bytes)"

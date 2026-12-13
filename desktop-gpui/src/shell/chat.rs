@@ -262,6 +262,7 @@ impl Shell {
             .when(ts, |d| d.pl(px(2.)).pr(px(4.)).bg(gpui::rgb(0xece9d8)).border_color(gpui::rgb(0x919b9c)))
             // zombie.css `.chat-header`: no hairline, hazard tape in its place.
             .when(zombie, |d| d.border_color(gpui::transparent_black()).child(crate::theme::hazard_tape()))
+            .when(crate::theme::active_theme() == "dark-academia", |d| d.border_color(gpui::transparent_black()).child(crate::theme::gilt_rule()))
             .when(crate::theme::active_theme() == "minecraft", |d| d.border_b(px(3.)).border_color(gpui::black()).child(crate::theme::mc_header(2400.)))
             .flex()
             .items_center()
@@ -1587,6 +1588,9 @@ impl Shell {
                 _ => tv("composer.typingMany", &[("count", &l.len().to_string())]),
             });
         let msn = crate::theme::retro_skin() == Some("msn") && self.channel_id.is_some();
+        // winamp.css: the composer is a black bar with square metal buttons.
+        let wa = crate::theme::retro_skin() == Some("winamp");
+        let metal = |d: gpui::Stateful<gpui::Div>| d.rounded(px(0.)).bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgb(0x6d6d82), 0.), gpui::linear_color_stop(gpui::rgb(0x34343f), 1.))).border_1().border_color(gpui::rgb(0x0a0a10));
         let note = typing.or(self.status.as_ref().map(|s| s.to_string())).unwrap_or_else(|| if msn { self.msn_last_received() } else { String::new() });
         // Simple has no voice-message button: the paper plane shows even when empty.
         let simple = self.simple();
@@ -1602,6 +1606,7 @@ impl Shell {
                 .justify_center()
                 .cursor_pointer()
                 .hover(|s| s.bg(Theme::hover()))
+                .when(wa, |d| d.rounded(px(0.)).bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgb(0x6d6d82), 0.), gpui::linear_color_stop(gpui::rgb(0x34343f), 1.))).border_1().border_color(gpui::rgb(0x0a0a10)))
                 .tooltip(ui::tooltip(title))
                 .child(icon(name, 18., Theme::quiet()))
         };
@@ -1745,10 +1750,10 @@ impl Shell {
                     .pl(px(7.))
                     .pr(px(6.))
                     .py(px(5.))
-                    .rounded(px(if msn { 3. } else { crate::theme::composer_look().1 }))
-                    .bg(crate::theme::glass("composer").unwrap_or(Theme::card()))
+                    .rounded(px(if msn { 3. } else if wa { 0. } else { crate::theme::composer_look().1 }))
+                    .bg(if wa { gpui::Hsla::from(gpui::black()) } else { crate::theme::glass("composer").unwrap_or(Theme::card()).into() })
                     .border_1()
-                    .border_color(crate::theme::composer_look().0)
+                    .border_color(if wa { gpui::Hsla::from(gpui::rgb(0x0a0a10)) } else { crate::theme::composer_look().0.into() })
                     .shadow(vec![gpui::BoxShadow {
                         color: gpui::hsla(0., 0., 0., if msn { 0. } else { 0.28 }),
                         offset: gpui::point(px(0.), px(4.)),
@@ -1767,6 +1772,7 @@ impl Shell {
                             .size(px(34.))
                             .flex_none()
                             .rounded(px(10.))
+                            .when(wa, |d| d.rounded(px(0.)).bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgb(0x6d6d82), 0.), gpui::linear_color_stop(gpui::rgb(0x34343f), 1.))).border_1().border_color(gpui::rgb(0x0a0a10)))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -1796,8 +1802,8 @@ impl Shell {
                         div()
                             .id("send")
                             .size(px(32.))
-                            .rounded(px(12.))
-                            .bg(Theme::send())
+                            .rounded(px(if wa { 0. } else { 12. }))
+                            .bg(if wa { gpui::Hsla::from(gpui::rgb(0x00e800)) } else { Theme::send().into() })
                             .flex()
                             .items_center()
                             .justify_center()

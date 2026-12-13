@@ -24,14 +24,31 @@ pub(super) static SOUNDS_OPEN: AtomicBool = AtomicBool::new(false);
 /// When the window last got nudged.
 static SHAKE: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// Which dialog is open: 0 none, 2 backgrounds, 3 font, 4 display picture.
+/// Which dialog is open: 0 none, 2 backgrounds, 3 font, 4 display picture, 5 handwriting.
 static DIALOG: AtomicUsize = AtomicUsize::new(0);
+/// The Handwriting pad (HandwritingPad): strokes in canvas points, the pen and what is drawing.
+#[derive(Default)]
+struct Pad {
+    strokes: Vec<(Vec<(f32, f32)>, u32, f32)>,
+    ink: usize,
+    width: usize,
+    eraser: bool,
+    drawing: bool,
+}
+static PAD: Mutex<Pad> = Mutex::new(Pad { strokes: Vec::new(), ink: 0, width: 0, eraser: false, drawing: false });
+static PAD_ORIGIN: Mutex<(f32, f32)> = Mutex::new((0., 0.));
+const INKS: [u32; 6] = [0x000000, 0xd4352b, 0x1c5ec6, 0x3fa82f, 0xe3a300, 0x8e3fbf];
+const PEN_WIDTHS: [f32; 3] = [2., 3., 6.];
 static PICTURE: AtomicUsize = AtomicUsize::new(usize::MAX);
 static BACKGROUNDS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 static MSN_FONT: Mutex<Option<MsnFont>> = Mutex::new(None);
 static DRAFT: Mutex<Option<MsnFont>> = Mutex::new(None);
 /// The wink playing over the conversation: its emoji and when it started.
 static WINK: Mutex<Option<(&'static str, Instant)>> = Mutex::new(None);
+static WINK_REQ: Mutex<Option<&'static str>> = Mutex::new(None);
+thread_local! {
+    static WINK_VIEW: std::cell::RefCell<Option<(crate::webview::WebOverlay, Instant)>> = const { std::cell::RefCell::new(None) };
+}
 
 /// MessageFont (lib/text-style.ts): what the Font dialog wraps around everything you send.
 #[derive(Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -307,7 +324,7 @@ pub(super) fn dev_hooks(cx: &mut Context<Shell>) {
     if std::env::var_os("HOFFLE_DEV_MSN_WINK").is_some() {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(7)).await;
-            this.update(cx, |_, cx| Shell::retro_wink("💋", cx)).ok();
+            this.update(cx, |_, cx| Shell::retro_wink("kiss", "💋", cx)).ok();
         })
         .detach();
     }
@@ -503,7 +520,11 @@ impl Shell {
             })))
             .child(sep())
             .child(button("fmt-voice", "🎤", Some(t("msn.voiceClip")), t("msn.voiceClip"), chan, false).on_click(cx.listener(|this, _, _, cx| this.start_recording(cx))))
-            .child(button("fmt-ink", "✎", Some(t("msn.handwriting")), t("msn.handwriting"), false, false))
+            .child(button("fmt-ink", "✎", Some(t("msn.handwriting")), t("msn.handwriting"), chan, DIALOG.load(Ordering::Relaxed) == 5).on_click(cx.listener(|_, _, _, cx| {
+                *PAD.lock().unwrap() = Pad { width: 1, ..Pad::default() };
+                DIALOG.store(5, Ordering::Relaxed);
+                cx.notify();
+            })))
             .child(button("fmt-bg", "🖼", Some("Backgrounds".into()), "Backgrounds".into(), chan, DIALOG.load(Ordering::Relaxed) == 2).on_click(cx.listener(|_, _, _, cx| {
                 DIALOG.store(2, Ordering::Relaxed);
                 cx.notify();
@@ -915,6 +936,63 @@ impl Shell {
             .into_any_element()
     }
 
+    /// Winamp's Media Library: a search box, then each member as a black well with a square picture.
+    pub(in crate::shell) fn wa_members(&self, online: &[&crate::model::Member], offline: &[&crate::model::Member], cx: &mut Context<Self>) -> AnyElement {
+        const INK: u32 = 0x00e800;
+        let title = |text: String| div().flex_none().h(px(22.)).px(px(2.)).flex().items_center().gap(px(5.)).text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(rgb(INK)).child(div().text_size(px(8.)).child("▼")).child(text);
+        let row = |m: &crate::model::Member, on: bool, cx: &mut Context<Self>| {
+            let spot = crate::shell::profile_card::spot();
+            let (id, s2) = (m.id.clone(), spot.clone());
+            let line = if m.id == self.me.id { t("members.hereNow") } else { m.status_text().unwrap_or_else(|| t(if on { "presence.online" } else { "presence.offline" })) };
+            let picture = m.picture().map(|p| self.client.absolute(p));
+            div()
+                .id(gpui::SharedString::from(format!("wa-member-{}", m.id)))
+                .child(crate::shell::profile_card::track(&spot))
+                .flex_none()
+                .h(px(if on { 42. } else { 34. }))
+                .mb(px(2.))
+                .px(px(6.))
+                .gap(px(8.))
+                .flex()
+                .items_center()
+                .bg(gpui::black())
+                .when(!on, |d| d.opacity(0.7))
+                .cursor_pointer()
+                .hover(|s| s.bg(rgb(0x0a0a2e)))
+                .on_click(cx.listener(move |this, _, window, cx| this.open_profile(&id, s2.get(), window, cx)))
+                .child(square_picture(picture, &m.avatar, &m.color, m.name(), if on { 32. } else { 24. }, 14., 0.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().truncate().text_size(px(12.)).text_color(rgb(INK)).child(m.name().to_string()))
+                        .when(on, |d| d.child(div().truncate().text_size(px(9.)).text_color(rgb(0xc8c8d8)).child(line))),
+                )
+        };
+        let mut list = div().id("wa-members").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().child(title(crate::i18n::tv("members.online", &[("count", &online.len().to_string())])));
+        for m in online {
+            list = list.child(row(m, true, cx));
+        }
+        list = list.child(div().flex_none().h(px(8.))).child(title(crate::i18n::tv("members.offline", &[("count", &offline.len().to_string())])));
+        for m in offline {
+            list = list.child(row(m, false, cx));
+        }
+        div()
+            .w(px(250.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .p(px(8.))
+            .gap(px(6.))
+            .bg(rgb(0x393948))
+            .child(div().flex_none().h(px(22.)).px(px(8.)).flex().items_center().bg(gpui::black()).border_1().border_color(rgb(0x0a0a10)).text_size(px(12.)).text_color(rgb(0xc8c8d8)).child(t("members.search")))
+            .child(div().flex_1().min_h_0().flex().flex_col().child(list))
+            .into_any_element()
+    }
+
     /// The history pane's background for this conversation (BackgroundPicker), behind the messages.
     pub(in crate::shell) fn msn_background(&self, w: f32, h: f32, window: &Window) -> Option<AnyElement> {
         let channel = self.channel_id.as_ref()?;
@@ -935,6 +1013,7 @@ impl Shell {
             2 => Some(self.msn_background_dialog(window, cx, close)),
             3 => Some(self.msn_font_dialog(cx, close)),
             4 => Some(self.msn_picture_dialog(cx, close)),
+            5 => Some(self.msn_ink_dialog(cx, close)),
             _ => None,
         }
     }
@@ -1179,6 +1258,162 @@ impl Shell {
         xp_dialog("msn-pic-dialog", "Display Picture", 360., body.into_any_element(), close)
     }
 
+
+    /// HandwritingPad: draw with the mouse, then Attach adds it to your message as a picture.
+    fn msn_ink_dialog(&self, cx: &mut Context<Self>, close: impl Fn(&mut Window, &mut gpui::App) + Clone + 'static) -> AnyElement {
+        let (ink, width, eraser, any) = {
+            let p = PAD.lock().unwrap();
+            (p.ink, p.width, p.eraser, !p.strokes.is_empty())
+        };
+        let local = |pos: gpui::Point<gpui::Pixels>| {
+            let (ox, oy) = *PAD_ORIGIN.lock().unwrap();
+            (f32::from(pos.x) - ox, f32::from(pos.y) - oy)
+        };
+        let surface = gpui::canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                *PAD_ORIGIN.lock().unwrap() = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+                window.paint_quad(gpui::fill(bounds, gpui::white()));
+                let (ox, oy) = (bounds.origin.x, bounds.origin.y);
+                for (points, color, w) in PAD.lock().unwrap().strokes.iter() {
+                    let mut path = gpui::PathBuilder::stroke(px(*w));
+                    let mut it = points.iter();
+                    let Some(first) = it.next() else { continue };
+                    path.move_to(gpui::point(ox + px(first.0), oy + px(first.1)));
+                    if points.len() == 1 {
+                        path.line_to(gpui::point(ox + px(first.0 + 0.1), oy + px(first.1 + 0.1)));
+                    }
+                    for p in it {
+                        path.line_to(gpui::point(ox + px(p.0), oy + px(p.1)));
+                    }
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, rgb(*color));
+                    }
+                }
+            },
+        )
+        .size_full();
+        let pen = |at: (f32, f32), first: bool| {
+            let mut p = PAD.lock().unwrap();
+            let (color, w) = if p.eraser { (0xffffff, PEN_WIDTHS[p.width] * 4.) } else { (INKS[p.ink], PEN_WIDTHS[p.width]) };
+            if first {
+                p.strokes.push((vec![at], color, w));
+                p.drawing = true;
+            } else if p.drawing && let Some(s) = p.strokes.last_mut() {
+                s.0.push(at);
+            }
+        };
+        let canvas = div()
+            .id("msn-ink-canvas")
+            .w(px(480.))
+            .h(px(200.))
+            .border_1()
+            .border_color(rgb(0x7f9db9))
+            .cursor_crosshair()
+            .on_mouse_down(gpui::MouseButton::Left, cx.listener(move |_, e: &gpui::MouseDownEvent, _, cx| {
+                pen(local(e.position), true);
+                cx.notify();
+            }))
+            .on_mouse_move(cx.listener(move |_, e: &gpui::MouseMoveEvent, _, cx| {
+                if PAD.lock().unwrap().drawing {
+                    pen(local(e.position), false);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(gpui::MouseButton::Left, cx.listener(|_, _, _, cx| {
+                PAD.lock().unwrap().drawing = false;
+                cx.notify();
+            }))
+            .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(|_, _, _, cx| {
+                PAD.lock().unwrap().drawing = false;
+                cx.notify();
+            }))
+            .child(surface);
+        let small = |id: String| div().id(gpui::SharedString::from(id)).cursor_pointer();
+        let mut tools = div().p(px(8.)).flex().items_center().gap(px(5.));
+        for (i, c) in INKS.iter().enumerate() {
+            tools = tools.child(
+                small(format!("ink-{i}"))
+                    .size(px(18.))
+                    .border_1()
+                    .border_color(if !eraser && ink == i { rgb(0x000000) } else { rgb(0x7f9db9) })
+                    .bg(rgb(*c))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let mut p = PAD.lock().unwrap();
+                        p.ink = i;
+                        p.eraser = false;
+                        drop(p);
+                        cx.notify();
+                    })),
+            );
+        }
+        tools = tools.child(div().w(px(1.)).h(px(16.)).mx(px(3.)).bg(rgb(LINE)));
+        for (i, w) in PEN_WIDTHS.iter().enumerate() {
+            tools = tools.child(
+                small(format!("ink-w{i}"))
+                    .size(px(20.))
+                    .border_1()
+                    .border_color(if width == i { rgb(0x1c5ec6) } else { rgb(0xc3d1ea) })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(w + 2.)).rounded_full().bg(rgb(0x000000)))
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        PAD.lock().unwrap().width = i;
+                        cx.notify();
+                    })),
+            );
+        }
+        tools = tools
+            .child(xp_button("ink-eraser", "Eraser", eraser).on_click(cx.listener(|_, _, _, cx| {
+                let mut p = PAD.lock().unwrap();
+                p.eraser = !p.eraser;
+                drop(p);
+                cx.notify();
+            })))
+            .child(xp_button("ink-clear", "Clear", false).on_click(cx.listener(|_, _, _, cx| {
+                PAD.lock().unwrap().strokes.clear();
+                cx.notify();
+            })))
+            .child(xp_button("ink-attach", "Attach", true).when(!any, |d| d.opacity(0.5)).on_click(cx.listener(|this, _, _, cx| this.msn_attach_ink(cx))));
+        let body = div().p(px(8.)).child(canvas).child(tools);
+        xp_dialog("msn-ink-dialog", "Handwriting", 520., body.into_any_element(), close)
+    }
+
+    /// finish: the strokes drawn to a white 480 by 200 PNG and attached to the message being typed.
+    fn msn_attach_ink(&mut self, cx: &mut Context<Self>) {
+        let strokes = PAD.lock().unwrap().strokes.clone();
+        if strokes.is_empty() {
+            return;
+        }
+        let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(480, 200) else { return };
+        pixmap.fill(resvg::tiny_skia::Color::WHITE);
+        for (points, color, w) in strokes {
+            let mut pb = resvg::tiny_skia::PathBuilder::new();
+            let Some(first) = points.first() else { continue };
+            pb.move_to(first.0, first.1);
+            if points.len() == 1 {
+                pb.line_to(first.0 + 0.1, first.1 + 0.1);
+            }
+            for p in &points[1..] {
+                pb.line_to(p.0, p.1);
+            }
+            let Some(path) = pb.finish() else { continue };
+            let mut paint = resvg::tiny_skia::Paint::default();
+            paint.set_color_rgba8((color >> 16) as u8, (color >> 8) as u8, color as u8, 255);
+            paint.anti_alias = true;
+            let stroke = resvg::tiny_skia::Stroke { width: w, line_cap: resvg::tiny_skia::LineCap::Round, line_join: resvg::tiny_skia::LineJoin::Round, ..Default::default() };
+            pixmap.stroke_path(&path, &paint, &stroke, resvg::tiny_skia::Transform::identity(), None);
+        }
+        let Ok(png) = pixmap.encode_png() else { return };
+        let path = std::env::temp_dir().join(format!("handwriting-{}.png", chrono::Utc::now().timestamp_millis()));
+        if std::fs::write(&path, png).is_ok() {
+            DIALOG.store(0, Ordering::Relaxed);
+            self.accept_paths(vec![path], cx);
+        }
+        cx.notify();
+    }
+
     /// onPick: the stock picture drawn to a PNG, uploaded and set as your avatar.
     fn msn_set_picture(&mut self, svg: String, cx: &mut Context<Self>) {
         let client = self.client.clone();
@@ -1212,13 +1447,19 @@ impl Shell {
         cx.notify();
     }
 
-    /// playWink: the winkie's picture bursts across the conversation (the Flash scenes themselves are not here).
-    pub(in crate::shell) fn retro_wink(emoji: &'static str, cx: &mut Context<Self>) {
+    /// playWink: the winkie's Flash animation, played by the web's own Ruffle in a transparent view over
+    /// the conversation. Without a web view its picture bursts across the window instead.
+    pub(in crate::shell) fn retro_wink(id: &'static str, emoji: &'static str, cx: &mut Context<Self>) {
         *WINK.lock().unwrap() = Some((emoji, Instant::now()));
+        *WINK_REQ.lock().unwrap() = Some(id);
         cx.spawn(async move |this, cx| {
-            for _ in 0..150 {
-                cx.background_executor().timer(Duration::from_millis(16)).await;
+            for _ in 0..400 {
+                cx.background_executor().timer(Duration::from_millis(50)).await;
                 if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+                let idle = WINK_VIEW.with(|v| v.borrow().is_none()) && WINK.lock().unwrap().is_none_or(|(_, at)| at.elapsed().as_secs_f32() > 2.4);
+                if idle && WINK_REQ.lock().unwrap().is_none() {
                     break;
                 }
             }
@@ -1226,8 +1467,38 @@ impl Shell {
         .detach();
     }
 
-    /// The wink in flight: a fan of emoji rising and fading over the whole window.
-    pub(in crate::shell) fn wink_overlay(&self) -> Option<AnyElement> {
+    /// The wink in flight, drawn every frame: starts a requested one, moves its view, ends it.
+    pub(in crate::shell) fn wink_overlay(&self, window: &Window) -> Option<AnyElement> {
+        if let Some(id) = WINK_REQ.lock().unwrap().take() {
+            WINK_VIEW.with(|v| *v.borrow_mut() = None);
+            let ruffle = self.client.absolute("/hangout/ruffle/");
+            let swf = self.client.absolute(&format!("/hangout/winks/{id}.swf"));
+            if let Some(view) = crate::webview::wink_overlay(window, &ruffle, &swf, std::env::var_os("HOFFLE_DEV_MUTED").is_some()) {
+                WINK_VIEW.with(|v| *v.borrow_mut() = Some((view, Instant::now())));
+                *WINK.lock().unwrap() = None;
+            }
+        }
+        let live = WINK_VIEW.with(|v| {
+            let mut slot = v.borrow_mut();
+            let Some((view, at)) = slot.as_mut() else { return false };
+            let got = view.messages();
+            if std::env::var_os("HOFFLE_DEV_MSN_WINK").is_some() { for m in &got { eprintln!("wink: {m}"); } }
+            let over = got.iter().any(|m| m.starts_with("done")) || at.elapsed() > Duration::from_secs(20);
+            if over {
+                *slot = None;
+                return false;
+            }
+            // `.chat-panel .messages`: beside the rail and sidebar, under the header, above the composer.
+            let size = window.viewport_size();
+            let (vw, vh) = (f32::from(size.width), f32::from(size.height));
+            let msn = crate::theme::retro_skin() == Some("msn");
+            let (x, y) = (300., if msn { 100. } else { 56. });
+            view.set_frame(x, y, (vw - x - 250. - if msn { 118. } else { 0. }).max(100.), (vh - y - 90.).max(100.));
+            true
+        });
+        if live {
+            return None;
+        }
         let (emoji, at) = (*WINK.lock().unwrap())?;
         let f = at.elapsed().as_secs_f32() / 2.4;
         if f >= 1. {

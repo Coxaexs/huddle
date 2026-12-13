@@ -44,7 +44,7 @@ use model::User;
 use shell::{Shell, ShellEvent};
 use theme::Theme;
 
-actions!(hoffle, [Quit, Minimize, TrayToggleMute, TrayPttDown, TrayPttUp]);
+actions!(hoffle, [Quit, Minimize, TrayToggleMute, TrayPttDown, TrayPttUp, TrayWhisperDown, TrayWhisperUp]);
 
 /// `HOFFLE_DEBUG=1` traces what the app is doing on stderr.
 pub fn trace(message: impl std::fmt::Display) {
@@ -300,6 +300,11 @@ fn main() {
                         desktop::TrayAction::Quit => cx.quit(),
                         desktop::TrayAction::ToggleMute => {
                             window.update(cx, |_, window, cx| window.dispatch_action(Box::new(TrayToggleMute), cx)).ok();
+                        }
+                        desktop::TrayAction::Whisper(down) => {
+                            window
+                                .update(cx, |_, window, cx| if down { window.dispatch_action(Box::new(TrayWhisperDown), cx) } else { window.dispatch_action(Box::new(TrayWhisperUp), cx) })
+                                .ok();
                         }
                         desktop::TrayAction::Ptt(down) => {
                             window

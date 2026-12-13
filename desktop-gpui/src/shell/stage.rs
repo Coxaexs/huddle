@@ -325,7 +325,7 @@ impl Shell {
             .flex_col()
             .children(self.render_recording(window, cx))
             .children(bar_top)
-            .when(!in_room, |d| d.children(self.render_important_banner(&stage.channel_id, cx)).children(self.render_battlemap(stage_total)).children(picker).child(tiles))
+            .when(!in_room, |d| d.children(self.render_whisper_banner(cx)).children(self.render_important_banner(&stage.channel_id, cx)).children(self.render_battlemap(stage_total)).children(picker).child(tiles))
             .children(living)
             .children(self.render_soundboard(stage_width, window, cx))
             .children(bar_bottom)
@@ -953,6 +953,9 @@ impl Shell {
         let face = ui::avatar_with(self.picture(&person.avatar_url), &person.avatar, &person.color, person.name(), 88., 34., FontWeight::BOLD, rgb(0x1c1c22).into());
         let name = if me { crate::i18n::t("voiceStage.you").to_string() } else { person.name().to_string() };
         let style = if me { None } else { self.name_style(&person.id) };
+        // The ear: hold to whisper to this person (whisper.rs).
+        let ear = (!me && !person.bot && self.call.is_some()).then(|| self.whisper_ear(&person.connection_id, cx));
+        let whispers_me = self.whispered_by(&person.connection_id);
         let tile = div()
             .id(SharedString::from(format!("tile-{}", person.connection_id)))
             .relative()
@@ -996,7 +999,9 @@ impl Shell {
                         .when(person.muted || person.deafened, |d| {
                             d.child(ui::icon(if person.deafened { "headphone-off" } else { "mic-off" }, 12., Theme::badge()))
                         })
-                        .child(div().text_size(px(11.)).line_height(px(16.5)).opacity(0.8).child(super::sidebar::duration(elapsed))),
+                        .child(div().text_size(px(11.)).line_height(px(16.5)).opacity(0.8).child(super::sidebar::duration(elapsed)))
+                        .when(whispers_me, |d| d.child(div().flex().items_center().gap(px(4.)).child(ui::icon("ear", 13., Theme::ink())).child("Whispering to you")))
+                        .children(ear),
                 ),
             );
         if speaking {

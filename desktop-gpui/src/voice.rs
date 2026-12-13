@@ -41,6 +41,9 @@ pub enum VoiceCmd {
     ScreenAudioMuted(bool),
     /// Hears (or not) one person's screen-share sound, by LiveKit identity (the floating preview's speaker).
     StreamMuted(String, bool),
+    /// Your microphone goes to these people only (LiveKit identities), the server enforcing it, or to
+    /// everyone again with None (use-voice.ts whisper routing, sfu-voice.ts whisper()).
+    Whisper(Option<Vec<String>>),
 }
 
 /// The microphone and speakers to use (None: the system's) and the processing switches, kept on
@@ -180,6 +183,8 @@ struct Session {
     stream_volumes: std::collections::HashMap<String, f64>,
     /// Screen-share sound muted for this app, by identity.
     streams_muted: std::collections::HashSet<String>,
+    /// Who the microphone is restricted to right now (whispering), by identity.
+    whisper: Option<Vec<String>>,
     /// Screen shares in the call, by identity: kept off until tuned in.
     screens: std::collections::HashMap<String, RemoteTrackPublication>,
     /// Your own camera and screen share, while they are on.
@@ -344,6 +349,12 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                             }
                         }
                     }
+                    VoiceCmd::Whisper(targets) => {
+                        if let Some(s) = session.as_mut() {
+                            s.whisper = targets;
+                            apply_whisper(s).await;
+                        }
+                    }
                     VoiceCmd::StreamMuted(identity, muted) => {
                         if let Some(s) = session.as_mut() {
                             if muted { s.streams_muted.insert(identity) } else { s.streams_muted.remove(&identity) };
@@ -427,6 +438,12 @@ async fn run(mut commands: mpsc::UnboundedReceiver<VoiceCmd>, events: Sender<Voi
                             publication.set_enabled(false);
                         }
                     }
+                    RoomEvent::ParticipantConnected(_) | RoomEvent::LocalTrackPublished { .. } => {
+                        // Someone new, or a track of ours new, while whispering: the restriction covers them too.
+                        if let Some(s) = session.as_ref().filter(|s| s.whisper.is_some()) {
+                            apply_whisper(s).await;
+                        }
+                    }
                     RoomEvent::Reconnecting => {
                         let _ = events.send(VoiceEvent::Reconnecting).await;
                     }
@@ -468,7 +485,7 @@ async fn join(url: &str, token: &str, bitrate: u64, muted: bool, deafened: bool,
     if let Err(err) = room.local_participant().publish_track(LocalTrack::Audio(mic.clone()), options).await {
         log_err(format!("microphone not published: {err}"));
     }
-    let session = Session { room, mic, deafened, muted_for: Default::default(), volumes: Default::default(), stream_volumes: Default::default(), streams_muted: Default::default(), screens: Default::default(), camera: None, screen: None, audio, events: room_events };
+    let session = Session { room, mic, deafened, muted_for: Default::default(), volumes: Default::default(), stream_volumes: Default::default(), streams_muted: Default::default(), whisper: None, screens: Default::default(), camera: None, screen: None, audio, events: room_events };
     if deafened {
         set_hearing(&session);
     }
@@ -487,6 +504,8 @@ fn set_volumes(s: &Session) {
             let Some(RemoteTrack::Audio(track)) = publication.track() else { continue };
             let gain = if publication.source() == TrackSource::ScreenshareAudio { s.stream_volumes.get(&identity).copied() } else { s.volumes.get(user_of(&identity)).copied() };
             let gain = gain.unwrap_or(1.0).clamp(0., 10.);
+            // Tests: HOFFLE_DEV_REMOTE_VOLUME=0 plays nobody out loud (stats still count what arrives).
+            let gain = std::env::var("HOFFLE_DEV_REMOTE_VOLUME").ok().and_then(|v| v.parse().ok()).unwrap_or(gain);
             track.rtc_track().set_volume(gain);
             if std::env::var_os("HOFFLE_DEV_VOICE_LOG").is_some() {
                 log_err(format!("volume {gain:.2} on {identity} ({:?})", publication.source()));
@@ -506,6 +525,34 @@ fn set_hearing(s: &Session) {
             }
         }
     }
+}
+
+/// Restricts the microphone to the whisper's targets, or lifts it. The targets get everything; everyone
+/// else gets all of our tracks except the microphone (lib/whisper.ts whisperPermissions), so a camera or
+/// screen share keeps flowing. The server enforces it: nobody else is sent the microphone at all.
+async fn apply_whisper(s: &Session) {
+    use livekit::participant::ParticipantTrackPermission;
+    let local = s.room.local_participant();
+    let Some(targets) = s.whisper.as_ref() else {
+        let _ = local.set_track_subscription_permissions(true, Vec::new()).await;
+        return;
+    };
+    let mic = s.mic.sid();
+    let others: Vec<TrackSid> = local.track_publications().keys().filter(|sid| **sid != mic).cloned().collect();
+    let permissions: Vec<ParticipantTrackPermission> = s
+        .room
+        .remote_participants()
+        .values()
+        .map(|p| {
+            let identity = p.identity();
+            if targets.iter().any(|t| t == identity.as_str()) {
+                ParticipantTrackPermission { participant_identity: identity, allow_all: true, allowed_track_sids: Vec::new() }
+            } else {
+                ParticipantTrackPermission { participant_identity: identity, allow_all: false, allowed_track_sids: others.clone() }
+            }
+        })
+        .collect();
+    let _ = local.set_track_subscription_permissions(false, permissions).await;
 }
 
 /// Your own camera or screen share, from the capture to the published track.

@@ -16,6 +16,9 @@ pub(super) struct Dice {
     /// The roll waiting for the page, and whether one is playing.
     pending: Option<Value>,
     showing: bool,
+    /// When the page was first laid over its area: the roll waits for that, or the dice
+    /// would size their table to the page's first (wrong) size and land at its edge.
+    placed: Option<std::time::Instant>,
     last_seed: Option<String>,
     /// Eco Mode's badge: the roll's expression and total.
     pub eco: Option<(String, String)>,
@@ -68,7 +71,8 @@ impl Shell {
         // HOFFLE_DEV_DICE_SHOT=<png>: the overlay's own picture 2.5 s in.
         if let Ok(path) = std::env::var("HOFFLE_DEV_DICE_SHOT") {
             cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(std::time::Duration::from_millis(2500)).await;
+                let ms = std::env::var("HOFFLE_DEV_DICE_SHOT_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(2500);
+                cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
                 this.update(cx, |this, _| {
                     if let Some(view) = &this.dice.view {
                         view.snapshot(&path);
@@ -109,9 +113,13 @@ impl Shell {
             }
         }
         if self.dice.ready
+            && self.dice.placed.is_some_and(|t| t.elapsed() >= std::time::Duration::from_millis(120))
             && let (Some(roll), Some(view)) = (self.dice.pending.take(), &self.dice.view)
         {
             view.eval(&format!("window.__roll({roll})"));
+        }
+        if self.dice.pending.is_some() {
+            cx.notify();
         }
     }
 
@@ -138,6 +146,7 @@ impl Shell {
             Some((x, y, w, h)) if self.dice.showing && !covered => {
                 view.set_frame(x, y, w, h);
                 view.set_hidden(false);
+                self.dice.placed.get_or_insert_with(std::time::Instant::now);
             }
             _ => view.set_hidden(true),
         }
