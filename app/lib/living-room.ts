@@ -33,29 +33,44 @@ export interface LoungeSeat {
   reserved?: boolean;
 }
 
-/** Half extents of the floor. */
-export const ROOM_HALF_X = 6;
-export const ROOM_HALF_Z = 4.5;
+/** Half extents of the floor: 16 by 12 metres. */
+export const ROOM_HALF_X = 8;
+export const ROOM_HALF_Z = 6;
 export const ROOM_HEIGHT = 3;
+
+/**
+ * The living room used to be 12 by 9 metres. The themes' furniture and props
+ * were placed in that room; this moves a spot from the old room to the same
+ * place in this one: by the fire it moves north with the hearth, by a wall it
+ * moves out with the wall, and the floor between stretches.
+ */
+export function fromOldLounge(x: number, z: number): { x: number; z: number } {
+  const ax = Math.abs(x);
+  const out = ax <= 3 ? 0 : ax >= 4.5 ? 2 : ((ax - 3) / 1.5) * 2;
+  const nz = z <= 1 ? z - 1.5 : z >= 3 ? z + 1.5 : -0.5 + (z - 1) * 2.5;
+  return { x: x + Math.sign(x) * out, z: nz };
+}
 
 /** Bodies keep this far from the walls. */
 const WALL_MARGIN = 0.35;
 
 /** The quiet window nook: inside it you are only half-heard from the rest of the room. */
-export const NOOK = { x: 4.85, z: 2.75, radius: 1.25 };
+export const NOOK = { x: 6.85, z: 1.55, radius: 1.25 };
+/** The window in the east wall (its middle, along z). */
+export const LOUNGE_WINDOW_Z = 1.4;
 
 /** Heading that looks from one point to another. */
 export function headingTo(from: { x: number; z: number }, to: { x: number; z: number }): number {
   return Math.atan2(to.x - from.x, -(to.z - from.z));
 }
 
-const HEARTH = { x: 0, z: -1.2 };
+const HEARTH = { x: 0, z: -2.7 };
 const facingHearth = (x: number, z: number) => headingTo({ x, z }, HEARTH);
 
 /** Two cushion circles on the south floor, for conversations of their own: ten more seats. */
 export const CIRCLES = [
-  { id: "circ-w", x: -1.9, z: 3.2, radius: 0.85 },
-  { id: "circ-e", x: 1.9, z: 3.2, radius: 0.85 },
+  { id: "circ-w", x: -1.8, z: 3.6, radius: 0.85 },
+  { id: "circ-e", x: 1.8, z: 3.6, radius: 0.85 },
 ];
 const CIRCLE_SEATS: LoungeSeat[] = CIRCLES.flatMap((circle) =>
   Array.from({ length: 5 }, (_, i) => {
@@ -66,20 +81,28 @@ const CIRCLE_SEATS: LoungeSeat[] = CIRCLES.flatMap((circle) =>
   }),
 );
 
+/** The kitchen bar (its middle) and the record player, in the room's south corners. */
+export const LOUNGE_BAR = { x: -5.2, z: 2.9 };
+export const LOUNGE_RECORDS = { x: 5.0, z: 5.72 };
+const towardRecords = (x: number, z: number) => headingTo({ x, z }, { x: LOUNGE_RECORDS.x, z: LOUNGE_RECORDS.z - 0.6 });
+
 export const LOUNGE_SEATS: LoungeSeat[] = [
-  { id: "couch-l", label: "Couch", x: -0.8, z: 0.6, facing: 0, height: 0.45 },
-  { id: "couch-m", label: "Couch", x: 0, z: 0.6, facing: 0, height: 0.45 },
-  { id: "couch-r", label: "Couch", x: 0.8, z: 0.6, facing: 0, height: 0.45 },
-  { id: "love-1", label: "Loveseat", x: -2.75, z: -1.9, facing: Math.PI / 2, height: 0.45 },
-  { id: "love-2", label: "Loveseat", x: -2.75, z: -1.05, facing: Math.PI / 2, height: 0.45 },
-  { id: "arm-e", label: "Armchair", x: 2.75, z: -1.45, facing: -Math.PI / 2, height: 0.45 },
-  { id: "cushion-1", label: "Fireside cushion", x: -0.95, z: -3.05, facing: facingHearth(-0.95, -3.05), height: 0.12 },
-  { id: "cushion-2", label: "Fireside cushion", x: 0.95, z: -3.05, facing: facingHearth(0.95, -3.05), height: 0.12 },
-  { id: "bean-1", label: "Beanbag", x: -2.3, z: 1.0, facing: facingHearth(-2.3, 1.0), height: 0.25 },
-  { id: "bean-2", label: "Beanbag", x: 2.3, z: 1.0, facing: facingHearth(2.3, 1.0), height: 0.25 },
-  { id: "read-1", label: "Reading chair", x: -4.85, z: 3.2, facing: facingHearth(-4.85, 3.2), height: 0.45 },
-  { id: "nook-1", label: "Window nook", x: 5.25, z: 2.35, facing: headingTo({ x: 5.25, z: 2.35 }, { x: 4.5, z: 3.4 }), height: 0.45 },
-  { id: "nook-2", label: "Window nook", x: 4.5, z: 3.4, facing: headingTo({ x: 4.5, z: 3.4 }, { x: 5.25, z: 2.35 }), height: 0.42 },
+  { id: "couch-l", label: "Couch", x: -0.8, z: -0.9, facing: 0, height: 0.45 },
+  { id: "couch-m", label: "Couch", x: 0, z: -0.9, facing: 0, height: 0.45 },
+  { id: "couch-r", label: "Couch", x: 0.8, z: -0.9, facing: 0, height: 0.45 },
+  { id: "love-1", label: "Loveseat", x: -2.75, z: -3.4, facing: Math.PI / 2, height: 0.45 },
+  { id: "love-2", label: "Loveseat", x: -2.75, z: -2.55, facing: Math.PI / 2, height: 0.45 },
+  { id: "arm-e", label: "Armchair", x: 2.75, z: -2.95, facing: -Math.PI / 2, height: 0.45 },
+  { id: "cushion-1", label: "Fireside cushion", x: -0.95, z: -4.55, facing: facingHearth(-0.95, -4.55), height: 0.12 },
+  { id: "cushion-2", label: "Fireside cushion", x: 0.95, z: -4.55, facing: facingHearth(0.95, -4.55), height: 0.12 },
+  { id: "bean-1", label: "Beanbag", x: -2.3, z: -0.5, facing: facingHearth(-2.3, -0.5), height: 0.25 },
+  { id: "bean-2", label: "Beanbag", x: 2.3, z: -0.5, facing: facingHearth(2.3, -0.5), height: 0.25 },
+  { id: "read-1", label: "Reading chair", x: -6.6, z: 0.6, facing: facingHearth(-6.6, 0.6), height: 0.45 },
+  { id: "nook-1", label: "Window nook", x: 7.25, z: 1.15, facing: headingTo({ x: 7.25, z: 1.15 }, { x: 6.5, z: 2.2 }), height: 0.45 },
+  { id: "nook-2", label: "Window nook", x: 6.5, z: 2.2, facing: headingTo({ x: 6.5, z: 2.2 }, { x: 7.25, z: 1.15 }), height: 0.42 },
+  ...[-6.25, -5.6, -4.95, -4.3].map((x, i) => ({ id: `bar-${i}`, label: "Bar stool", x, z: 2.2, facing: Math.PI, height: 0.72 })),
+  { id: "listen-1", label: "Listening chair", x: 3.75, z: 3.9, facing: towardRecords(3.75, 3.9), height: 0.4 },
+  { id: "listen-2", label: "Listening chair", x: 6.35, z: 3.8, facing: towardRecords(6.35, 3.8), height: 0.4 },
   ...CIRCLE_SEATS,
 ];
 
@@ -99,18 +122,28 @@ export function wrapHeading(radians: number): number {
 
 /** Furniture you walk around, not through. */
 export const SOLIDS = [
-  { x0: -1.35, x1: 1.35, z0: 0.35, z1: 1.35 }, // couch
-  { x0: -3.2, x1: -2.4, z0: -2.4, z1: -0.55 }, // loveseat
-  { x0: 2.35, x1: 3.2, z0: -1.9, z1: -1.0 }, // armchair
-  { x0: -1.4, x1: 1.4, z0: -4.5, z1: -3.85 }, // fireplace
-  { x0: -0.7, x1: 0.7, z0: -1.55, z1: -0.85 }, // coffee table
+  { x0: -1.35, x1: 1.35, z0: -1.15, z1: -0.15 }, // couch
+  { x0: -3.2, x1: -2.4, z0: -3.9, z1: -2.05 }, // loveseat
+  { x0: 2.35, x1: 3.2, z0: -3.4, z1: -2.5 }, // armchair
+  { x0: -1.4, x1: 1.4, z0: -6, z1: -5.35 }, // fireplace
+  { x0: -0.7, x1: 0.7, z0: -3.05, z1: -2.35 }, // coffee table
+  // The kitchen: units along the south and west walls, the fridge, the bar.
+  { x0: -8, x1: -4.2, z0: 5.4, z1: 6 },
+  { x0: -8, x1: -7.4, z0: 3.4, z1: 5.4 },
+  { x0: -4.2, x1: -3.35, z0: 5.3, z1: 6 },
+  { x0: -6.6, x1: -3.8, z0: 2.55, z1: 3.25 },
+  // The record player on its cabinet, the speakers, the crates of records.
+  { x0: 4.2, x1: 5.8, z0: 5.45, z1: 6 },
+  { x0: 3.6, x1: 4.05, z0: 5.5, z1: 6 },
+  { x0: 5.95, x1: 6.4, z0: 5.5, z1: 6 },
+  { x0: 6.6, x1: 7.15, z0: 5.3, z1: 5.85 },
 ];
 
 /** Corners dressed with props, so a crowd leaves the floor there clear. */
 export const PROP_ZONES = [
-  { x: 4.7, z: -2.6, radius: 1.3 },
-  { x: -4.6, z: -3.2, radius: 1.3 },
-  { x: -2.1, z: -3.6, radius: 0.55 },
+  { ...fromOldLounge(4.7, -2.6), radius: 1.3 },
+  { ...fromOldLounge(-4.6, -3.2), radius: 1.3 },
+  { ...fromOldLounge(-2.1, -3.6), radius: 0.55 },
 ];
 
 type Box = { x0: number; x1: number; z0: number; z1: number };
@@ -196,10 +229,10 @@ export const LOUNGE: Venue = {
   tv: { x: 0, z: -ROOM_HALF_Z + 0.5, height: 2.15 },
   focus: HEARTH,
   crowd: crowdSpots({
-    halfX: ROOM_HALF_X, halfZ: ROOM_HALF_Z, solids: SOLIDS, seats: LOUNGE_SEATS, centre: { x: 0, z: 0.4 },
+    halfX: ROOM_HALF_X, halfZ: ROOM_HALF_Z, solids: SOLIDS, seats: LOUNGE_SEATS, centre: { x: 0, z: 1.2 },
     avoid: [{ x: NOOK.x, z: NOOK.z, radius: NOOK.radius }, ...PROP_ZONES.map((zone) => ({ ...zone }))],
   }),
-  spawn: { x: 0, z: 1.8 },
+  spawn: { x: 0, z: 1.4 },
   floorY: () => 0,
   capacity: 40,
 };

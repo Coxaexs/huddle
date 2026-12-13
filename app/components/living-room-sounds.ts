@@ -784,3 +784,25 @@ export function playFoosball() {
   const roll = burst(context, out, now, "bandpass", 900, 2, 0.05, 1.3);
   roll.band.frequency.linearRampToValueAtTime(1300, now + 1.3);
 }
+
+/** The needle going down on a record: a soft thump, crackle, and a few bars of a mellow tune. */
+export function playRecord() {
+  const a = audio();
+  if (!a) return;
+  const { context, out } = a;
+  const now = context.currentTime;
+  burst(context, out, now, "lowpass", 180, 1, 0.5, 0.12);
+  for (let i = 0; i < 26; i++) burst(context, out, now + 0.1 + Math.random() * 4.6, "highpass", 2500 + Math.random() * 3000, 1, 0.06 + Math.random() * 0.08, 0.01);
+  // Warm and a little muffled, like an old record.
+  const warm = context.createBiquadFilter();
+  warm.type = "lowpass";
+  warm.frequency.value = 1600;
+  warm.connect(out);
+  const chords = [[220, 277.18, 329.63, 415.3], [196, 246.94, 293.66, 369.99], [174.61, 220, 261.63, 329.63], [196, 246.94, 293.66, 392]];
+  chords.forEach((chord, bar) => {
+    const at = now + 0.45 + bar * 1.05;
+    chord.forEach((f, i) => tone(context, warm, "triangle", f, at + i * 0.035, 0.02, 0.07, 1.0));
+    tone(context, warm, "sine", chord[0] / 2, at, 0.02, 0.16, 0.9);
+    tone(context, warm, "sine", chord[2] * 2, at + 0.52, 0.01, 0.05, 0.45);
+  });
+}

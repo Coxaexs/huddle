@@ -12,11 +12,12 @@
 import * as THREE from "three";
 import type { RoomTheme } from "../hooks/use-living-room";
 import { addProps } from "./living-room-props";
+import { buildOutside } from "./room-outside";
 import { dress, fabric } from "./room-surfaces";
 import { ThingKit, type RoomThings } from "./room-things";
 import { contactShadows, lightShaft, mergeStatics, moteField, type Contact } from "./living-room-fx";
-import { playArcade, playBeeps, playBloop, playBoo, playChime, playCurtains, playData, playDouse, playGroan, playHiss, playHoloChess, playIgnite, playNudge, playPops, playPurr, playSaber, playSip, playSqueak, playStrum, playSwitch, playWhirr } from "./living-room-sounds";
-import { CIRCLES, LOUNGE_SEATS, NOOK, ROOM_HALF_X, ROOM_HALF_Z, ROOM_HEIGHT, seatById } from "../lib/living-room";
+import { playArcade, playBeeps, playBloop, playBoo, playChime, playCoffee, playCurtains, playData, playDouse, playFridge, playGroan, playHiss, playHoloChess, playIgnite, playNudge, playPops, playPurr, playRecord, playSaber, playSip, playSqueak, playStrum, playSwitch, playWhirr } from "./living-room-sounds";
+import { CIRCLES, LOUNGE_BAR, LOUNGE_RECORDS, LOUNGE_SEATS, LOUNGE_WINDOW_Z, NOOK, ROOM_HALF_X, ROOM_HALF_Z, ROOM_HEIGHT, fromOldLounge, seatById } from "../lib/living-room";
 
 export interface Look {
   floor: [string, string]; // plank, grain
@@ -947,14 +948,14 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   root.add(floor);
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 3.4), dress(mat("#ffffff", 1, { map: rugTexture(look) }), "carpet", { repeat: [4.6, 3.4], detail: false, bump: 1.2 }));
   rug.rotation.x = -Math.PI / 2;
-  rug.position.set(0, 0.006, -1.3);
+  rug.position.set(0, 0.006, -2.8);
   rug.receiveShadow = true;
   rug.userData.floor = true;
   root.add(rug);
   // A round rug in the reading corner.
   const roundRug = new THREE.Mesh(new THREE.CircleGeometry(1.0, 40), dress(mat(look.rug[2], 1), "carpet", { repeat: [2, 2] }));
   roundRug.rotation.x = -Math.PI / 2;
-  roundRug.position.set(-4.6, 0.006, 3.0);
+  roundRug.position.set(-6.35, 0.006, 0.45);
   roundRug.receiveShadow = true;
   roundRug.userData.floor = true;
   root.add(roundRug);
@@ -969,8 +970,33 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   const walls: Array<[number, number, number, number]> = [
     [W, 0, -ROOM_HALF_Z, 0], [W, 0, ROOM_HALF_Z, Math.PI], [D, -ROOM_HALF_X, 0, Math.PI / 2], [D, ROOM_HALF_X, 0, -Math.PI / 2],
   ];
+  // The window in the east wall is a real one where the theme lives in an ordinary city: a hole, and the street beyond.
+  const realView = (look.sky === "time" && theme !== "minecraft") || look.sky === "overcast";
+  const holed = (width: number) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(-width / 2, -H / 2);
+    shape.lineTo(width / 2, -H / 2);
+    shape.lineTo(width / 2, H / 2);
+    shape.lineTo(-width / 2, H / 2);
+    shape.closePath();
+    // Along the east wall its own x runs north to south, with the room's z.
+    const hole = new THREE.Path();
+    hole.moveTo(LOUNGE_WINDOW_Z - 1.1, 0.98 - H / 2);
+    hole.lineTo(LOUNGE_WINDOW_Z + 1.1, 0.98 - H / 2);
+    hole.lineTo(LOUNGE_WINDOW_Z + 1.1, 2.6 - H / 2);
+    hole.lineTo(LOUNGE_WINDOW_Z - 1.1, 2.6 - H / 2);
+    hole.closePath();
+    shape.holes.push(hole);
+    const geometry = new THREE.ShapeGeometry(shape);
+    // Plane-style texture coordinates: 0 to 1 across the whole wall.
+    const pos = geometry.attributes.position;
+    const uv = geometry.attributes.uv;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + width / 2) / width, (pos.getY(i) + H / 2) / H);
+    uv.needsUpdate = true;
+    return geometry;
+  };
   for (const [width, x, z, ry] of walls) {
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(width, H), wallMaterial);
+    const wall = new THREE.Mesh(realView && x === ROOM_HALF_X ? holed(width) : new THREE.PlaneGeometry(width, H), wallMaterial);
     wall.position.set(x, H / 2, z);
     wall.rotation.y = ry;
     wall.receiveShadow = true;
@@ -1196,7 +1222,7 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   const sofaMaterial = theme === "academia" ? dress(mat(look.sofa, 0.45), "leather", { repeat: [2, 2], detail: false, bump: 0.7 }) : fabric(look.sofa, { sheen: theme === "vampire" ? 1 : 0.7 });
   const cushionMaterial = theme === "academia" ? dress(mat(look.sofaCushion, 0.45), "leather", { repeat: [2, 2], detail: false, bump: 0.7 }) : fabric(look.sofaCushion, { sheen: theme === "vampire" ? 1 : 0.7 });
   const couch = sofa(look, 3, sofaMaterial, cushionMaterial);
-  couch.position.set(0, 0, 0.75);
+  couch.position.set(0, 0, -0.75);
   root.add(couch);
   for (const seat of LOUNGE_SEATS.filter((s) => s.id.startsWith("couch"))) {
     const hit = box(0.78, 0.5, 0.9, new THREE.MeshBasicMaterial({ visible: false }), false);
@@ -1206,18 +1232,18 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   }
   for (const [i, colour] of look.pillows.slice(0, 3).entries()) {
     const p = pillow(colour);
-    p.position.set(-1.05 + i * 1.05 + (i === 1 ? 0.1 : 0), 0.66, 0.92);
+    p.position.set(-1.05 + i * 1.05 + (i === 1 ? 0.1 : 0), 0.66, -0.58);
     p.rotation.z = (i - 1) * 0.25;
     root.add(p);
   }
   const blanket = cushion(0.55, 0.05, 1.0, mat("#ffffff", 1, { map: knitTexture(look.blanket) }), 0.02);
-  blanket.position.set(1.32, 0.72, 0.78);
+  blanket.position.set(1.32, 0.72, -0.72);
   blanket.rotation.z = -0.25;
   root.add(blanket);
 
   const loveseat = sofa(look, 2, sofaMaterial, cushionMaterial);
   loveseat.rotation.y = -Math.PI / 2;
-  loveseat.position.set(-2.95, 0, -1.47);
+  loveseat.position.set(-2.95, 0, -2.97);
   root.add(loveseat);
   for (const id of ["love-1", "love-2"]) {
     const seat = seatById(id)!;
@@ -1228,7 +1254,7 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   }
   const lovePillow = pillow(look.pillows[3]);
   lovePillow.rotation.y = -Math.PI / 2;
-  lovePillow.position.set(-3.08, 0.66, -2.1);
+  lovePillow.position.set(-3.08, 0.66, -3.6);
   root.add(lovePillow);
 
   const armchair = (seatId: string, rotation: number) => {
@@ -1257,9 +1283,9 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   armchair("read-1", -seatById("read-1")!.facing);
   // A side table and lamp by the reading chair, a stack of books on the floor.
   const sideTable = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.04, 24), woodMaterial(look.wood, 0.5));
-  sideTable.position.set(-5.4, 0.55, 2.3);
+  sideTable.position.set(-7.15, 0.55, -0.25);
   const sideLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 0.55, 10), woodMaterial(look.woodDark, 0.5));
-  sideLeg.position.set(-5.4, 0.275, 2.3);
+  sideLeg.position.set(-7.15, 0.275, -0.25);
   root.add(sideTable, sideLeg);
   /** A sip sends up a big puff of steam, easing back to a wisp. */
   let steam = 0;
@@ -1286,10 +1312,10 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
       });
     }
   };
-  mug(-5.32, 0.57, 2.25, theme === "vampire" ? "#5e0b16" : "#f5efe4");
+  mug(-7.07, 0.57, -0.3, theme === "vampire" ? "#5e0b16" : "#f5efe4");
   for (let i = 0; i < 4; i++) {
     const book = box(0.3 - i * 0.02, 0.05, 0.22, mat(["#9c3f3a", "#3e5a6b", "#e6b86a", "#5a7d4f"][i], 0.8));
-    book.position.set(-5.35, 0.025 + i * 0.05, 3.85);
+    book.position.set(-7.25, 0.025 + i * 0.05, 1.3);
     book.rotation.y = i * 0.3;
     root.add(book);
   }
@@ -1361,30 +1387,30 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
 
   // Coffee table with snacks, a board game and candles.
   const tableTop = cushion(1.3, 0.07, 0.62, woodMaterial(look.wood, 0.45), 0.03);
-  tableTop.position.set(0, 0.42, -1.2);
+  tableTop.position.set(0, 0.42, -2.7);
   root.add(tableTop);
-  for (const [x, z] of [[-0.58, -1.45], [0.58, -1.45], [-0.58, -0.95], [0.58, -0.95]]) {
+  for (const [x, z] of [[-0.58, -2.95], [0.58, -2.95], [-0.58, -2.45], [0.58, -2.45]]) {
     const leg = box(0.05, 0.4, 0.05, woodMaterial(look.woodDark, 0.6));
     leg.position.set(x, 0.2, z);
     root.add(leg);
   }
   const popcorn = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.09, 0.16, 18), mat("#d9443a", 0.7));
-  popcorn.position.set(-0.35, 0.54, -1.25);
+  popcorn.position.set(-0.35, 0.54, -2.75);
   const kernels = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat("#fff3c4", 1));
-  kernels.position.set(-0.35, 0.61, -1.25);
+  kernels.position.set(-0.35, 0.61, -2.75);
   tag(popcorn, "popcorn");
   tag(kernels, "popcorn");
   const board = box(0.4, 0.02, 0.4, mat(theme === "matrix" ? "#0a3d1c" : "#e8d5a8", 0.8));
-  board.position.set(0.25, 0.47, -1.2);
+  board.position.set(0.25, 0.47, -2.7);
   board.rotation.y = 0.4;
   root.add(popcorn, kernels, board);
-  mug(0.0, 0.46, -1.0, theme === "cyberpunk" ? "#00f0ff" : "#c9e0f0");
+  mug(0.0, 0.46, -2.5, theme === "cyberpunk" ? "#00f0ff" : "#c9e0f0");
   const tableCandle = candle(0.1, theme === "vampire" ? "#2a0a10" : "#f5e6c8");
-  tableCandle.position.set(0.5, 0.46, -1.38);
+  tableCandle.position.set(0.5, 0.46, -2.88);
   root.add(tableCandle);
   flickers.push({ mesh: tableCandle.userData.flame, phase: 4.2, base: 1 });
-  addGlow("#ffb35c", 0.4, new THREE.Vector3(0.5, 0.6, -1.38), 0.5);
-  addLight("#ffb35c", 0.6, 2.5, new THREE.Vector3(0.5, 0.75, -1.38), false, 0.25);
+  addGlow("#ffb35c", 0.4, new THREE.Vector3(0.5, 0.6, -2.88), 0.5);
+  addLight("#ffb35c", 0.6, 2.5, new THREE.Vector3(0.5, 0.75, -2.88), false, 0.25);
   // Popcorn: a handful jumps out of the bucket, bounces on the table and is gone.
   const KERNELS = 14;
   const flying = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.018, 0), mat("#fff3c4", 1), KERNELS);
@@ -1401,7 +1427,7 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
       kernelAt = 0;
       const r = seeded(Math.floor(Math.random() * 1e6) + 1);
       for (const kernel of kernelState) {
-        kernel.p.set(-0.35 + (r() - 0.5) * 0.1, 0.66, -1.25 + (r() - 0.5) * 0.1);
+        kernel.p.set(-0.35 + (r() - 0.5) * 0.1, 0.66, -2.75 + (r() - 0.5) * 0.1);
         const a = r() * Math.PI * 2;
         const out = 0.25 + r() * 0.5;
         kernel.v.set(Math.cos(a) * out, 1.2 + r() * 1.0, Math.sin(a) * out);
@@ -1415,7 +1441,7 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
       kernel.v.y -= 9.8 * dt;
       kernel.p.addScaledVector(kernel.v, dt);
       // The table top, or the floor past its edge.
-      const onTable = Math.abs(kernel.p.x) < 0.65 && Math.abs(kernel.p.z + 1.2) < 0.31;
+      const onTable = Math.abs(kernel.p.x) < 0.65 && Math.abs(kernel.p.z + 2.7) < 0.31;
       const floorY = onTable ? 0.475 : 0.018;
       if (kernel.p.y < floorY) { kernel.p.y = floorY; kernel.v.y *= -0.35; kernel.v.x *= 0.6; kernel.v.z *= 0.6; kernel.spin *= 0.5; }
       kernelTurn.setFromAxisAngle(up, since * kernel.spin);
@@ -1471,7 +1497,7 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
     }
     return shelf;
   };
-  for (const zCentre of [-3.2, 0.6]) root.add(bookshelf(zCentre));
+  for (const zCentre of [-4.7, -0.9]) root.add(bookshelf(zCentre));
   /** A shelf against any wall: `rotation` turns it from facing east (the west wall's) to face the room. */
   const shelfAt = (x: number, z: number, rotation: number) => {
     const holder = new THREE.Group();
@@ -1484,8 +1510,9 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   };
 
   // Window with the outside world, curtains and a cushioned bench in the nook.
-  const windowZ = 2.6;
-  const sky = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.7), new THREE.MeshBasicMaterial({ map: skyTexture(look), toneMapped: false }));
+  const windowZ = LOUNGE_WINDOW_Z;
+  // A painted view on the glass, or (with a real window) an unseen pane to reach for the curtains through.
+  const sky = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.7), realView ? new THREE.MeshBasicMaterial({ visible: false }) : new THREE.MeshBasicMaterial({ map: skyTexture(look), toneMapped: false }));
   sky.position.set(ROOM_HALF_X - 0.01, 1.75, windowZ);
   sky.rotation.y = -Math.PI / 2;
   root.add(tag(sky, "curtains"));
@@ -1526,6 +1553,9 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   }
   // The window's light falling into the room: warm by day, faint and blue by night, the theme's colour elsewhere.
   const night = isNight();
+  // Out of the real window: a street four floors down, the buildings across it, the skyline. Evening always in the library.
+  const outside = realView ? buildOutside({ rooms: [{ x0: -ROOM_HALF_X, x1: ROOM_HALF_X, z0: -ROOM_HALF_Z, z1: ROOM_HALF_Z }], height: H, night: theme === "academia" || night, seed: 23, brick: "#8a4a3a" }) : null;
+  if (outside) ceiling.add(outside.group);
   const [shaftColour, shaftStrength] = look.sky === "time" ? (night ? ["#8fa0ff", 0.05] : ["#ffe2b0", 0.2])
     : look.sky === "moon" ? ["#ff9aa8", 0.07] : look.sky === "overcast" ? (night ? ["#9fb0c8", 0.04] : ["#d6e0e6", 0.12])
       : look.sky === "city" ? ["#ff7ad1", 0.09] : look.sky === "space" ? ["#9fc4ff", 0.06] : ["#3dff8a", 0.07];
@@ -1533,7 +1563,7 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
     new THREE.Vector3(ROOM_HALF_X - 0.03, 2.58, windowZ - 1.1), new THREE.Vector3(ROOM_HALF_X - 0.03, 2.58, windowZ + 1.1),
     new THREE.Vector3(ROOM_HALF_X - 0.03, 0.92, windowZ + 1.1), new THREE.Vector3(ROOM_HALF_X - 0.03, 0.92, windowZ - 1.1),
   ];
-  const sun = new THREE.Vector3(0, 0, 1).sub(new THREE.Vector3(ROOM_HALF_X + 4, 3.5, 2.6)).normalize();
+  const sun = new THREE.Vector3(0, 0, windowZ - 1.6).sub(new THREE.Vector3(ROOM_HALF_X + 4, 3.5, windowZ)).normalize();
   const shaft = lightShaft(glass, sun, 5.2, shaftColour as string, shaftStrength as number);
   root.add(shaft.mesh);
   animated.push((t) => { shaft.material.uniforms.uTime.value = t; });
@@ -1633,18 +1663,18 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
       light.intensity = 3.2 * k;
     });
   };
-  floorLamp(-1.75, 1.45, "lamp-couch");
-  floorLamp(-5.55, 3.95, "lamp-reading");
+  floorLamp(-1.75, -0.05, "lamp-couch");
+  floorLamp(-7.35, 1.35, "lamp-reading");
   const pendantCord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.9, 6), mat("#111"));
-  pendantCord.position.set(0, H - 0.45, -1.2);
+  pendantCord.position.set(0, H - 0.45, -2.7);
   const pendantMaterial = mat(look.trim, 0.5, { side: THREE.DoubleSide, emissive: look.lamp, emissiveIntensity: 0.3 });
   const pendant = new THREE.Mesh(new THREE.SphereGeometry(0.18, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), pendantMaterial);
-  pendant.position.set(0, H - 0.9, -1.2);
+  pendant.position.set(0, H - 0.9, -2.7);
   const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 8), new THREE.MeshBasicMaterial({ color: look.lamp, toneMapped: false }));
-  bulb.position.set(0, H - 0.95, -1.2);
+  bulb.position.set(0, H - 0.95, -2.7);
   ceiling.add(pendantCord, tag(pendant, "pendant"), tag(bulb, "pendant"));
-  const pendantGlow = addGlow(look.lamp, 0.9, new THREE.Vector3(0, H - 0.98, -1.2), 0.45, ceiling);
-  const pendantLight = addLight(look.lamp, 1.6, 5, new THREE.Vector3(0, H - 1.05, -1.2));
+  const pendantGlow = addGlow(look.lamp, 0.9, new THREE.Vector3(0, H - 0.98, -2.7), 0.45, ceiling);
+  const pendantLight = addLight(look.lamp, 1.6, 5, new THREE.Vector3(0, H - 1.05, -2.7));
   const bulbColour = new THREE.Color(look.lamp);
   const bulbOff = new THREE.Color("#3a3530");
   onSwitch("pendant", (k) => {
@@ -1715,7 +1745,7 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
   });
 
   // Plants.
-  for (const [x, z, s] of [[ROOM_HALF_X - 0.5, -ROOM_HALF_Z + 0.5, 1.6], [-ROOM_HALF_X + 0.5, ROOM_HALF_Z - 0.5, 1.3], [1.75, -ROOM_HALF_Z + 0.4, 1.0], [ROOM_HALF_X - 0.45, ROOM_HALF_Z - 0.45, 1.2], [3.6, -0.2, 0.9]] as const) {
+  for (const [x, z, s] of [[ROOM_HALF_X - 0.5, -ROOM_HALF_Z + 0.5, 1.6], [-2.9, ROOM_HALF_Z - 0.45, 1.3], [1.75, -ROOM_HALF_Z + 0.4, 1.0], [ROOM_HALF_X - 0.45, ROOM_HALF_Z - 0.45, 1.2], [3.7, -1.7, 0.9], [-ROOM_HALF_X + 0.45, 2.1, 1.1], [3.2, 1.2, 0.8]] as const) {
     const p = plant(look, s, theme === "vampire" ? "#2f3d2a" : theme === "matrix" ? "#1d6b35" : theme === "cyberpunk" ? "#2fbf8f" : "#4f8f4f");
     p.position.set(x, 0, z);
     root.add(p);
@@ -1740,1205 +1770,1542 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
     root.add(frame, art);
   };
   const paint = theme === "academia" ? ["#1d2a1e", "#6b1f1f", "#c9a45c"] : theme === "vampire" ? ["#1a0508", "#5e0b16", "#b08a3e"] : theme === "matrix" ? ["#000", "#0a3d1c", "#00e676"] : theme === "cyberpunk" ? ["#090322", "#ff2fb4", "#00f0ff"] : theme === "minecraft" ? ["#6aa84f", "#e8c27a", "#4a7fc1"] : theme === "y2k" ? ["#4fc3ff", "#ff7ad9", "#c8ff5a"] : theme === "zombie" ? ["#1c2614", "#8e1b12", "#9ad53b"] : theme === "galaxy" ? ["#020309", "#ffe81f", "#39a7ff"] : ["#f3a37a", "#e6b86a", "#3e5a6b"];
-  picture(-3.0, 1.85, ROOM_HALF_Z - 0.03, Math.PI, 1.0, 0.7, paint);
-  picture(-1.6, 1.75, ROOM_HALF_Z - 0.03, Math.PI, 0.5, 0.6, [...paint].reverse());
+  picture(-1.9, 1.85, ROOM_HALF_Z - 0.03, Math.PI, 1.0, 0.7, paint);
+  picture(-0.6, 1.75, ROOM_HALF_Z - 0.03, Math.PI, 0.5, 0.6, [...paint].reverse());
+  picture(1.0, 1.85, ROOM_HALF_Z - 0.03, Math.PI, 0.8, 0.6, paint);
+  picture(-ROOM_HALF_X + 0.03, 1.85, 2.0, Math.PI / 2, 0.6, 0.8, [...paint].reverse());
   picture(2.5, 1.85, -ROOM_HALF_Z + 0.03, 0, 0.8, 0.6, paint);
   picture(-2.6, 1.85, -ROOM_HALF_Z + 0.03, 0, 0.6, 0.8, [...paint].reverse());
 
-  // Themed extras.
-  if (theme === "vampire") {
-    // Candelabras on the floor, a coffin bookcase vibe, roses on the table.
-    for (const [x, z] of [[-1.7, -3.9], [1.7, -3.9], [4.2, 4.0]]) {
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.12, 1.2, 10), mat("#b08a3e", 0.3, { metalness: 0.85 }));
-      stand.position.set(x, 0.6, z);
-      root.add(stand);
-      for (const dx of [-0.18, 0, 0.18]) {
-        const c = candle(0.18, "#efe4d0");
-        c.position.set(x + dx, 1.2 + (dx === 0 ? 0.08 : 0), z);
-        root.add(c);
-        flickers.push({ mesh: c.userData.flame, phase: x + dx * 10, base: 1 });
-        addGlow("#ff7a4a", 0.4, c.position.clone().setY(c.position.y + 0.21), 0.6);
-      }
-      addLight("#ff5a3a", 1.3, 4, new THREE.Vector3(x, 1.5, z), false, 0.25);
+  // The open kitchen in the south-west corner: units along two walls, the fridge, a bar with stools.
+  const darkRoom = theme === "vampire" || theme === "matrix" || theme === "cyberpunk" || theme === "zombie" || theme === "galaxy";
+  const cabinetColour = theme === "academia" ? "#3b2a1f" : theme === "vampire" ? "#2a1418" : darkRoom ? "#26282e" : theme === "y2k" ? "#cfd8ff" : "#9fb59c";
+  const cabinets = woodMaterial(cabinetColour, 0.55, [1, 1]);
+  const worktop = mat(darkRoom || theme === "academia" ? "#2c2a2a" : "#e2ddd2", 0.35);
+  const chromeKitchen = mat("#d8dde2", 0.25, { metalness: 0.85 });
+  // Tiles under the kitchen.
+  const kitchenTiles = canvasTexture(256, 256, (ctx) => {
+    const [a, b] = darkRoom ? ["#33343a", "#25262b"] : ["#ebe6dc", "#cdc4b6"];
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { ctx.fillStyle = (x + y) % 2 ? a : b; ctx.fillRect(x * 32, y * 32, 32, 32); }
+  }, [4.7 / 1.6, 2.7 / 1.6]);
+  const tileFloor = new THREE.Mesh(new THREE.PlaneGeometry(4.7, 2.7), mat("#ffffff", 0.6, { map: kitchenTiles }));
+  tileFloor.rotation.x = -Math.PI / 2;
+  tileFloor.position.set(-ROOM_HALF_X + 2.35, 0.004, ROOM_HALF_Z - 1.35);
+  tileFloor.receiveShadow = true;
+  tileFloor.userData.floor = true;
+  root.add(tileFloor);
+  /** A run of base units, `length` long, its back against a wall: built along x facing -z, then turned. */
+  const units = (length: number, x: number, z: number, ry: number) => {
+    const run = new THREE.Group();
+    const body = box(length, 0.86, 0.58, cabinets);
+    body.position.y = 0.45;
+    const top = box(length + 0.02, 0.05, 0.64, worktop);
+    top.position.set(0, 0.905, -0.02);
+    const kick = box(length, 0.08, 0.5, mat("#1c1c1f", 0.8), false);
+    kick.position.set(0, 0.04, 0.02);
+    run.add(body, top, kick);
+    for (let u = -length / 2 + 0.3; u < length / 2 - 0.1; u += 0.6) {
+      const handle = box(0.16, 0.02, 0.02, chromeKitchen, false);
+      handle.position.set(u, 0.78, -0.3);
+      const seam = box(0.01, 0.8, 0.005, mat("#000000", 1, { transparent: true, opacity: 0.25 }), false);
+      seam.position.set(u + 0.3, 0.46, -0.292);
+      run.add(handle, seam);
     }
-    for (let i = 0; i < 5; i++) {
-      const rose = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mat("#9c1328", 0.6));
-      rose.position.set(0.42 + (i % 3) * 0.04, 0.68 + (i % 2) * 0.04, -1.05 + Math.floor(i / 3) * 0.05);
-      root.add(rose);
-    }
-    const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.2, 14), mat("#14060a", 0.2, { metalness: 0.4 }));
-    vase.position.set(0.46, 0.55, -1.03);
-    root.add(vase);
-    const skull = new THREE.Group();
-    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10), mat("#efe4d0", 0.6));
-    cranium.scale.set(1, 0.95, 1.15);
-    const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.07), mat("#e6d8c0", 0.7));
-    jaw.position.set(0, -0.07, 0.04);
-    // Its eyes light up when it is poked.
-    const eyeMaterial = new THREE.MeshBasicMaterial({ color: "#ff2a2a", toneMapped: false, transparent: true, opacity: 0 });
-    for (const dx of [-0.028, 0.028]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), eyeMaterial);
-      eye.position.set(dx, 0.005, 0.078);
-      skull.add(eye);
-    }
-    skull.add(cranium, jaw);
-    skull.position.set(-0.3, mantelTop + 0.08, mantelZ);
-    root.add(tag(skull, "skull"));
-    things.skull = (since) => {
-      const k = Math.min(1, since / 1.6);
-      skull.rotation.z = Math.sin(since * 18) * 0.12 * (1 - k);
-      skull.rotation.y = Math.sin(since * 4) * 0.4 * (1 - k);
-      jaw.position.y = -0.07 - Math.abs(Math.sin(since * 22)) * 0.02 * (1 - k);
-      eyeMaterial.opacity = Math.sin(Math.min(1, since / 1.6) * Math.PI);
-      return since < 1.6;
-    };
-  } else if (theme === "academia") {
-    // More shelves: the south wall and the east wall beside the fireplace.
-    shelfAt(-0.2, ROOM_HALF_Z, Math.PI / 2);
-    shelfAt(1.4, ROOM_HALF_Z, Math.PI / 2);
-    shelfAt(ROOM_HALF_X, -2.4, Math.PI);
-    const gilt = mat("#c9a45c", 0.3, { metalness: 0.85 });
-    // Chesterfield tufting on the couch back.
-    for (let row = 0; row < 2; row++) for (let i = 0; i < 9; i++) {
-      const button = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), mat("#163826", 0.5));
-      button.position.set(-1.2 + i * 0.3 + (row % 2) * 0.15, 0.78 + row * 0.14, 1.16 - row * 0.03);
-      root.add(button);
-    }
-    // A writing desk by the hearth: green banker's lamp, an open book, ink and a quill.
-    const desk = cushion(1.5, 0.06, 0.72, woodMaterial(look.wood, 0.4), 0.02);
-    desk.position.set(3.6, 0.76, -4.0);
-    root.add(desk);
-    for (const [x, z] of [[2.92, -4.3], [4.28, -4.3], [2.92, -3.7], [4.28, -3.7]]) {
-      const leg = box(0.06, 0.74, 0.06, woodMaterial(look.woodDark, 0.5));
-      leg.position.set(x, 0.37, z);
-      root.add(leg);
-    }
-    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.03, 20), gilt);
-    lampBase.position.set(3.15, 0.805, -4.15);
-    const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 8), gilt);
-    lampStem.position.set(3.15, 0.95, -4.15);
-    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 20, 1, false, 0, Math.PI), mat("#1f6b3a", 0.2, { emissive: "#2f8a4a", emissiveIntensity: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
-    shade.rotation.z = Math.PI / 2;
-    shade.rotation.y = Math.PI / 2;
-    shade.position.set(3.15, 1.1, -4.12);
-    root.add(lampBase, lampStem, shade);
-    addGlow("#ffd59a", 0.9, new THREE.Vector3(3.15, 1.0, -4.05), 0.45);
-    addLight("#ffd59a", 1.6, 4, new THREE.Vector3(3.15, 1.0, -3.95));
-    const book = cushion(0.42, 0.04, 0.3, mat("#ebdfc4", 0.9), 0.01);
-    book.position.set(3.7, 0.81, -3.92);
-    book.rotation.y = 0.15;
-    const spine = box(0.02, 0.05, 0.3, mat("#5e1a1a", 0.7));
-    spine.position.set(3.7, 0.81, -3.92);
-    spine.rotation.y = 0.15;
-    const ink = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.06, 12), mat("#0a0a12", 0.1, { metalness: 0.3 }));
-    ink.position.set(4.1, 0.82, -4.15);
-    const quill = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.32, 6), mat("#efe6d4", 0.9));
-    quill.position.set(4.12, 0.95, -4.12);
-    quill.rotation.z = -0.35;
-    root.add(book, spine, ink, quill);
-    const chair = new THREE.Group();
-    const seat = cushion(0.48, 0.08, 0.48, mat("#5e1a1a", 0.6), 0.03);
-    seat.position.y = 0.48;
-    const back = box(0.48, 0.5, 0.05, woodMaterial(look.wood, 0.5));
-    back.position.set(0, 0.75, 0.23);
-    chair.add(seat, back);
-    for (const [x, z] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) {
-      const leg = box(0.04, 0.46, 0.04, woodMaterial(look.woodDark, 0.5));
-      leg.position.set(x, 0.23, z);
-      chair.add(leg);
-    }
-    chair.position.set(3.6, 0, -3.35);
-    chair.rotation.y = Math.PI;
-    root.add(chair);
-    // A globe on a stand.
-    const globe = new THREE.Mesh(new THREE.SphereGeometry(0.22, 32, 20), mat("#ffffff", 0.6, { map: canvasTexture(256, 128, (ctx) => {
-      ctx.fillStyle = "#8a7a52"; ctx.fillRect(0, 0, 256, 128);
-      ctx.fillStyle = "#c9b27a";
-      const rr = seeded(9);
-      for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.ellipse(rr() * 256, 20 + rr() * 88, 10 + rr() * 26, 6 + rr() * 16, rr() * 3, 0, Math.PI * 2); ctx.fill(); }
-      ctx.strokeStyle = "rgba(60,40,20,0.35)"; for (let x = 0; x < 256; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 128); ctx.stroke(); }
-    }) }));
-    globe.position.set(4.9, 1.0, -2.9);
-    globe.rotation.z = 0.41;
-    const meridian = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.01, 6, 32), gilt);
-    meridian.position.copy(globe.position);
-    meridian.rotation.y = Math.PI / 2;
-    const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.18, 0.75, 12), woodMaterial(look.woodDark, 0.5));
-    stand.position.set(4.9, 0.38, -2.9);
-    const globeStand = new THREE.Group();
-    globeStand.add(globe, meridian, stand);
-    root.add(tag(globeStand, "globe"));
-    let spin = 0;
-    animated.push((_, dt) => { spin *= Math.exp(-dt * 0.6); globe.rotation.y += dt * (0.08 + spin); });
-    things.globe = (since) => {
-      if (since === 0) spin = Math.min(spin + 9, 14);
-      return spin > 0.3;
-    };
-    // The grandfather clock between the west shelves, its pendulum swinging.
-    const clock = new THREE.Group();
-    const caseBody = box(0.55, 2.1, 0.38, woodMaterial(look.woodDark, 0.45));
-    caseBody.position.y = 1.05;
-    const hood = box(0.65, 0.12, 0.44, woodMaterial(look.wood, 0.45));
-    hood.position.y = 2.16;
-    const face = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), mat("#efe2c0", 0.6));
-    face.position.set(0.195, 1.8, 0);
-    face.rotation.y = Math.PI / 2;
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.015, 8, 32), gilt);
-    ring.position.copy(face.position);
-    ring.rotation.y = Math.PI / 2;
-    const now = new Date();
-    const hand = (length: number, angle: number) => {
-      const handMesh = box(0.004, length, 0.012, mat("#1a1a1a", 0.5), false);
-      handMesh.geometry.translate(0, length / 2, 0);
-      handMesh.position.set(0.2, 1.8, 0);
-      handMesh.rotation.x = -angle;
-      return handMesh;
-    };
-    const minuteHand = hand(0.16, (now.getMinutes() / 60) * Math.PI * 2);
-    const hourHand = hand(0.11, ((now.getHours() % 12 + now.getMinutes() / 60) / 12) * Math.PI * 2);
-    const glassPane = box(0.02, 0.9, 0.24, mat("#0c0806", 0.2, { transparent: true, opacity: 0.6 }), false);
-    glassPane.position.set(0.19, 0.95, 0);
-    const pendulum = new THREE.Group();
-    const rod = box(0.008, 0.6, 0.008, gilt, false);
-    rod.position.y = -0.3;
-    const bob = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.012, 24), gilt);
-    bob.rotation.z = Math.PI / 2;
-    bob.position.y = -0.62;
-    pendulum.add(rod, bob);
-    pendulum.position.set(0.15, 1.35, 0);
-    clock.add(caseBody, hood, face, ring, minuteHand, hourHand, glassPane, pendulum);
-    clock.position.set(-ROOM_HALF_X + 0.22, 0, -1.4);
-    root.add(tag(clock, "clock"));
-    let swing = 0.18;
-    things.clock = (since) => {
-      if (since === 0) swing = 0.34;
-      return since < 2.6;
-    };
-    animated.push((t, dt) => {
-      swing += (0.18 - swing) * Math.min(1, dt * 0.5);
-      pendulum.rotation.x = Math.sin(t * Math.PI) * swing;
-      const date = new Date();
-      minuteHand.rotation.x = -(date.getMinutes() / 60) * Math.PI * 2;
-      hourHand.rotation.x = -((date.getHours() % 12 + date.getMinutes() / 60) / 12) * Math.PI * 2;
-    });
-    // Book stacks and candle stubs around the room.
-    const stack = (x: number, z: number, count: number, y = 0) => {
-      for (let i = 0; i < count; i++) {
-        const b = box(0.3 - (i % 3) * 0.03, 0.06, 0.22, mat(["#5e1a1a", "#1f3326", "#3b2416", "#6b4a2a"][i % 4], 0.8));
-        b.position.set(x, y + 0.03 + i * 0.06, z);
-        b.rotation.y = (i * 0.37) % 0.8 - 0.4;
-        root.add(b);
-      }
-    };
-    stack(-0.45, -1.05, 3, 0.45);
-    stack(1.9, 1.3, 5);
-    stack(-3.6, 3.9, 4);
-    stack(5.4, -1.0, 6);
-    for (const [x, z] of [[-0.1, -1.4], [5.45, -0.6], [-3.4, 3.95]] as const) {
-      const holder = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.02, 14), gilt);
-      const baseY = x === -0.1 ? 0.46 : 0;
-      holder.position.set(x, baseY + 0.01, z);
-      const c = candle(0.07, "#efe2c0");
-      c.position.set(x, baseY + 0.02, z);
-      root.add(holder, c);
-      flickers.push({ mesh: c.userData.flame, phase: x * 3 + z, base: 1 });
-      addGlow("#ffcf80", 0.35, new THREE.Vector3(x, baseY + 0.13, z), 0.55);
-    }
-  } else if (theme === "matrix") {
-    // A desk of glowing CRTs against the east wall.
-    const desk = box(0.7, 0.05, 2.0, mat("#141a16", 0.5));
-    desk.position.set(ROOM_HALF_X - 0.4, 0.75, -2.6);
-    root.add(desk);
-    for (let i = 0; i < 3; i++) {
-      const crt = box(0.42, 0.38, 0.45, mat("#1a1f1b", 0.6));
-      crt.position.set(ROOM_HALF_X - 0.45, 0.97, -3.25 + i * 0.65);
-      const rain = codeRain(128, 96, 12);
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.28), new THREE.MeshBasicMaterial({ map: rain.texture, toneMapped: false }));
-      face.position.set(ROOM_HALF_X - 0.67, 0.98, -3.25 + i * 0.65);
-      face.rotation.y = -Math.PI / 2;
-      root.add(tag(crt, "crt"), tag(face, "crt"));
-      let next = 0;
-      animated.push((t) => { if (t > next) { next = t + (hacking > 0 ? 0.03 : 0.09); rain.step(); } });
-      animated.push(() => { face.material.color.setScalar(1 + hacking * 1.4); });
-      addGlow("#22ff77", 0.7, face.position.clone().setX(ROOM_HALF_X - 0.75), 0.35);
-    }
-    const crtLight = addLight("#22ff77", 2.2, 5, new THREE.Vector3(ROOM_HALF_X - 1.1, 1.1, -2.6));
-    animated.push((t) => { crtLight.intensity = 2.2 * (1 + hacking * (1.2 + Math.sin(t * 40) * 0.4)); });
-    things.crt = (since) => {
-      hacking = Math.max(0, 1 - since / 1.8);
-      return since < 1.8;
-    };
-    // A red and a blue pill on the coffee table.
-    for (const [x, colour] of [[-0.1, "#ff2a2a"], [0.05, "#2a6bff"]] as const) {
-      const pill = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.03, 4, 8), mat(colour, 0.2, { emissive: colour, emissiveIntensity: 0.6 }));
-      pill.rotation.z = Math.PI / 2;
-      pill.position.set(x, 0.47, -1.45);
-      root.add(pill);
-    }
-  } else if (theme === "cyberpunk") {
-    // Neon tubes along the floor and the ceiling edges, a neon sign and an arcade cabinet.
-    const neon = (colour: string, from: THREE.Vector3, to: THREE.Vector3, parent: THREE.Object3D = root) => {
-      const length = from.distanceTo(to);
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, length, 8), new THREE.MeshBasicMaterial({ color: colour, toneMapped: false }));
-      tube.position.copy(from).lerp(to, 0.5);
-      tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-      parent.add(tube);
-      for (let t = 0.1; t < 1; t += 0.2) addGlow(colour, 0.6, from.clone().lerp(to, t), 0.35, parent);
-    };
-    neon("#ff2fb4", new THREE.Vector3(-ROOM_HALF_X + 0.05, 0.14, -ROOM_HALF_Z + 0.05), new THREE.Vector3(ROOM_HALF_X - 0.05, 0.14, -ROOM_HALF_Z + 0.05));
-    neon("#00f0ff", new THREE.Vector3(-ROOM_HALF_X + 0.05, 0.14, -ROOM_HALF_Z + 0.05), new THREE.Vector3(-ROOM_HALF_X + 0.05, 0.14, ROOM_HALF_Z - 0.05));
-    neon("#00f0ff", new THREE.Vector3(ROOM_HALF_X - 0.05, 0.14, -ROOM_HALF_Z + 0.05), new THREE.Vector3(ROOM_HALF_X - 0.05, 0.14, ROOM_HALF_Z - 0.05));
-    neon("#9b5cff", new THREE.Vector3(-ROOM_HALF_X + 0.1, H - 0.05, -ROOM_HALF_Z + 0.1), new THREE.Vector3(ROOM_HALF_X - 0.1, H - 0.05, -ROOM_HALF_Z + 0.1), ceiling);
-    addLight("#ff2fb4", 2.4, 7, new THREE.Vector3(-3, 0.5, -ROOM_HALF_Z + 0.4));
-    addLight("#00f0ff", 2.4, 7, new THREE.Vector3(-ROOM_HALF_X + 0.4, 0.5, 1.5));
-    const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.5), new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, map: canvasTexture(512, 160, (ctx) => {
-      ctx.font = "italic bold 92px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.shadowBlur = 24; ctx.shadowColor = "#ff2fb4"; ctx.strokeStyle = "#ffd1f0"; ctx.lineWidth = 6;
-      ctx.strokeText("chill", 256, 84); ctx.shadowBlur = 40; ctx.strokeText("chill", 256, 84);
-    }) }));
-    sign.position.set(-2.4, 2.1, ROOM_HALF_Z - 0.04);
-    sign.rotation.y = Math.PI;
-    root.add(sign);
-    animated.push((t) => { sign.material.opacity = Math.random() < 0.01 ? 0.3 : 0.9 + Math.sin(t * 3) * 0.1; });
-    const cabinet = new THREE.Group();
-    const body = box(0.7, 1.8, 0.7, mat("#1a1238", 0.4, { metalness: 0.3 }));
-    body.position.y = 0.9;
-    const arcadeScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.4), new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTexture(128, 100, (ctx) => {
-      ctx.fillStyle = "#05010f"; ctx.fillRect(0, 0, 128, 100);
-      ctx.fillStyle = "#ffe94a"; ctx.beginPath(); ctx.arc(40, 50, 14, 0.6, Math.PI * 2 - 0.6); ctx.lineTo(40, 50); ctx.fill();
-      ctx.fillStyle = "#fff"; for (let x = 66; x < 120; x += 14) ctx.fillRect(x, 48, 4, 4);
-      ctx.fillStyle = "#ff2fb4"; ctx.fillRect(100, 34, 16, 18);
-    }) }));
-    arcadeScreen.position.set(0, 1.35, -0.36);
-    cabinet.add(body, arcadeScreen);
-    cabinet.position.set(4.6, 0, -3.9);
-    cabinet.rotation.y = -0.3;
-    root.add(tag(cabinet, "arcade"));
-    const arcadeGlow = addGlow("#ffe94a", 0.9, new THREE.Vector3(4.5, 1.35, -4.25), 0.3);
-    // Touched, it plays a round: the muncher chases dots across the screen.
-    const idleArcade = arcadeScreen.material.map;
-    const playCanvas = document.createElement("canvas");
-    playCanvas.width = 128; playCanvas.height = 100;
-    const playing = new THREE.CanvasTexture(playCanvas);
-    playing.colorSpace = THREE.SRGBColorSpace;
-    things.arcade = (since) => {
-      const done = since > 3;
-      arcadeScreen.material.map = done ? idleArcade : playing;
-      arcadeGlow.material.opacity = done ? 0.3 : 0.45 + Math.sin(since * 20) * 0.1;
-      if (!done) {
-        const ctx = playCanvas.getContext("2d")!;
-        ctx.fillStyle = "#05010f"; ctx.fillRect(0, 0, 128, 100);
-        const x = (since / 3) * 150 - 10;
-        ctx.fillStyle = "#fff";
-        for (let dot = 10; dot < 128; dot += 14) if (dot > x) ctx.fillRect(dot, 48, 4, 4);
-        const mouth = Math.abs(Math.sin(since * 14)) * 0.7;
-        ctx.fillStyle = "#ffe94a"; ctx.beginPath(); ctx.arc(x, 50, 12, mouth, Math.PI * 2 - mouth); ctx.lineTo(x, 50); ctx.fill();
-        ctx.fillStyle = "#ff2fb4"; ctx.fillRect(x - 40, 38, 16, 18);
-        ctx.fillStyle = "#00f0ff"; ctx.font = "bold 12px monospace"; ctx.fillText(`${Math.floor(since * 330)}`, 6, 14);
-        playing.needsUpdate = true;
-      }
-      arcadeScreen.material.needsUpdate = true;
-      return !done;
-    };
-  } else {
-    // A cat curled up on the rug by the fire, breathing.
-    const cat = new THREE.Group();
-    const fur = mat("#e08a3e", 1);
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 12), fur);
-    body.scale.set(1.25, 0.5, 1);
-    body.position.y = 0.1;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), fur);
-    head.position.set(0.2, 0.1, 0.12);
-    const earL = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.07, 6), fur);
-    earL.position.set(0.22, 0.19, 0.08);
-    const earR = earL.clone();
-    earR.position.set(0.17, 0.18, 0.17);
-    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 8, 20, Math.PI), fur);
-    tail.rotation.x = Math.PI / 2;
-    tail.position.set(0, 0.04, 0);
-    cat.add(body, head, earL, earR, tail);
-    cat.position.set(0.3, 0, -2.6);
-    cat.rotation.y = 0.6;
-    cat.traverse((part) => { part.castShadow = true; part.userData.cat = true; });
-    root.add(tag(cat, "cat"));
-    let purring = 0;
-    animated.push((t) => { body.scale.y = 0.5 + Math.sin(t * (1.6 + purring * 4)) * (0.025 + purring * 0.01); });
-    // Petted, it lifts its head into your hand and its tail curls; little hearts float up.
-    const headRest = head.position.clone();
-    things.cat = (since) => {
-      const k = Math.min(1, since / 2.6);
-      const up = Math.sin(k * Math.PI);
-      purring = up;
-      head.position.set(headRest.x + up * 0.03, headRest.y + up * 0.07, headRest.z);
-      head.rotation.z = up * 0.35 + Math.sin(since * 5) * 0.08 * up;
-      earL.position.y = 0.19 + up * 0.07; earR.position.y = 0.18 + up * 0.07;
-      earL.position.x = 0.22 + up * 0.03; earR.position.x = 0.17 + up * 0.03;
-      tail.rotation.z = Math.sin(since * 6) * 0.35 * up;
-      return since < 2.6;
-    };
-    hearts.push(new THREE.Vector3(0.45, 0.35, -2.5));
-    // A basket of firewood and a guitar against the wall.
-    const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.35, 18, 1, true), mat("#a8794a", 1, { side: THREE.DoubleSide }));
-    basket.position.set(-1.8, 0.175, -4.0);
-    root.add(basket);
-    for (let i = 0; i < 4; i++) {
-      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 8), mat("#5a3a22", 1));
-      log.rotation.z = Math.PI / 2;
-      log.rotation.y = i * 0.5;
-      log.position.set(-1.8, 0.3 + (i % 2) * 0.06, -4.0);
-      root.add(log);
-    }
-    const guitar = new THREE.Group();
-    const guitarBody = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 12), mat("#b5713a", 0.4));
-    guitarBody.scale.set(1, 1.25, 0.3);
-    const neck = box(0.06, 0.65, 0.03, mat("#3a2414", 0.5));
-    neck.position.y = 0.5;
-    guitar.add(guitarBody, neck);
-    const hole = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), mat("#1a0f08", 1));
-    hole.position.set(0, 0.03, 0.061);
-    const strings = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.85), new THREE.MeshBasicMaterial({ color: "#d9d2c0", transparent: true, opacity: 0.25 }));
-    strings.position.set(0, 0.33, 0.066);
-    guitar.add(hole, strings);
-    guitar.position.set(ROOM_HALF_X - 0.22, 0.32, -0.9);
-    guitar.rotation.set(0, -Math.PI / 2, 0.12);
-    root.add(tag(guitar, "guitar"));
-    things.guitar = (since) => {
-      const k = Math.min(1, since / 1.8);
-      guitar.rotation.z = 0.12 + Math.sin(since * 26) * 0.025 * (1 - k);
-      strings.material.opacity = 0.25 + Math.abs(Math.sin(since * 60)) * 0.4 * (1 - k);
-      return since < 1.8;
-    };
-  }
-
-  // Blåhaj on the couch. Clicking it squeaks.
-  const shark = new THREE.Group();
-  const sharkSkin = mat(look.shark, 1);
-  const sharkBody = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), sharkSkin);
-  sharkBody.scale.set(2.2, 0.9, 0.9);
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), mat("#f3f1ec", 1));
-  belly.scale.set(2.0, 0.6, 0.8);
-  belly.position.y = -0.05;
-  const fin = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 8), sharkSkin);
-  fin.position.set(0, 0.17, 0);
-  const tailFin = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 8), sharkSkin);
-  tailFin.rotation.z = Math.PI / 2;
-  tailFin.position.set(0.38, 0.02, 0);
-  shark.add(sharkBody, belly, fin, tailFin);
-  shark.position.set(1.05, 0.68, 0.85);
-  shark.rotation.y = 0.4;
-  shark.traverse((part) => { part.castShadow = true; });
-  root.add(tag(shark, "shark"));
-  animated.push((t) => { if (!playing.has("shark")) shark.rotation.z = Math.sin(t * 0.8) * 0.03; });
-  // Squeezed, it hops and does a little barrel roll.
-  things.shark = (since) => {
-    const k = Math.min(1, since / 0.7);
-    shark.position.y = 0.68 + Math.sin(k * Math.PI) * 0.22;
-    shark.rotation.x = k * Math.PI * 2;
-    if (k >= 1) shark.rotation.x = 0;
-    return k < 1;
+    run.position.set(x, 0, z);
+    run.rotation.y = ry;
+    root.add(run);
+    return run;
   };
-
-
-  // Minecraft: torches, a crafting corner and a creeper; the year-2000 bedroom: a CRT with Messenger on it, a lava lamp, posters.
-  if (theme === "minecraft") {
-    const px = (draw: (ctx: CanvasRenderingContext2D, r: () => number) => void, seed = 1) => {
-      const texture = canvasTexture(16, 16, (ctx) => draw(ctx, seeded(seed)));
-      texture.magFilter = THREE.NearestFilter;
-      texture.minFilter = THREE.NearestFilter;
-      return texture;
-    };
-    const speckle = (ctx: CanvasRenderingContext2D, r: () => number, colours: string[], x0 = 0, y0 = 0, w = 16, h = 16) => {
-      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { ctx.fillStyle = colours[Math.floor(r() * colours.length)]; ctx.fillRect(x, y, 1, 1); }
-    };
-    const PLANK = ["#a07f4f", "#9a7a4a", "#ab8a57", "#8f6f42"];
-    const COBBLE = ["#7f7f7f", "#8f8f8f", "#6e6e6e", "#5d5d5d", "#a0a0a0"];
-    const planks = (ctx: CanvasRenderingContext2D, r: () => number) => {
-      speckle(ctx, r, PLANK);
-      ctx.fillStyle = "#6b5130";
-      for (const y of [3, 7, 11, 15]) ctx.fillRect(0, y, 16, 1);
-      for (const [x, y] of [[5, 0], [12, 4], [3, 8], [10, 12]]) ctx.fillRect(x, y, 1, 3);
-    };
-    const tex = {
-      planks: px(planks, 2),
-      cobble: px((ctx, r) => { speckle(ctx, r, COBBLE); ctx.fillStyle = "#4a4a4a"; for (let i = 0; i < 22; i++) ctx.fillRect(Math.floor(r() * 16), Math.floor(r() * 16), 2, 1); }, 3),
-      craftTop: px((ctx, r) => { speckle(ctx, r, PLANK); ctx.fillStyle = "#5a4126"; ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1); ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16); ctx.fillRect(5, 1, 1, 14); ctx.fillRect(10, 1, 1, 14); ctx.fillRect(1, 5, 14, 1); ctx.fillRect(1, 10, 14, 1); }, 4),
-      craftSide: px((ctx, r) => { planks(ctx, r); ctx.fillStyle = "#5a4126"; ctx.fillRect(0, 0, 16, 3); ctx.fillStyle = "#c6c6c6"; ctx.fillRect(3, 5, 4, 2); ctx.fillRect(4, 7, 2, 5); ctx.fillStyle = "#7a5a32"; ctx.fillRect(10, 5, 1, 8); ctx.fillStyle = "#9a9a9a"; ctx.fillRect(9, 4, 4, 2); }, 5),
-      furnaceSide: px((ctx, r) => speckle(ctx, r, COBBLE), 6),
-      furnaceTop: px((ctx, r) => { speckle(ctx, r, ["#a0a0a0", "#9a9a9a", "#a8a8a8"]); }, 7),
-      furnaceFront: px((ctx, r) => { speckle(ctx, r, COBBLE); ctx.fillStyle = "#1c1c1c"; ctx.fillRect(4, 8, 8, 5); ctx.fillStyle = "#ff9a1a"; ctx.fillRect(5, 10, 6, 3); ctx.fillStyle = "#ffe14a"; ctx.fillRect(6, 11, 4, 2); ctx.fillStyle = "#3a3a3a"; ctx.fillRect(3, 3, 10, 2); }, 8),
-      chestFront: px((ctx, r) => { speckle(ctx, r, ["#a2732d", "#9a6b28", "#ab7c34"]); ctx.fillStyle = "#3a2814"; ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1); ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16); ctx.fillRect(1, 5, 14, 1); ctx.fillStyle = "#d8d8d8"; ctx.fillRect(7, 4, 2, 4); ctx.fillStyle = "#3a3a3a"; ctx.fillRect(7, 6, 2, 1); }, 9),
-      chestSide: px((ctx, r) => { speckle(ctx, r, ["#a2732d", "#9a6b28", "#ab7c34"]); ctx.fillStyle = "#3a2814"; ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1); ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16); ctx.fillRect(1, 5, 14, 1); }, 10),
-      tntSide: px((ctx, r) => { speckle(ctx, r, ["#db441a", "#c93a14", "#e45024"]); ctx.fillStyle = "#e8e8e8"; ctx.fillRect(0, 5, 16, 6); ctx.fillStyle = "#1a1a1a"; for (const [x, w] of [[2, 3], [7, 2], [11, 3]]) ctx.fillRect(x, 6, w, 1); ctx.fillRect(3, 6, 1, 4); ctx.fillRect(7, 6, 1, 4); ctx.fillRect(8, 7, 1, 1); ctx.fillRect(9, 6, 1, 4); ctx.fillRect(12, 6, 1, 4); }, 11),
-      tntTop: px((ctx, r) => { speckle(ctx, r, ["#db441a", "#c93a14"]); ctx.fillStyle = "#9a9a9a"; ctx.fillRect(4, 4, 8, 8); ctx.fillStyle = "#3a3a3a"; ctx.fillRect(7, 7, 2, 2); }, 12),
-      pumpkinFace: px((ctx, r) => { speckle(ctx, r, ["#e3901d", "#d9821a", "#eb9a26"]); ctx.fillStyle = "#ffe14a"; ctx.fillRect(3, 4, 3, 3); ctx.fillRect(10, 4, 3, 3); ctx.fillRect(3, 10, 10, 2); ctx.fillRect(5, 12, 2, 1); ctx.fillRect(9, 12, 2, 1); }, 13),
-      pumpkinSide: px((ctx, r) => { speckle(ctx, r, ["#e3901d", "#d9821a", "#eb9a26"]); ctx.fillStyle = "#b0650f"; for (const x of [3, 8, 13]) ctx.fillRect(x, 0, 1, 16); }, 14),
-      pumpkinTop: px((ctx, r) => { speckle(ctx, r, ["#e3901d", "#d9821a"]); ctx.fillStyle = "#4a7a28"; ctx.fillRect(7, 7, 2, 2); }, 15),
-    };
-    const faceMaterial = (texture: THREE.Texture, glow = 0) => new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, ...(glow ? { emissive: "#ffffff", emissiveMap: texture, emissiveIntensity: glow } : {}) });
-    /** A block: faces in three.js box order (+x, -x, top, bottom, front +z, back -z); `ry` turns its front. */
-    const block = (size: number, faces: THREE.Texture[], x: number, y: number, z: number, ry = 0, glowFront = 0) => {
-      const materials = faces.map((texture, i) => faceMaterial(texture, i === 4 ? glowFront : 0));
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), materials);
-      mesh.position.set(x, y + size / 2, z);
-      mesh.rotation.y = ry;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      root.add(mesh);
-      return mesh;
-    };
-    const t = tex;
-    const toRoom = -Math.PI / 2; // front faces west, off the east wall
-    block(0.62, [t.craftSide, t.craftSide, t.craftTop, t.planks, t.craftSide, t.craftSide], ROOM_HALF_X - 0.36, 0, -3.75, toRoom);
-    block(0.62, [t.furnaceSide, t.furnaceSide, t.furnaceTop, t.furnaceTop, t.furnaceFront, t.furnaceSide], ROOM_HALF_X - 0.36, 0, -3.05, toRoom, 0.35);
-    addGlow("#ff9a3a", 0.6, new THREE.Vector3(ROOM_HALF_X - 0.7, 0.25, -3.05), 0.45);
-    addLight("#ff9a3a", 0.9, 2.5, new THREE.Vector3(ROOM_HALF_X - 0.9, 0.3, -3.05), false, 0.3);
-    block(0.56, [t.chestSide, t.chestSide, t.chestSide, t.chestSide, t.chestFront, t.chestSide], ROOM_HALF_X - 0.36, 0, -2.35, toRoom);
-    // TNT stacked by the north-west corner (it never goes off).
-    const tntFaces = [t.tntSide, t.tntSide, t.tntTop, t.tntTop, t.tntSide, t.tntSide];
-    block(0.5, tntFaces, -3.85, 0, -4.1, 0.1);
-    block(0.5, tntFaces, -3.3, 0, -4.15, -0.05);
-    block(0.5, tntFaces, -3.6, 0.5, -4.1, 0.25);
-    // A jack o'lantern on the mantel.
-    block(0.24, [t.pumpkinSide, t.pumpkinSide, t.pumpkinTop, t.pumpkinTop, t.pumpkinFace, t.pumpkinSide], 0.75, mantelTop, mantelZ, 0, 0.8);
-    addGlow("#ffb347", 0.35, new THREE.Vector3(0.75, mantelTop + 0.12, mantelZ + 0.14), 0.4);
-
-    // Torches: a stick leaning off the wall with a flame cube on top.
-    const stick = mat("#6b5130", 0.9);
-    const torchAt = (x: number, z: number, ry: number) => {
-      const inward = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry));
-      const torch = new THREE.Group();
-      const handle = box(0.05, 0.32, 0.05, stick, false);
-      handle.position.y = 0.16;
-      const flame = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.07), new THREE.MeshBasicMaterial({ color: "#ffd84a", toneMapped: false }));
-      flame.position.y = 0.36;
-      flame.userData.flicker = true;
-      torch.add(handle, flame);
-      torch.position.set(x + inward.x * 0.1, 1.55, z + inward.z * 0.1);
-      torch.rotation.set(0, ry, 0);
-      torch.rotateX(0.35);
-      torch.userData.torch = true;
-      root.add(torch);
-      flickers.push({ mesh: flame, phase: x * 2 + z, base: 1 });
-      const at = new THREE.Vector3(x + inward.x * 0.22, 1.95, z + inward.z * 0.22);
-      addGlow("#ffc35a", 0.7, at, 0.55);
-      addLight("#ffb347", 1.1, 4.5, at, false, 0.18);
-    };
-    torchAt(-2.2, -ROOM_HALF_Z, 0);
-    torchAt(2.2, -ROOM_HALF_Z, 0);
-    torchAt(-2.6, ROOM_HALF_Z, Math.PI);
-    torchAt(2.6, ROOM_HALF_Z, Math.PI);
-    torchAt(-ROOM_HALF_X, -1.3, Math.PI / 2);
-    torchAt(ROOM_HALF_X, -1.0, -Math.PI / 2);
-
-    // A poppy in a flower pot on the coffee table.
-    const pot = box(0.1, 0.09, 0.1, mat("#8a4a2f", 0.9), false);
-    pot.position.set(-0.4, 0.5, -1.05);
-    const stem = box(0.015, 0.12, 0.015, mat("#3f7a28", 0.8), false);
-    stem.position.set(-0.4, 0.6, -1.05);
-    const petals = box(0.06, 0.05, 0.06, mat("#d21f1f", 0.7), false);
-    petals.position.set(-0.4, 0.68, -1.05);
-    root.add(pot, stem, petals);
-
-    // The creeper in the corner: poke it and it hisses and flashes... then thinks better of it.
-    const greens = ["#0da70b", "#5bd35a", "#3e9a3c", "#18b818", "#4fb84c"];
-    const skin = px((ctx, r) => speckle(ctx, r, greens), 21);
-    const face = px((ctx, r) => {
-      speckle(ctx, r, greens);
-      ctx.fillStyle = "#0a0a0a";
-      for (const [x, y, w, h] of [[2, 4, 4, 4], [10, 4, 4, 4], [6, 8, 4, 4], [4, 10, 2, 4], [10, 10, 2, 4]]) ctx.fillRect(x, y, w, h);
-    }, 22);
-    const creeperMaterials: THREE.MeshStandardMaterial[] = [];
-    const part = (w: number, h: number, d: number, front: THREE.Texture, y: number, x = 0, z = 0) => {
-      const faces = [skin, skin, skin, skin, front, skin].map((texture) => {
-        const m = faceMaterial(texture);
-        m.emissive = new THREE.Color("#ffffff");
-        m.emissiveIntensity = 0;
-        creeperMaterials.push(m);
-        return m;
-      });
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), faces);
-      mesh.position.set(x, y, z);
-      mesh.castShadow = true;
-      mesh.userData.creeper = true;
-      return mesh;
-    };
-    const creeper = new THREE.Group();
-    const head = part(0.46, 0.46, 0.46, face, 1.32);
-    const body = part(0.46, 0.7, 0.24, skin, 0.74);
-    for (const [x, z] of [[-0.12, 0.2], [0.12, 0.2], [-0.12, -0.2], [0.12, -0.2]]) creeper.add(part(0.22, 0.4, 0.22, skin, 0.2, x, z));
-    creeper.add(head, body);
-    creeper.position.set(-4.75, 0, -3.75);
-    creeper.rotation.y = 0.55;
-    root.add(tag(creeper, "creeper"));
-    things.creeper = (since) => {
-      const k = Math.min(1, since / 1.5);
-      const flash = Math.sin(since * (8 + k * 30)) > 0.2 ? 0.9 * Math.sin(k * Math.PI) + 0.1 : 0;
-      for (const m of creeperMaterials) m.emissiveIntensity = since < 1.5 ? flash : 0;
-      const swell = since < 1.5 ? 1 + Math.sin(k * Math.PI) * 0.12 : 1;
-      creeper.scale.set(swell, 1 + (swell - 1) * 0.5, swell);
-      return since < 1.5;
-    };
-  } else if (theme === "y2k") {
-    // The computer desk in the north-east corner: a beige CRT with Messenger open.
-    const beige = mat("#e6dfc8", 0.55);
-    const deskTop = box(0.75, 0.05, 1.7, woodMaterial("#d8b98c", 0.6));
-    deskTop.position.set(ROOM_HALF_X - 0.42, 0.74, -2.85);
-    root.add(deskTop);
-    for (const [dx, dz] of [[-0.3, -0.78], [0.3, -0.78], [-0.3, 0.78], [0.3, 0.78]]) {
-      const leg = box(0.04, 0.72, 0.04, mat("#9aa3b5", 0.4, { metalness: 0.6 }), false);
-      leg.position.set(ROOM_HALF_X - 0.42 + dx, 0.36, -2.85 + dz);
-      root.add(leg);
-    }
-    const crt = box(0.48, 0.42, 0.48, beige);
-    crt.position.set(ROOM_HALF_X - 0.36, 0.98, -3.15);
-    const crtBack = box(0.3, 0.3, 0.2, beige);
-    crtBack.position.set(ROOM_HALF_X - 0.12, 0.96, -3.15);
-    const tower = box(0.2, 0.46, 0.46, beige);
-    tower.position.set(ROOM_HALF_X - 0.3, 0.23, -2.35);
-    const keyboard = box(0.18, 0.025, 0.46, beige);
-    keyboard.position.set(ROOM_HALF_X - 0.72, 0.78, -3.1);
-    root.add(crt, crtBack, tower, keyboard);
-    const msn = (nudge: number) => (ctx: CanvasRenderingContext2D) => {
-      const dx = nudge ? Math.round((Math.random() - 0.5) * 10) : 0;
-      ctx.fillStyle = "#3a6ea5"; ctx.fillRect(0, 0, 256, 200);
-      ctx.save();
-      ctx.translate(dx, 0);
-      ctx.fillStyle = "#ffffff"; ctx.fillRect(40, 14, 176, 176);
-      const bar = ctx.createLinearGradient(0, 14, 0, 30);
-      bar.addColorStop(0, "#0997ff"); bar.addColorStop(1, "#0053ee");
-      ctx.fillStyle = bar; ctx.fillRect(40, 14, 176, 16);
-      ctx.fillStyle = "#fff"; ctx.font = "bold 10px Tahoma, Verdana, sans-serif"; ctx.fillText("Y2K Chat", 46, 26);
-      ctx.fillStyle = "#dbe8fb"; ctx.fillRect(40, 30, 176, 26);
-      ctx.fillStyle = "#000"; ctx.font = "bold 10px Tahoma, Verdana, sans-serif"; ctx.fillText(nudge ? "You have just sent a nudge!" : "~*~ me ~*~ (Online)", 46, 46);
-      ctx.fillStyle = "#1f4fa8"; ctx.fillText("Online (4)", 46, 72);
-      const people = ["xX_sk8er_Xx", "~*princess*~", "brb dinner", "DJ Mike 2001"];
-      people.forEach((name, i) => {
-        const y = 88 + i * 18;
-        ctx.fillStyle = i === 2 ? "#f2a31b" : "#2fa82f";
-        ctx.beginPath(); ctx.arc(52, y - 4, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillRect(48, y, 8, 5);
-        ctx.fillStyle = "#000"; ctx.font = "10px Tahoma, Verdana, sans-serif"; ctx.fillText(name, 62, y + 2);
-      });
-      ctx.fillStyle = "#1f4fa8"; ctx.fillText("Offline (12)", 46, 172);
-      ctx.restore();
-      ctx.fillStyle = "#245edb"; ctx.fillRect(0, 186, 256, 14);
-      ctx.fillStyle = "#3c9a3c"; ctx.fillRect(0, 186, 44, 14);
-      ctx.fillStyle = "#fff"; ctx.font = "bold italic 10px Tahoma, sans-serif"; ctx.fillText("start", 8, 197);
-    };
-    const screenCanvas = document.createElement("canvas");
-    screenCanvas.width = 256; screenCanvas.height = 200;
-    msn(0)(screenCanvas.getContext("2d")!);
-    const screenTexture = new THREE.CanvasTexture(screenCanvas);
-    screenTexture.colorSpace = THREE.SRGBColorSpace;
-    const crtFace = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.31), new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }));
-    crtFace.position.set(ROOM_HALF_X - 0.605, 0.99, -3.15);
-    crtFace.rotation.y = -Math.PI / 2;
-    root.add(tag(crtFace, "computer"));
-    addGlow("#7fb2ff", 0.8, new THREE.Vector3(ROOM_HALF_X - 0.75, 0.99, -3.15), 0.3);
-    addLight("#8fb8ff", 0.9, 3, new THREE.Vector3(ROOM_HALF_X - 1.0, 1.0, -3.15));
-    things.computer = (since) => {
-      const busy = since < 1.2;
-      msn(busy ? 1 : 0)(screenCanvas.getContext("2d")!);
-      screenTexture.needsUpdate = true;
-      crt.position.z = -3.15 + (busy ? Math.sin(since * 60) * 0.01 : 0);
-      crtFace.position.z = crt.position.z;
-      return busy;
-    };
-
-    // A lava lamp at the other end of the desk, blobs drifting up and down.
-    const lamp = new THREE.Group();
-    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.12, 16), mat("#b8bfd0", 0.25, { metalness: 0.8 }));
-    lampBase.position.y = 0.06;
-    const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.3, 16), new THREE.MeshStandardMaterial({ color: "#ff5ab8", emissive: "#ff3aa0", emissiveIntensity: 0.6, transparent: true, opacity: 0.55, roughness: 0.1 }));
-    glass.position.y = 0.27;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.06, 16), mat("#b8bfd0", 0.25, { metalness: 0.8 }));
-    cap.position.y = 0.45;
-    lamp.add(lampBase, glass, cap);
-    const blobs = Array.from({ length: 4 }, (_, i) => {
-      const blob = new THREE.Mesh(new THREE.SphereGeometry(0.022 + (i % 2) * 0.008, 12, 10), new THREE.MeshBasicMaterial({ color: "#ffd23a", toneMapped: false }));
-      blob.userData.blob = true;
-      lamp.add(blob);
-      return blob;
-    });
-    lamp.position.set(ROOM_HALF_X - 0.4, 0.765, -2.2);
-    lamp.traverse((p) => { p.userData.lava = true; });
-    root.add(tag(lamp, "lava"));
-    addGlow("#ff6ac8", 0.9, new THREE.Vector3(ROOM_HALF_X - 0.4, 1.05, -2.2), 0.45);
-    addLight("#ff6ac8", 1.0, 3.5, new THREE.Vector3(ROOM_HALF_X - 0.5, 1.15, -2.2));
-    let lavaSpeed = 1;
-    let lavaClock = 0;
-    animated.push((_t, dt) => {
-      lavaClock += dt * lavaSpeed;
-      blobs.forEach((blob, i) => {
-        const k = (Math.sin(lavaClock * (0.35 + i * 0.11) + i * 1.7) + 1) / 2;
-        blob.position.set(Math.sin(lavaClock * 0.5 + i) * 0.012, 0.15 + k * 0.24, Math.cos(lavaClock * 0.4 + i) * 0.012);
-        blob.scale.set(1, 1.1 + Math.sin(lavaClock + i) * 0.25, 1);
-      });
-    });
-    things.lava = (since) => {
-      lavaSpeed = since < 3 ? 1 + (1 - since / 3) * 5 : 1;
-      return since < 3;
-    };
-
-    // An inflatable chair by the west wall.
-    const vinyl = new THREE.MeshPhysicalMaterial({ color: "#b06aff", transparent: true, opacity: 0.72, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
-    const blow = new THREE.Group();
-    const seatRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.14, 14, 28), vinyl);
-    seatRing.rotation.x = Math.PI / 2;
-    seatRing.position.y = 0.16;
-    const seatPad = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 24), vinyl);
-    seatPad.position.y = 0.12;
-    const backRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.13, 14, 28), vinyl);
-    backRing.position.set(0, 0.5, -0.24);
-    backRing.rotation.x = -0.25;
-    for (const s of [-1, 1]) {
-      const arm = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.1, 12, 20), vinyl);
-      arm.position.set(s * 0.36, 0.3, 0);
-      arm.rotation.y = Math.PI / 2;
-      blow.add(arm);
-    }
-    blow.add(seatRing, seatPad, backRing);
-    blow.position.set(-ROOM_HALF_X + 0.7, 0, -1.25);
-    blow.rotation.y = Math.PI / 2;
-    blow.userData.decor = true;
-    root.add(blow);
-
-    // A CD tower against the south wall.
-    const tower2 = new THREE.Group();
-    const spine = box(0.26, 1.25, 0.18, mat("#2a2d3a", 0.4, { metalness: 0.4 }));
-    spine.position.y = 0.625;
-    tower2.add(spine);
-    const cdColours = ["#ff7ad9", "#4fc3ff", "#c8ff5a", "#ffd84a", "#ffffff", "#9b5cff", "#ff9a3a"];
-    for (let i = 0; i < 26; i++) {
-      const cd = box(0.2, 0.035, 0.14, mat(cdColours[(i * 3) % cdColours.length], 0.4), false);
-      cd.position.set(0, 0.08 + i * 0.044, 0.03);
-      tower2.add(cd);
-    }
-    tower2.position.set(3.7, 0, ROOM_HALF_Z - 0.12);
-    tower2.userData.decor = true;
-    root.add(tower2);
-
-    // Posters, a little curled at the corners.
-    const poster = (x: number, y: number, z: number, ry: number, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
-      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat("#ffffff", 0.6, { map: canvasTexture(256, Math.round((256 * h) / w), draw) }));
-      sheet.position.set(x, y, z);
-      sheet.rotation.y = ry;
-      root.add(sheet);
-    };
-    poster(0.9, 1.85, ROOM_HALF_Z - 0.02, Math.PI, 0.7, 0.95, (ctx) => {
-      const g = ctx.createLinearGradient(0, 0, 0, 347);
-      g.addColorStop(0, "#ff7a3a"); g.addColorStop(0.5, "#ff4fa8"); g.addColorStop(1, "#2a3aa8");
-      ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 347);
-      ctx.fillStyle = "#ffe14a"; ctx.beginPath(); ctx.arc(128, 150, 50, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#1a2a6a"; ctx.fillRect(0, 200, 256, 147);
-      ctx.fillStyle = "#3fb8ff";
-      ctx.beginPath(); ctx.moveTo(60, 230); ctx.quadraticCurveTo(120, 150, 200, 210); ctx.quadraticCurveTo(140, 200, 100, 240); ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.font = "italic bold 44px Georgia, serif"; ctx.textAlign = "center"; ctx.fillText("DREAM", 128, 310);
-    });
-    poster(3.0, 1.85, ROOM_HALF_Z - 0.02, Math.PI, 0.8, 0.8, (ctx) => {
-      ctx.fillStyle = "#14102a"; ctx.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 16; i++) { ctx.strokeStyle = i % 2 ? "#ff7ad9" : "#4fc3ff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(128 + Math.cos(i / 16 * Math.PI * 2) * 200, 128 + Math.sin(i / 16 * Math.PI * 2) * 200); ctx.stroke(); }
-      ctx.font = "bold 92px Arial Black, Arial, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      const chrome = ctx.createLinearGradient(0, 90, 0, 170);
-      chrome.addColorStop(0, "#ffffff"); chrome.addColorStop(0.5, "#8fa3c8"); chrome.addColorStop(0.55, "#2a3550"); chrome.addColorStop(1, "#d8e4ff");
-      ctx.fillStyle = chrome; ctx.strokeStyle = "#ff4fa8"; ctx.lineWidth = 4;
-      ctx.strokeText("Y2K", 128, 130); ctx.fillText("Y2K", 128, 130);
-    });
-    poster(ROOM_HALF_X - 0.02, 1.85, 0.1, -Math.PI / 2, 0.6, 0.85, (ctx) => {
-      ctx.fillStyle = "#06140c"; ctx.fillRect(0, 0, 256, 363);
-      ctx.fillStyle = "#7dff6a"; ctx.beginPath(); ctx.ellipse(128, 150, 70, 92, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#000";
-      for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(128 + s * 32, 150, 22, 36, s * 0.5, 0, Math.PI * 2); ctx.fill(); }
-      ctx.fillStyle = "#7dff6a"; ctx.font = "bold 26px Courier New, monospace"; ctx.textAlign = "center"; ctx.fillText("THEY ARE", 128, 290); ctx.fillText("OUT THERE", 128, 322);
-    });
-
-    // Glow-in-the-dark stars on the ceiling.
-    const starTexture = canvasTexture(64, 64, (ctx) => {
-      ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 64, 64);
-      ctx.fillStyle = "#cfffd8"; ctx.beginPath();
-      for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2 - Math.PI / 2; const d = k % 2 ? 11 : 28; ctx.lineTo(32 + Math.cos(a) * d, 32 + Math.sin(a) * d); }
-      ctx.fill();
-    });
-    const starRand = seeded(77);
-    for (let i = 0; i < 30; i++) {
-      const star = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), new THREE.MeshBasicMaterial({ map: starTexture, color: "#b8ffcc", transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-      star.rotation.x = Math.PI / 2;
-      star.rotation.z = starRand() * Math.PI;
-      star.position.set((starRand() - 0.5) * (ROOM_HALF_X * 2 - 1), H - 0.02, (starRand() - 0.5) * (ROOM_HALF_Z * 2 - 1));
-      star.userData.star = true;
-      ceiling.add(star);
+  const south = units(3.8, -ROOM_HALF_X + 1.9, ROOM_HALF_Z - 0.3, Math.PI);
+  units(2.0, -ROOM_HALF_X + 0.3, ROOM_HALF_Z - 1.6, Math.PI / 2);
+  // The sink under a shelf of jars, the hob, a kettle and a bowl of lemons.
+  const sink = box(0.62, 0.04, 0.42, mat("#9aa3aa", 0.2, { metalness: 0.7 }), false);
+  sink.position.set(-0.6, 0.915, 0);
+  const tap = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.012, 6, 14, Math.PI), chromeKitchen);
+  tap.position.set(-0.6, 0.95, 0.2);
+  const hob = box(0.62, 0.015, 0.5, mat("#111214", 0.2), false);
+  hob.position.set(0.9, 0.935, 0);
+  south.add(sink, tap, hob);
+  for (const [dx, dz] of [[-0.15, -0.12], [0.15, -0.12], [-0.15, 0.12], [0.15, 0.12]]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.008, 6, 20), mat("#3a3a3e", 0.4));
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0.9 + dx, 0.945, dz);
+    south.add(ring);
+  }
+  const kettle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.2, 16), mat(look.pillows[0], 0.4));
+  kettle.position.set(0.9 - 0.15, 1.04, -0.12);
+  south.add(kettle);
+  // Upper cupboards along the south wall, open shelves of jars and plates on the west.
+  const uppers = new THREE.Group();
+  for (let u = -1.6; u <= 1.61; u += 0.8) {
+    const door = box(0.78, 0.7, 0.34, cabinets);
+    door.position.set(-ROOM_HALF_X + 1.9 + u, 1.85, ROOM_HALF_Z - 0.17);
+    uppers.add(door);
+  }
+  const shelfBoard = woodMaterial(look.wood, 0.6);
+  for (const y of [1.55, 1.95]) {
+    const board = box(0.26, 0.04, 1.6, shelfBoard, false);
+    board.position.set(-ROOM_HALF_X + 0.13, y, ROOM_HALF_Z - 1.6);
+    uppers.add(board);
+    for (let i = 0; i < 6; i++) {
+      const jar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.14, 12), mat(["#e6b86a", "#c44a3a", "#f3e7c9", "#5a7d4f"][i % 4], 0.4, { transparent: true, opacity: 0.85 }));
+      jar.position.set(-ROOM_HALF_X + 0.13, y + 0.09, ROOM_HALF_Z - 2.3 + i * 0.27);
+      uppers.add(jar);
     }
   }
-
-  // Zombie: a boarded-up hideout. Planks over the window (something knocks on them), toxic barrels, supplies, a dying bulb.
-  if (theme === "zombie") {
-    const plank = woodMaterial("#6b5638", 0.85, [0.4, 2]);
-    const nail = mat("#8a8a80", 0.4, { metalness: 0.8 });
-    const boards = new THREE.Group();
-    for (const [y, tilt, length] of [[2.15, 0.12, 2.5], [1.6, -0.08, 2.45], [1.15, 0.18, 2.5]] as const) {
-      const board = box(0.04, 0.2, length, plank);
-      board.position.set(0, y, 0);
-      board.rotation.x = tilt;
-      board.userData.board = true;
-      boards.add(board);
-      for (const end of [-1, 1]) {
-        const head = box(0.012, 0.025, 0.025, nail, false);
-        head.position.set(-0.025, y + end * Math.sin(tilt) * (length / 2 - 0.12), end * Math.cos(tilt) * (length / 2 - 0.12));
-        head.userData.board = true;
-        boards.add(head);
-      }
-    }
-    boards.position.set(ROOM_HALF_X - 0.12, 0, windowZ);
-    root.add(tag(boards, "boards"));
-
-    // Shapes shambling past down in the street.
-    const silhouette = canvasTexture(64, 128, (ctx) => {
-      ctx.fillStyle = "#020302";
-      ctx.beginPath(); ctx.arc(30, 18, 11, 0, Math.PI * 2); ctx.fill();
-      ctx.fillRect(20, 28, 20, 50);
-      ctx.save(); ctx.translate(36, 36); ctx.rotate(-1.2); ctx.fillRect(0, -4, 32, 8); ctx.restore();
-      ctx.save(); ctx.translate(24, 40); ctx.rotate(-1.35); ctx.fillRect(0, -4, 30, 8); ctx.restore();
-      ctx.fillRect(21, 76, 8, 50); ctx.save(); ctx.translate(34, 76); ctx.rotate(0.2); ctx.fillRect(0, 0, 8, 50); ctx.restore();
-    });
-    for (let i = 0; i < 3; i++) {
-      const walker = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.32), new THREE.MeshBasicMaterial({ map: silhouette, transparent: true, depthWrite: false }));
-      walker.rotation.y = -Math.PI / 2;
-      walker.userData.walker = true;
-      root.add(walker);
-      const speed = 0.018 + i * 0.006;
-      animated.push((t) => {
-        const l = (t * speed + i * 0.37) % 1;
-        walker.position.set(ROOM_HALF_X - 0.014, 1.12 + Math.abs(Math.sin(t * 2.2 + i)) * 0.015 + i * 0.05, windowZ + 1.05 - l * 2.1);
-        walker.rotation.z = Math.sin(t * 2.2 + i) * 0.08;
-        walker.material.opacity = Math.min(1, l * 8, (1 - l) * 8) * 0.9;
-      });
-    }
-
-    // Knock on the boards and something answers: a face at the glass, hands slapping, the planks rattling.
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.62), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, map: canvasTexture(128, 144, (ctx) => {
-      const skin = ctx.createRadialGradient(64, 66, 10, 64, 70, 64);
-      skin.addColorStop(0, "#8fa070"); skin.addColorStop(1, "#4a5a3a");
-      ctx.fillStyle = skin; ctx.beginPath(); ctx.ellipse(64, 72, 50, 64, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#1a1a10";
-      for (const ex of [42, 86]) { ctx.beginPath(); ctx.ellipse(ex, 60, 13, 10, 0, 0, Math.PI * 2); ctx.fill(); }
-      ctx.fillStyle = "#e8e070";
-      for (const ex of [44, 84]) { ctx.beginPath(); ctx.arc(ex, 61, 3, 0, Math.PI * 2); ctx.fill(); }
-      ctx.fillStyle = "#200a06"; ctx.beginPath(); ctx.ellipse(64, 108, 20, 14, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = "#c8c0a0"; for (let k = 0; k < 5; k++) ctx.fillRect(50 + k * 6, 96, 4, 6);
-      ctx.fillStyle = "rgba(40,50,20,0.5)"; ctx.beginPath(); ctx.arc(92, 88, 9, 0, Math.PI * 2); ctx.fill();
-    }) }));
-    face.rotation.y = -Math.PI / 2;
-    face.position.set(ROOM_HALF_X - 0.016, 1.55, windowZ - 0.3);
-    face.userData.face = true;
-    root.add(face);
-    const handTexture = canvasTexture(96, 128, (ctx) => {
-      ctx.fillStyle = "#6f8256";
-      ctx.beginPath(); ctx.roundRect(24, 50, 48, 56, 14); ctx.fill();
-      for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.roundRect(24 + k * 12.5, 6 + Math.abs(k - 1.5) * 6, 10, 52, 5); ctx.fill(); }
-      ctx.beginPath(); ctx.roundRect(4, 60, 26, 10, 5); ctx.fill();
-      ctx.fillStyle = "#2a2a1a"; for (let k = 0; k < 4; k++) ctx.fillRect(26 + k * 12.5, 8 + Math.abs(k - 1.5) * 6, 6, 5);
-      ctx.fillRect(24, 100, 48, 28);
-    });
-    const hands = [-1, 1].map((side) => {
-      const hand = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.34), new THREE.MeshBasicMaterial({ map: handTexture, transparent: true, opacity: 0, depthWrite: false }));
-      hand.rotation.y = -Math.PI / 2;
-      hand.position.set(ROOM_HALF_X - 0.017, 1.75, windowZ - 0.3 + side * 0.45);
-      hand.userData.hand = true;
-      root.add(hand);
-      return hand;
-    });
-    const boardRest = boards.children.map((child) => child.rotation.x);
-    things.boards = (since) => {
-      const k = since / 2.6;
-      const show = since < 2.6 ? Math.min(1, since / 0.25, (2.6 - since) / 0.5) : 0;
-      face.material.opacity = show;
-      face.position.y = 1.5 + Math.sin(since * 3) * 0.04;
-      hands.forEach((hand, i) => {
-        const slap = Math.max(0, Math.sin(since * 9 + i * Math.PI));
-        hand.material.opacity = show;
-        hand.position.y = 1.7 + slap * 0.12;
-      });
-      boards.children.forEach((child, i) => { child.rotation.x = boardRest[i] + (since < 2.2 ? Math.sin(since * 40 + i) * 0.02 * (1 - k) : 0); });
-      return since < 2.6;
-    };
-
-    // Toxic barrels in the north-east corner, one tipped over and leaking.
-    const drum = mat("#d8b020", 0.55, { metalness: 0.35 });
-    const ooze = new THREE.MeshStandardMaterial({ color: "#9ad53b", emissive: "#9ad53b", emissiveIntensity: 0.9, roughness: 0.2 });
-    const barrel = (x: number, z: number, tipped = false) => {
-      const group = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.85, 20), drum);
-      body.castShadow = true;
-      const lid = new THREE.Mesh(new THREE.CircleGeometry(0.27, 20), ooze);
-      lid.rotation.x = -Math.PI / 2;
-      lid.position.y = 0.43;
-      group.add(body, lid);
-      for (const y of [-0.25, 0.25]) {
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.015, 6, 24), mat("#2a2a20", 0.5, { metalness: 0.6 }));
-        hoop.rotation.x = Math.PI / 2;
-        hoop.position.y = y;
-        group.add(hoop);
-      }
-      group.position.set(x, tipped ? 0.28 : 0.425, z);
-      if (tipped) group.rotation.z = Math.PI / 2;
-      group.userData.barrel = true;
-      root.add(group);
-    };
-    barrel(5.35, -3.75);
-    barrel(4.75, -3.95);
-    barrel(4.55, -3.1, true);
-    const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.55, 24), ooze);
-    puddle.rotation.x = -Math.PI / 2;
-    puddle.scale.set(1.3, 0.8, 1);
-    puddle.position.set(4.0, 0.008, -3.0);
-    puddle.userData.puddle = true;
-    root.add(puddle);
-    addGlow("#9ad53b", 1.4, new THREE.Vector3(4.6, 0.4, -3.4), 0.4);
-    const toxicLight = addLight("#9ad53b", 1.4, 4, new THREE.Vector3(4.4, 0.6, -3.2));
-    animated.push((t) => { toxicLight.intensity = 1.2 + Math.sin(t * 1.3) * 0.25; ooze.emissiveIntensity = 0.75 + Math.sin(t * 1.3) * 0.2; });
-
-    // Supply crates and tinned food by the hearth.
-    const stencil = canvasTexture(128, 128, (ctx) => {
-      ctx.fillStyle = "#7a6440"; ctx.fillRect(0, 0, 128, 128);
-      ctx.fillStyle = "#5e4c30"; for (const y of [0, 42, 85]) ctx.fillRect(0, y, 128, 3);
-      ctx.strokeStyle = "#4a3a24"; ctx.lineWidth = 6; ctx.strokeRect(3, 3, 122, 122);
-      ctx.fillStyle = "rgba(20,20,10,0.75)"; ctx.font = "bold 20px 'Courier New', monospace"; ctx.textAlign = "center";
-      ctx.fillText("SUPPLIES", 64, 60); ctx.font = "bold 14px 'Courier New', monospace"; ctx.fillText("DO NOT OPEN", 64, 82);
-    });
-    const crateMaterial = mat("#ffffff", 0.9, { map: stencil });
-    for (const [x, y, z, ry, s] of [[-3.7, 0, -4.05, 0.1, 0.6], [-3.05, 0, -4.1, -0.15, 0.55], [-3.45, 0.6, -4.05, 0.3, 0.5]] as const) {
-      const crate = box(s, s, s, crateMaterial);
-      crate.position.set(x, y + s / 2, z);
-      crate.rotation.y = ry;
-      root.add(crate);
-    }
-    const tin = mat("#b8b8a8", 0.35, { metalness: 0.7 });
-    const label = mat("#8e3a1a", 0.8);
-    for (let i = 0; i < 5; i++) {
-      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.11, 12), i % 2 ? label : tin);
-      can.position.set(-3.6 + (i % 3) * 0.1, 1.155 + (i > 2 ? 0.11 : 0), -4.05 + (i > 2 ? 0.05 : 0));
-      root.add(can);
-    }
-
-    // The count of days and a warning, sprayed on the south wall.
-    const spray = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ transparent: true, map: canvasTexture(320, 160, (ctx) => {
-      ctx.strokeStyle = "rgba(160,30,20,0.9)"; ctx.fillStyle = "rgba(160,30,20,0.9)"; ctx.lineWidth = 5; ctx.lineCap = "round";
-      ctx.font = "bold 44px 'Special Elite', 'Courier New', monospace"; ctx.fillText("STAY QUIET", 12, 52);
-      for (let g = 0; g < 4; g++) {
-        for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(20 + g * 70 + k * 11, 80); ctx.lineTo(18 + g * 70 + k * 11, 140); ctx.stroke(); }
-        ctx.beginPath(); ctx.moveTo(12 + g * 70, 130); ctx.lineTo(66 + g * 70, 88); ctx.stroke();
-      }
-    }) }));
-    spray.position.set(1.4, 1.7, ROOM_HALF_Z - 0.02);
-    spray.rotation.y = Math.PI;
-    root.add(spray);
-
-    // A bare bulb on its wire that can't decide whether to stay on.
-    const wire = box(0.01, 0.55, 0.01, mat("#111", 0.8), false);
-    wire.position.set(2.4, H - 0.275, -0.3);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), new THREE.MeshBasicMaterial({ color: "#f2e6a0", toneMapped: false }));
-    bulb.position.set(2.4, H - 0.6, -0.3);
-    bulb.userData.bulb = true;
-    ceiling.add(wire, bulb);
-    const bulbLight = addLight("#e8d890", 2.0, 7, new THREE.Vector3(2.4, H - 0.7, -0.3));
-    let off = 0;
-    animated.push((_t, dt) => {
-      off = Math.max(0, off - dt);
-      if (off === 0 && Math.random() < dt * 0.6) off = 0.05 + Math.random() * 0.25;
-      const on = off > 0 ? (Math.random() < 0.3 ? 0.4 : 0) : 1;
-      bulbLight.intensity = 2.0 * on;
-      bulb.material.color.setScalar(0.25 + on * 0.75);
-    });
+  ceiling.add(uppers);
+  // The fridge at the end of the run: open it.
+  const fridgeBody = new THREE.Group();
+  const fridgeWhite = mat(darkRoom ? "#55585e" : "#eef0ee", 0.3);
+  const fridgeBox = box(0.8, 1.9, 0.68, fridgeWhite);
+  fridgeBox.position.y = 0.95;
+  const inside = box(0.72, 1.8, 0.02, mat("#fffbe8", 1, { emissive: "#fff6d8", emissiveIntensity: 0 }), false);
+  inside.position.set(0, 0.95, -0.33);
+  const hinge = new THREE.Group();
+  hinge.position.set(0.4, 0, -0.35);
+  const door = box(0.8, 1.86, 0.05, fridgeWhite);
+  door.position.set(-0.4, 0.95, -0.025);
+  const pull = box(0.03, 0.5, 0.04, chromeKitchen, false);
+  pull.position.set(-0.72, 1.15, -0.07);
+  hinge.add(door, pull);
+  for (let i = 0; i < 5; i++) {
+    const magnet = box(0.07, 0.07, 0.01, mat(look.fairy[i % look.fairy.length], 0.5), false);
+    magnet.position.set(-0.6 + (i % 3) * 0.17, 1.35 + Math.floor(i / 3) * 0.16, -0.055);
+    hinge.add(magnet);
   }
+  fridgeBody.add(fridgeBox, inside, hinge);
+  fridgeBody.position.set(-3.78, 0, ROOM_HALF_Z - 0.36);
+  root.add(tag(fridgeBody, "fridge"));
+  const fridgeLight = addLight("#fff6d8", 0, 2.5, new THREE.Vector3(-3.78, 1.1, ROOM_HALF_Z - 0.9));
+  things.fridge = (since) => {
+    const open = since < 0.4 ? since / 0.4 : since < 1.8 ? 1 : Math.max(0, 1 - (since - 1.8) / 0.3);
+    hinge.rotation.y = -open * 1.6;
+    (inside.material as THREE.MeshStandardMaterial).emissiveIntensity = open * 0.9;
+    fridgeLight.intensity = open * 1.2;
+    return since < 2.1;
+  };
+  // A coffee machine on the counter: make a cup.
+  const machine = new THREE.Group();
+  const machineBody = box(0.26, 0.36, 0.3, mat(darkRoom ? "#1a1a1d" : "#2d2d30", 0.35));
+  machineBody.position.y = 0.18;
+  const carafe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.14, 14), mat("#4a2c1a", 0.1, { transparent: true, opacity: 0.75 }));
+  carafe.position.set(0, 0.08, -0.12);
+  const brewLight = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: "#ff5a3a", toneMapped: false }));
+  brewLight.position.set(0.08, 0.3, -0.155);
+  machine.add(machineBody, carafe, brewLight);
+  machine.position.set(-4.65, 0.93, ROOM_HALF_Z - 0.32);
+  machine.rotation.y = Math.PI;
+  root.add(tag(machine, "coffee"));
+  const coffeeSteam: THREE.Sprite[] = [];
+  for (let i = 0; i < 4; i++) {
+    const puff = addGlow("#ffffff", 0.1, new THREE.Vector3(-4.65, 1.4, ROOM_HALF_Z - 0.32), 0);
+    puff.material.blending = THREE.NormalBlending;
+    puff.material.alphaMap = glow;
+    puff.material.map = null;
+    coffeeSteam.push(puff);
+  }
+  things.coffee = (since) => {
+    brewLight.material.color.set(since < 2.4 ? (Math.sin(since * 12) > 0 ? "#ff5a3a" : "#5a1a10") : "#ff5a3a");
+    coffeeSteam.forEach((puff, i) => {
+      const l = (since * 0.6 + i / 4) % 1;
+      puff.position.set(-4.65 + Math.sin(since * 2 + i) * 0.03, 1.32 + l * 0.45, ROOM_HALF_Z - 0.38);
+      puff.scale.setScalar(0.06 + l * 0.16);
+      puff.material.opacity = since < 2.6 ? 0.3 * Math.sin(l * Math.PI) : 0;
+    });
+    return since < 2.7;
+  };
+  // The bar: a counter to lean on, stools along the room side, a bowl of fruit and glasses.
+  const bar = new THREE.Group();
+  const barBody = box(2.8, 0.98, 0.6, cabinets);
+  barBody.position.y = 0.49;
+  const barTop = box(2.95, 0.06, 0.88, woodMaterial(look.wood, 0.4, [2, 0.6]));
+  barTop.position.set(0, 1.01, -0.12);
+  bar.add(barBody, barTop);
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat(look.pillows[1], 0.5, { side: THREE.DoubleSide }));
+  bowl.position.set(-0.7, 1.19, -0.1);
+  bar.add(bowl);
+  for (let i = 0; i < 5; i++) {
+    const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), mat(["#f2c94c", "#e05a47", "#7bb04a"][i % 3], 0.7));
+    fruit.position.set(-0.7 + Math.sin(i * 1.3) * 0.07, 1.1 + (i > 2 ? 0.06 : 0), -0.1 + Math.cos(i * 1.3) * 0.07);
+    bar.add(fruit);
+  }
+  for (const [x, colour] of [[0.4, "#bfe3ff"], [0.6, "#e6b86a"], [0.9, "#bfe3ff"]] as const) {
+    const glassCup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.12, 12), mat(colour, 0.1, { transparent: true, opacity: 0.55 }));
+    glassCup.position.set(x, 1.1, -0.25);
+    bar.add(glassCup);
+  }
+  bar.position.set(LOUNGE_BAR.x, 0, LOUNGE_BAR.z);
+  root.add(bar);
+  const stoolTop = fabric(look.pillows[2], { sheen: 0.6 });
+  for (const seat of LOUNGE_SEATS.filter((s) => s.id.startsWith("bar-"))) {
+    const stool = new THREE.Group();
+    const top = cushion(0.4, 0.08, 0.4, stoolTop, 0.04);
+    top.position.y = 0.72;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.68, 8), chromeKitchen);
+    post.position.y = 0.36;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.012, 6, 20), chromeKitchen);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.3;
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.03, 18), chromeKitchen);
+    foot.position.y = 0.015;
+    stool.add(top, post, ring, foot);
+    stool.position.set(seat.x, 0, seat.z);
+    tagSeat(stool, seat.id);
+    root.add(stool);
+  }
+  // Three little pendants over the bar, on the ceiling light's switch.
+  for (const x of [-1, 0, 1]) {
+    const px = LOUNGE_BAR.x + x * 0.95;
+    const cord = box(0.008, 0.95, 0.008, mat("#111"), false);
+    cord.position.set(px, H - 0.475, LOUNGE_BAR.z - 0.1);
+    const shadeMaterial = mat(look.trim, 0.5, { side: THREE.DoubleSide, emissive: look.lamp, emissiveIntensity: 0.3 });
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.18, 18, 1, true), shadeMaterial);
+    shade.position.set(px, H - 1.0, LOUNGE_BAR.z - 0.1);
+    ceiling.add(cord, tag(shade, "pendant"));
+    const barGlow = addGlow(look.lamp, 0.7, new THREE.Vector3(px, H - 1.08, LOUNGE_BAR.z - 0.1), 0.4, ceiling);
+    onSwitch("pendant", (k) => { shadeMaterial.emissiveIntensity = 0.02 + 0.28 * k; barGlow.material.opacity = 0.4 * k; barGlow.visible = k > 0.01; });
+  }
+  const barLight = addLight(look.lamp, 1.4, 4.5, new THREE.Vector3(LOUNGE_BAR.x, H - 1.2, LOUNGE_BAR.z));
+  onSwitch("pendant", (k) => { barLight.intensity = 1.4 * k; });
 
-  // Star Wars: a starship's lounge. Holochess in one corner, an astromech that talks back in the other,
-  // two sabers on the wall, cargo, a console and light strips along the deck.
-  if (theme === "galaxy") {
-    const metal = (colour: string, rough = 0.45) => mat(colour, rough, { metalness: 0.6 });
-    const lit = (colour: string) => new THREE.MeshBasicMaterial({ color: colour, toneMapped: false });
-
-    // Light strips low along the walls and two down the ceiling.
-    for (const [width, x, z, ry] of walls) {
-      const inward = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry));
-      const strip = box(width - 0.4, 0.02, 0.015, lit("#7fc8ff"), false);
-      strip.position.set(x + inward.x * 0.05, 0.16, z + inward.z * 0.05);
-      strip.rotation.y = ry;
-      root.add(strip);
+  // The music corner in the south-east: a record player on its cabinet, speakers, crates of records, a little dance floor.
+  const records = new THREE.Group();
+  const cabinet = box(1.6, 0.6, 0.52, woodMaterial(look.woodDark, 0.55));
+  cabinet.position.y = 0.3;
+  records.add(cabinet);
+  for (const dx of [-0.4, 0.4]) {
+    const front = box(0.74, 0.5, 0.01, woodMaterial(look.wood, 0.6), false);
+    front.position.set(dx, 0.3, -0.265);
+    records.add(front);
+  }
+  const plinth = box(0.46, 0.08, 0.36, woodMaterial(look.wood, 0.45));
+  plinth.position.set(-0.3, 0.64, 0);
+  const platter = new THREE.Group();
+  platter.position.set(-0.33, 0.69, 0);
+  const vinyl = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.008, 32), mat("#0d0d0f", 0.25));
+  const label = new THREE.Mesh(new THREE.CircleGeometry(0.05, 20), mat("#ffffff", 0.8, {
+    map: canvasTexture(64, 64, (ctx) => { ctx.fillStyle = look.pillows[0]; ctx.fillRect(0, 0, 64, 64); ctx.fillStyle = "#ffffff"; ctx.fillRect(10, 28, 44, 4); ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(32, 32, 3, 0, Math.PI * 2); ctx.fill(); }),
+  }));
+  label.rotation.x = -Math.PI / 2;
+  label.position.y = 0.005;
+  platter.add(vinyl, label);
+  const arm = box(0.02, 0.02, 0.22, chromeKitchen, false);
+  arm.position.set(-0.13, 0.72, 0.03);
+  arm.rotation.y = 0.35;
+  const receiver = box(0.5, 0.14, 0.34, mat("#1d1d20", 0.4));
+  receiver.position.set(0.38, 0.67, 0);
+  const dial = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.05), new THREE.MeshBasicMaterial({ color: "#ffb35c", toneMapped: false }));
+  dial.position.set(0.38, 0.68, -0.171);
+  dial.rotation.y = Math.PI;
+  records.add(plinth, platter, arm, receiver, dial);
+  records.position.set(LOUNGE_RECORDS.x, 0, LOUNGE_RECORDS.z);
+  records.rotation.y = Math.PI;
+  root.add(tag(records, "record"));
+  let spinning = 0;
+  animated.push((_, dt) => { platter.rotation.y += dt * (0.4 + spinning * 3.1); });
+  things.record = (since) => {
+    spinning = since < 5 ? Math.min(1, since * 2) : Math.max(0, 1 - (since - 5) * 2);
+    return since < 5.5;
+  };
+  // Speakers either side, woofers to the room.
+  for (const dx of [-1.17, 1.18]) {
+    const speaker = new THREE.Group();
+    const cab = box(0.42, 1.0, 0.4, woodMaterial(look.woodDark, 0.6));
+    cab.position.y = 0.5;
+    speaker.add(cab);
+    for (const [y, r] of [[0.72, 0.07], [0.38, 0.14]] as const) {
+      const cone = new THREE.Mesh(new THREE.CircleGeometry(r, 24), mat("#151517", 0.6));
+      cone.position.set(0, y, -0.205);
+      cone.rotation.y = Math.PI;
+      speaker.add(cone);
     }
-    for (const z of [-2.2, 1.7]) {
-      const strip = box(W - 1.4, 0.02, 0.06, lit("#cfe6ff"), false);
-      strip.position.set(0, H - 0.26, z);
-      ceiling.add(strip);
+    speaker.position.set(LOUNGE_RECORDS.x + dx, 0, LOUNGE_RECORDS.z + 0.02);
+    speaker.rotation.y = Math.PI;
+    root.add(speaker);
+  }
+  // Crates of records by the wall.
+  const crate = new THREE.Group();
+  const crateWood = woodMaterial(look.wood, 0.7);
+  const crateBottom = box(0.5, 0.04, 0.5, crateWood);
+  crateBottom.position.y = 0.02;
+  crate.add(crateBottom);
+  for (const [w, d, x, z] of [[0.5, 0.03, 0, -0.24], [0.5, 0.03, 0, 0.24], [0.03, 0.5, -0.24, 0], [0.03, 0.5, 0.24, 0]] as const) {
+    const side = box(w, 0.32, d, crateWood);
+    side.position.set(x, 0.16, z);
+    crate.add(side);
+  }
+  for (let i = 0; i < 12; i++) {
+    const sleeve = box(0.31, 0.31, 0.008, mat([...look.fairy, ...look.pillows][i % 7], 0.7), false);
+    sleeve.position.set(0, 0.2, -0.2 + i * 0.035);
+    sleeve.rotation.x = -0.15 + (i % 3) * 0.05;
+    crate.add(sleeve);
+  }
+  crate.position.set(6.88, 0, 5.58);
+  crate.rotation.y = 0.2;
+  root.add(crate);
+  // Sleeves framed on the wall over the player.
+  const sleeveArt = (seed: number) => canvasTexture(96, 96, (ctx) => {
+    const r = seeded(seed);
+    const palette = [...look.fairy, ...look.pillows];
+    ctx.fillStyle = palette[Math.floor(r() * palette.length)];
+    ctx.fillRect(0, 0, 96, 96);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = palette[Math.floor(r() * palette.length)];
+      if (r() < 0.5) { ctx.beginPath(); ctx.arc(r() * 96, r() * 96, 10 + r() * 30, 0, Math.PI * 2); ctx.fill(); } else ctx.fillRect(r() * 80, r() * 80, 10 + r() * 40, 6 + r() * 30);
     }
+  });
+  for (const [i, dx] of [-0.75, -0.25, 0.25, 0.75].entries()) {
+    const art = new THREE.Mesh(new THREE.PlaneGeometry(0.31, 0.31), mat("#ffffff", 0.8, { map: sleeveArt(40 + i * 3) }));
+    art.position.set(LOUNGE_RECORDS.x + dx, 1.65 + (i % 2) * 0.12, ROOM_HALF_Z - 0.02);
+    art.rotation.y = Math.PI;
+    root.add(art);
+  }
+  // The dance floor: a round rug in rings of the fairy lights' colours.
+  const danceRug = new THREE.Mesh(new THREE.CircleGeometry(0.95, 48), mat("#ffffff", 1, {
+    map: canvasTexture(256, 256, (ctx) => {
+      const colours = [...look.fairy, look.rug[0]];
+      for (let ring = 0; ring < 6; ring++) {
+        ctx.fillStyle = colours[ring % colours.length];
+        ctx.beginPath(); ctx.arc(128, 128, 128 - ring * 20, 0, Math.PI * 2); ctx.fill();
+      }
+    }),
+  }));
+  danceRug.rotation.x = -Math.PI / 2;
+  danceRug.position.set(LOUNGE_RECORDS.x, 0.007, 4.3);
+  danceRug.receiveShadow = true;
+  danceRug.userData.floor = true;
+  root.add(danceRug);
+  armchair("listen-1", -seatById("listen-1")!.facing);
+  armchair("listen-2", -seatById("listen-2")!.facing);
+  // A lamp by the speakers, on the reading lamp's switch, and the receiver's dial glowing.
+  floorLamp(3.15, 5.55, "lamp-reading");
+  addGlow("#ffb35c", 0.5, new THREE.Vector3(LOUNGE_RECORDS.x - 0.38, 0.7, LOUNGE_RECORDS.z - 0.2), 0.35);
 
-    // Holochess in the north-east corner: a round board on a pedestal, four little holograms on it.
-    const chessAt = new THREE.Vector3(4.75, 0, -2.75);
-    const chess = new THREE.Group();
-    chess.position.copy(chessAt);
-    const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, 0.5, 24), metal("#4a4f5a"));
-    pedestal.position.y = 0.25;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.5, 0.07, 40), metal("#5d6470", 0.35));
-    rim.position.y = 0.535;
-    pedestal.castShadow = rim.castShadow = true;
-    const boardFace = new THREE.Mesh(new THREE.CircleGeometry(0.48, 48), new THREE.MeshBasicMaterial({ toneMapped: false, color: "#9a9a9a", map: canvasTexture(256, 256, (ctx) => {
-      ctx.fillStyle = "#0d1014";
-      ctx.fillRect(0, 0, 256, 256);
-      ctx.translate(128, 128);
-      for (const [r0, r1, n] of [[38, 80, 8], [80, 124, 12]] as const) {
-        for (let i = 0; i < n; i++) {
-          ctx.fillStyle = i % 2 ? "#c9b25a" : "#2f7a52";
-          ctx.beginPath();
-          ctx.arc(0, 0, r1, (i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2);
-          ctx.arc(0, 0, r0, ((i + 1) / n) * Math.PI * 2, (i / n) * Math.PI * 2, true);
-          ctx.fill();
+  // Themed extras. They were laid out for the old 12 by 9 room: they are built
+  // in its measurements, then each piece moves to the same spot in this room
+  // (fromOldLounge: by the fire, by a wall, in the corners).
+  const themedFrom = { root: root.children.length, ceiling: ceiling.children.length, hearts: hearts.length };
+  {
+    const ROOM_HALF_X = 6;
+    const ROOM_HALF_Z = 4.5;
+    const hearthZ = -4.5;
+    const mantelZ = hearthZ + 0.4;
+    // The window, in the old room's measurements, so it lands on the real one.
+    const windowZ = 1 + (LOUNGE_WINDOW_Z + 0.5) / 2.5;
+    // Themed extras.
+    if (theme === "vampire") {
+      // Candelabras on the floor, a coffin bookcase vibe, roses on the table.
+      for (const [x, z] of [[-1.7, -3.9], [1.7, -3.9], [4.2, 4.0]]) {
+        const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.12, 1.2, 10), mat("#b08a3e", 0.3, { metalness: 0.85 }));
+        stand.position.set(x, 0.6, z);
+        root.add(stand);
+        for (const dx of [-0.18, 0, 0.18]) {
+          const c = candle(0.18, "#efe4d0");
+          c.position.set(x + dx, 1.2 + (dx === 0 ? 0.08 : 0), z);
+          root.add(c);
+          flickers.push({ mesh: c.userData.flame, phase: x + dx * 10, base: 1 });
+          addGlow("#ff7a4a", 0.4, c.position.clone().setY(c.position.y + 0.21), 0.6);
         }
+        addLight("#ff5a3a", 1.3, 4, new THREE.Vector3(x, 1.5, z), false, 0.25);
       }
-      ctx.fillStyle = "#c9b25a";
-      ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "rgba(0,0,0,0.7)";
-      ctx.lineWidth = 3;
-      for (const r of [38, 80, 124]) { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke(); }
-    }) }));
-    boardFace.rotation.x = -Math.PI / 2;
-    boardFace.position.y = 0.572;
-    chess.add(pedestal, rim, boardFace);
-    const holo = (colour: string) => new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
-    /** A piece: a four-legged beast (0), a horned biped (1), a squat brute (2) or a long-necked grazer (3). */
-    const creature = (colour: string, kind: number) => {
-      const group = new THREE.Group();
-      const skin = holo(colour);
-      const part = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0) => {
-        const mesh = new THREE.Mesh(geometry, skin);
-        mesh.position.set(x, y, z);
-        mesh.rotation.z = rz;
-        group.add(mesh);
+      for (let i = 0; i < 5; i++) {
+        const rose = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 8), mat("#9c1328", 0.6));
+        rose.position.set(0.42 + (i % 3) * 0.04, 0.68 + (i % 2) * 0.04, -1.05 + Math.floor(i / 3) * 0.05);
+        root.add(rose);
+      }
+      const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.2, 14), mat("#14060a", 0.2, { metalness: 0.4 }));
+      vase.position.set(0.46, 0.55, -1.03);
+      root.add(vase);
+      const skull = new THREE.Group();
+      const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.08, 14, 10), mat("#efe4d0", 0.6));
+      cranium.scale.set(1, 0.95, 1.15);
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.03, 0.07), mat("#e6d8c0", 0.7));
+      jaw.position.set(0, -0.07, 0.04);
+      // Its eyes light up when it is poked.
+      const eyeMaterial = new THREE.MeshBasicMaterial({ color: "#ff2a2a", toneMapped: false, transparent: true, opacity: 0 });
+      for (const dx of [-0.028, 0.028]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), eyeMaterial);
+        eye.position.set(dx, 0.005, 0.078);
+        skull.add(eye);
+      }
+      skull.add(cranium, jaw);
+      skull.position.set(-0.3, mantelTop + 0.08, mantelZ);
+      root.add(tag(skull, "skull"));
+      things.skull = (since) => {
+        const k = Math.min(1, since / 1.6);
+        skull.rotation.z = Math.sin(since * 18) * 0.12 * (1 - k);
+        skull.rotation.y = Math.sin(since * 4) * 0.4 * (1 - k);
+        jaw.position.y = -0.07 - Math.abs(Math.sin(since * 22)) * 0.02 * (1 - k);
+        eyeMaterial.opacity = Math.sin(Math.min(1, since / 1.6) * Math.PI);
+        return since < 1.6;
       };
-      const leg = new THREE.CylinderGeometry(0.009, 0.007, 0.06, 5);
-      if (kind === 0 || kind === 3) {
-        part(new THREE.CapsuleGeometry(0.032, 0.07, 4, 8), 0, 0.085, 0, Math.PI / 2);
-        part(new THREE.SphereGeometry(0.028, 10, 8), kind === 3 ? 0.09 : 0.075, kind === 3 ? 0.16 : 0.1, 0);
-        if (kind === 3) part(new THREE.CylinderGeometry(0.012, 0.016, 0.08, 6), 0.07, 0.12, 0, -0.6);
-        for (const [lx, lz] of [[-0.035, 0.018], [0.035, 0.018], [-0.035, -0.018], [0.035, -0.018]]) part(leg, lx, 0.03, lz);
-      } else {
-        part(new THREE.CapsuleGeometry(kind === 2 ? 0.045 : 0.03, kind === 2 ? 0.04 : 0.08, 4, 8), 0, 0.11, 0);
-        part(new THREE.SphereGeometry(kind === 2 ? 0.03 : 0.024, 10, 8), 0, kind === 2 ? 0.18 : 0.19, 0);
-        for (const side of [-1, 1]) {
-          part(leg, side * 0.02, 0.03, 0);
-          part(new THREE.CylinderGeometry(0.008, 0.006, 0.07, 5), side * (kind === 2 ? 0.06 : 0.045), 0.12, 0, side * 0.5);
-          if (kind === 1) part(new THREE.ConeGeometry(0.008, 0.035, 5), side * 0.016, 0.22, 0, -side * 0.4);
-        }
+    } else if (theme === "academia") {
+      // More shelves: the south wall and the east wall beside the fireplace.
+      shelfAt(-0.2, ROOM_HALF_Z, Math.PI / 2);
+      shelfAt(1.4, ROOM_HALF_Z, Math.PI / 2);
+      shelfAt(ROOM_HALF_X, -2.4, Math.PI);
+      const gilt = mat("#c9a45c", 0.3, { metalness: 0.85 });
+      // Chesterfield tufting on the couch back.
+      for (let row = 0; row < 2; row++) for (let i = 0; i < 9; i++) {
+        const button = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), mat("#163826", 0.5));
+        button.position.set(-1.2 + i * 0.3 + (row % 2) * 0.15, 0.78 + row * 0.14, 1.16 - row * 0.03);
+        root.add(button);
       }
-      return { group, skin };
-    };
-    const pieces = [["#7fe0ff", 0, 0.3], ["#ff9a6a", 1, 0.62], ["#9affb0", 2, 0.3], ["#ffd56a", 3, 0.62]].map(([colour, kind, r], i) => {
-      const piece = creature(colour as string, kind as number);
-      const radius = (r as number) * 0.48 + 0.06;
-      chess.add(piece.group);
-      return { ...piece, radius, angle: i * (Math.PI / 2) + 0.4, from: 0, to: 0 };
-    });
-    const placePiece = (piece: (typeof pieces)[number], angle: number, lift = 0) => {
-      piece.group.position.set(Math.cos(angle) * piece.radius, 0.575 + lift, Math.sin(angle) * piece.radius);
-      // Each piece faces the middle of the board.
-      piece.group.rotation.y = -angle + Math.PI;
-    };
-    pieces.forEach((piece) => placePiece(piece, piece.angle));
-    root.add(tag(chess, "holochess"));
-    addGlow("#5fd0ff", 1.1, new THREE.Vector3(chessAt.x, 0.7, chessAt.z), 0.35);
-    addLight("#5fd0ff", 0.8, 3, new THREE.Vector3(chessAt.x, 1.0, chessAt.z), false, 0.05);
-    animated.push((t) => {
-      pieces.forEach((piece, i) => {
-        if (!playing.has("holochess")) placePiece(piece, piece.angle, Math.abs(Math.sin(t * 1.4 + i)) * 0.006);
-        piece.skin.opacity = 0.5 + Math.sin(t * 9 + i * 2) * 0.06 + (Math.random() < 0.02 ? -0.3 : 0);
+      // A writing desk by the hearth: green banker's lamp, an open book, ink and a quill.
+      const desk = cushion(1.5, 0.06, 0.72, woodMaterial(look.wood, 0.4), 0.02);
+      desk.position.set(3.6, 0.76, -4.0);
+      root.add(desk);
+      for (const [x, z] of [[2.92, -4.3], [4.28, -4.3], [2.92, -3.7], [4.28, -3.7]]) {
+        const leg = box(0.06, 0.74, 0.06, woodMaterial(look.woodDark, 0.5));
+        leg.position.set(x, 0.37, z);
+        root.add(leg);
+      }
+      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.03, 20), gilt);
+      lampBase.position.set(3.15, 0.805, -4.15);
+      const lampStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 8), gilt);
+      lampStem.position.set(3.15, 0.95, -4.15);
+      const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.36, 20, 1, false, 0, Math.PI), mat("#1f6b3a", 0.2, { emissive: "#2f8a4a", emissiveIntensity: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }));
+      shade.rotation.z = Math.PI / 2;
+      shade.rotation.y = Math.PI / 2;
+      shade.position.set(3.15, 1.1, -4.12);
+      root.add(lampBase, lampStem, shade);
+      addGlow("#ffd59a", 0.9, new THREE.Vector3(3.15, 1.0, -4.05), 0.45);
+      addLight("#ffd59a", 1.6, 4, new THREE.Vector3(3.15, 1.0, -3.95));
+      const book = cushion(0.42, 0.04, 0.3, mat("#ebdfc4", 0.9), 0.01);
+      book.position.set(3.7, 0.81, -3.92);
+      book.rotation.y = 0.15;
+      const spine = box(0.02, 0.05, 0.3, mat("#5e1a1a", 0.7));
+      spine.position.set(3.7, 0.81, -3.92);
+      spine.rotation.y = 0.15;
+      const ink = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.06, 12), mat("#0a0a12", 0.1, { metalness: 0.3 }));
+      ink.position.set(4.1, 0.82, -4.15);
+      const quill = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.32, 6), mat("#efe6d4", 0.9));
+      quill.position.set(4.12, 0.95, -4.12);
+      quill.rotation.z = -0.35;
+      root.add(book, spine, ink, quill);
+      const chair = new THREE.Group();
+      const seat = cushion(0.48, 0.08, 0.48, mat("#5e1a1a", 0.6), 0.03);
+      seat.position.y = 0.48;
+      const back = box(0.48, 0.5, 0.05, woodMaterial(look.wood, 0.5));
+      back.position.set(0, 0.75, 0.23);
+      chair.add(seat, back);
+      for (const [x, z] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) {
+        const leg = box(0.04, 0.46, 0.04, woodMaterial(look.woodDark, 0.5));
+        leg.position.set(x, 0.23, z);
+        chair.add(leg);
+      }
+      chair.position.set(3.6, 0, -3.35);
+      chair.rotation.y = Math.PI;
+      root.add(chair);
+      // A globe on a stand.
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.22, 32, 20), mat("#ffffff", 0.6, { map: canvasTexture(256, 128, (ctx) => {
+        ctx.fillStyle = "#8a7a52"; ctx.fillRect(0, 0, 256, 128);
+        ctx.fillStyle = "#c9b27a";
+        const rr = seeded(9);
+        for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.ellipse(rr() * 256, 20 + rr() * 88, 10 + rr() * 26, 6 + rr() * 16, rr() * 3, 0, Math.PI * 2); ctx.fill(); }
+        ctx.strokeStyle = "rgba(60,40,20,0.35)"; for (let x = 0; x < 256; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 128); ctx.stroke(); }
+      }) }));
+      globe.position.set(4.9, 1.0, -2.9);
+      globe.rotation.z = 0.41;
+      const meridian = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.01, 6, 32), gilt);
+      meridian.position.copy(globe.position);
+      meridian.rotation.y = Math.PI / 2;
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.18, 0.75, 12), woodMaterial(look.woodDark, 0.5));
+      stand.position.set(4.9, 0.38, -2.9);
+      const globeStand = new THREE.Group();
+      globeStand.add(globe, meridian, stand);
+      root.add(tag(globeStand, "globe"));
+      let spin = 0;
+      animated.push((_, dt) => { spin *= Math.exp(-dt * 0.6); globe.rotation.y += dt * (0.08 + spin); });
+      things.globe = (since) => {
+        if (since === 0) spin = Math.min(spin + 9, 14);
+        return spin > 0.3;
+      };
+      // The grandfather clock between the west shelves, its pendulum swinging.
+      const clock = new THREE.Group();
+      const caseBody = box(0.55, 2.1, 0.38, woodMaterial(look.woodDark, 0.45));
+      caseBody.position.y = 1.05;
+      const hood = box(0.65, 0.12, 0.44, woodMaterial(look.wood, 0.45));
+      hood.position.y = 2.16;
+      const face = new THREE.Mesh(new THREE.CircleGeometry(0.2, 32), mat("#efe2c0", 0.6));
+      face.position.set(0.195, 1.8, 0);
+      face.rotation.y = Math.PI / 2;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.015, 8, 32), gilt);
+      ring.position.copy(face.position);
+      ring.rotation.y = Math.PI / 2;
+      const now = new Date();
+      const hand = (length: number, angle: number) => {
+        const handMesh = box(0.004, length, 0.012, mat("#1a1a1a", 0.5), false);
+        handMesh.geometry.translate(0, length / 2, 0);
+        handMesh.position.set(0.2, 1.8, 0);
+        handMesh.rotation.x = -angle;
+        return handMesh;
+      };
+      const minuteHand = hand(0.16, (now.getMinutes() / 60) * Math.PI * 2);
+      const hourHand = hand(0.11, ((now.getHours() % 12 + now.getMinutes() / 60) / 12) * Math.PI * 2);
+      const glassPane = box(0.02, 0.9, 0.24, mat("#0c0806", 0.2, { transparent: true, opacity: 0.6 }), false);
+      glassPane.position.set(0.19, 0.95, 0);
+      const pendulum = new THREE.Group();
+      const rod = box(0.008, 0.6, 0.008, gilt, false);
+      rod.position.y = -0.3;
+      const bob = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.012, 24), gilt);
+      bob.rotation.z = Math.PI / 2;
+      bob.position.y = -0.62;
+      pendulum.add(rod, bob);
+      pendulum.position.set(0.15, 1.35, 0);
+      clock.add(caseBody, hood, face, ring, minuteHand, hourHand, glassPane, pendulum);
+      clock.position.set(-ROOM_HALF_X + 0.22, 0, -1.4);
+      root.add(tag(clock, "clock"));
+      let swing = 0.18;
+      things.clock = (since) => {
+        if (since === 0) swing = 0.34;
+        return since < 2.6;
+      };
+      animated.push((t, dt) => {
+        swing += (0.18 - swing) * Math.min(1, dt * 0.5);
+        pendulum.rotation.x = Math.sin(t * Math.PI) * swing;
+        const date = new Date();
+        minuteHand.rotation.x = -(date.getMinutes() / 60) * Math.PI * 2;
+        hourHand.rotation.x = -((date.getHours() % 12 + date.getMinutes() / 60) / 12) * Math.PI * 2;
       });
-    });
-    // A move: every piece hops to a new square, then one lunges at another and the loser flickers out and back.
-    things.holochess = (since) => {
-      if (since === 0) pieces.forEach((piece) => { piece.from = piece.angle; piece.to = piece.angle + (Math.random() < 0.5 ? -1 : 1) * (Math.PI / 4 + Math.random() * 0.5); });
-      const hop = Math.min(1, since / 0.9);
-      pieces.forEach((piece, i) => {
-        const angle = piece.from + (piece.to - piece.from) * (hop * hop * (3 - 2 * hop));
-        let lift = Math.sin(hop * Math.PI) * 0.08;
-        if (i === 0 && since > 1.0 && since < 1.5) lift += Math.sin(((since - 1.0) / 0.5) * Math.PI) * 0.05;
-        placePiece(piece, angle, lift);
-        if (i === 0 && since > 1.0 && since < 1.5) {
-          const lunge = Math.sin(((since - 1.0) / 0.5) * Math.PI) * 0.12;
-          piece.group.position.x -= Math.cos(angle) * lunge;
-          piece.group.position.z -= Math.sin(angle) * lunge;
+      // Book stacks and candle stubs around the room.
+      const stack = (x: number, z: number, count: number, y = 0) => {
+        for (let i = 0; i < count; i++) {
+          const b = box(0.3 - (i % 3) * 0.03, 0.06, 0.22, mat(["#5e1a1a", "#1f3326", "#3b2416", "#6b4a2a"][i % 4], 0.8));
+          b.position.set(x, y + 0.03 + i * 0.06, z);
+          b.rotation.y = (i * 0.37) % 0.8 - 0.4;
+          root.add(b);
         }
-        if (i === 1) piece.group.scale.setScalar(since > 1.3 && since < 2.2 ? 0.3 + Math.abs(Math.sin(since * 30)) * 0.5 : 1);
-      });
-      if (since >= 2.4) pieces.forEach((piece) => { piece.angle = piece.to; piece.group.scale.setScalar(1); });
-      return since < 2.4;
-    };
+      };
+      stack(-0.45, -1.05, 3, 0.45);
+      stack(1.9, 1.3, 5);
+      stack(-3.6, 3.9, 4);
+      stack(5.4, -1.0, 6);
+      for (const [x, z] of [[-0.1, -1.4], [5.45, -0.6], [-3.4, 3.95]] as const) {
+        const holder = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.02, 14), gilt);
+        const baseY = x === -0.1 ? 0.46 : 0;
+        holder.position.set(x, baseY + 0.01, z);
+        const c = candle(0.07, "#efe2c0");
+        c.position.set(x, baseY + 0.02, z);
+        root.add(holder, c);
+        flickers.push({ mesh: c.userData.flame, phase: x * 3 + z, base: 1 });
+        addGlow("#ffcf80", 0.35, new THREE.Vector3(x, baseY + 0.13, z), 0.55);
+      }
+    } else if (theme === "matrix") {
+      // A desk of glowing CRTs against the east wall.
+      const desk = box(0.7, 0.05, 2.0, mat("#141a16", 0.5));
+      desk.position.set(ROOM_HALF_X - 0.4, 0.75, -2.6);
+      root.add(desk);
+      for (let i = 0; i < 3; i++) {
+        const crt = box(0.42, 0.38, 0.45, mat("#1a1f1b", 0.6));
+        crt.position.set(ROOM_HALF_X - 0.45, 0.97, -3.25 + i * 0.65);
+        const rain = codeRain(128, 96, 12);
+        const face = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.28), new THREE.MeshBasicMaterial({ map: rain.texture, toneMapped: false }));
+        face.position.set(ROOM_HALF_X - 0.67, 0.98, -3.25 + i * 0.65);
+        face.rotation.y = -Math.PI / 2;
+        root.add(tag(crt, "crt"), tag(face, "crt"));
+        let next = 0;
+        animated.push((t) => { if (t > next) { next = t + (hacking > 0 ? 0.03 : 0.09); rain.step(); } });
+        animated.push(() => { face.material.color.setScalar(1 + hacking * 1.4); });
+        addGlow("#22ff77", 0.7, face.position.clone().setX(ROOM_HALF_X - 0.75), 0.35);
+      }
+      const crtLight = addLight("#22ff77", 2.2, 5, new THREE.Vector3(ROOM_HALF_X - 1.1, 1.1, -2.6));
+      animated.push((t) => { crtLight.intensity = 2.2 * (1 + hacking * (1.2 + Math.sin(t * 40) * 0.4)); });
+      things.crt = (since) => {
+        hacking = Math.max(0, 1 - since / 1.8);
+        return since < 1.8;
+      };
+      // A red and a blue pill on the coffee table.
+      for (const [x, colour] of [[-0.1, "#ff2a2a"], [0.05, "#2a6bff"]] as const) {
+        const pill = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.03, 4, 8), mat(colour, 0.2, { emissive: colour, emissiveIntensity: 0.6 }));
+        pill.rotation.z = Math.PI / 2;
+        pill.position.set(x, 0.47, -1.45);
+        root.add(pill);
+      }
+    } else if (theme === "cyberpunk") {
+      // Neon tubes along the floor and the ceiling edges, a neon sign and an arcade cabinet.
+      const neon = (colour: string, from: THREE.Vector3, to: THREE.Vector3, parent: THREE.Object3D = root) => {
+        const length = from.distanceTo(to);
+        const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, length, 8), new THREE.MeshBasicMaterial({ color: colour, toneMapped: false }));
+        tube.position.copy(from).lerp(to, 0.5);
+        tube.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+        parent.add(tube);
+        for (let t = 0.1; t < 1; t += 0.2) addGlow(colour, 0.6, from.clone().lerp(to, t), 0.35, parent);
+      };
+      neon("#ff2fb4", new THREE.Vector3(-ROOM_HALF_X + 0.05, 0.14, -ROOM_HALF_Z + 0.05), new THREE.Vector3(ROOM_HALF_X - 0.05, 0.14, -ROOM_HALF_Z + 0.05));
+      neon("#00f0ff", new THREE.Vector3(-ROOM_HALF_X + 0.05, 0.14, -ROOM_HALF_Z + 0.05), new THREE.Vector3(-ROOM_HALF_X + 0.05, 0.14, ROOM_HALF_Z - 0.05));
+      neon("#00f0ff", new THREE.Vector3(ROOM_HALF_X - 0.05, 0.14, -ROOM_HALF_Z + 0.05), new THREE.Vector3(ROOM_HALF_X - 0.05, 0.14, ROOM_HALF_Z - 0.05));
+      neon("#9b5cff", new THREE.Vector3(-ROOM_HALF_X + 0.1, H - 0.05, -ROOM_HALF_Z + 0.1), new THREE.Vector3(ROOM_HALF_X - 0.1, H - 0.05, -ROOM_HALF_Z + 0.1), ceiling);
+      addLight("#ff2fb4", 2.4, 7, new THREE.Vector3(-3, 0.5, -ROOM_HALF_Z + 0.4));
+      addLight("#00f0ff", 2.4, 7, new THREE.Vector3(-ROOM_HALF_X + 0.4, 0.5, 1.5));
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.5), new THREE.MeshBasicMaterial({ transparent: true, toneMapped: false, map: canvasTexture(512, 160, (ctx) => {
+        ctx.font = "italic bold 92px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.shadowBlur = 24; ctx.shadowColor = "#ff2fb4"; ctx.strokeStyle = "#ffd1f0"; ctx.lineWidth = 6;
+        ctx.strokeText("chill", 256, 84); ctx.shadowBlur = 40; ctx.strokeText("chill", 256, 84);
+      }) }));
+      sign.position.set(-2.4, 2.1, ROOM_HALF_Z - 0.04);
+      sign.rotation.y = Math.PI;
+      root.add(sign);
+      animated.push((t) => { sign.material.opacity = Math.random() < 0.01 ? 0.3 : 0.9 + Math.sin(t * 3) * 0.1; });
+      const cabinet = new THREE.Group();
+      const body = box(0.7, 1.8, 0.7, mat("#1a1238", 0.4, { metalness: 0.3 }));
+      body.position.y = 0.9;
+      const arcadeScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.4), new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTexture(128, 100, (ctx) => {
+        ctx.fillStyle = "#05010f"; ctx.fillRect(0, 0, 128, 100);
+        ctx.fillStyle = "#ffe94a"; ctx.beginPath(); ctx.arc(40, 50, 14, 0.6, Math.PI * 2 - 0.6); ctx.lineTo(40, 50); ctx.fill();
+        ctx.fillStyle = "#fff"; for (let x = 66; x < 120; x += 14) ctx.fillRect(x, 48, 4, 4);
+        ctx.fillStyle = "#ff2fb4"; ctx.fillRect(100, 34, 16, 18);
+      }) }));
+      arcadeScreen.position.set(0, 1.35, -0.36);
+      cabinet.add(body, arcadeScreen);
+      cabinet.position.set(4.6, 0, -3.9);
+      cabinet.rotation.y = -0.3;
+      root.add(tag(cabinet, "arcade"));
+      const arcadeGlow = addGlow("#ffe94a", 0.9, new THREE.Vector3(4.5, 1.35, -4.25), 0.3);
+      // Touched, it plays a round: the muncher chases dots across the screen.
+      const idleArcade = arcadeScreen.material.map;
+      const playCanvas = document.createElement("canvas");
+      playCanvas.width = 128; playCanvas.height = 100;
+      const playing = new THREE.CanvasTexture(playCanvas);
+      playing.colorSpace = THREE.SRGBColorSpace;
+      things.arcade = (since) => {
+        const done = since > 3;
+        arcadeScreen.material.map = done ? idleArcade : playing;
+        arcadeGlow.material.opacity = done ? 0.3 : 0.45 + Math.sin(since * 20) * 0.1;
+        if (!done) {
+          const ctx = playCanvas.getContext("2d")!;
+          ctx.fillStyle = "#05010f"; ctx.fillRect(0, 0, 128, 100);
+          const x = (since / 3) * 150 - 10;
+          ctx.fillStyle = "#fff";
+          for (let dot = 10; dot < 128; dot += 14) if (dot > x) ctx.fillRect(dot, 48, 4, 4);
+          const mouth = Math.abs(Math.sin(since * 14)) * 0.7;
+          ctx.fillStyle = "#ffe94a"; ctx.beginPath(); ctx.arc(x, 50, 12, mouth, Math.PI * 2 - mouth); ctx.lineTo(x, 50); ctx.fill();
+          ctx.fillStyle = "#ff2fb4"; ctx.fillRect(x - 40, 38, 16, 18);
+          ctx.fillStyle = "#00f0ff"; ctx.font = "bold 12px monospace"; ctx.fillText(`${Math.floor(since * 330)}`, 6, 14);
+          playing.needsUpdate = true;
+        }
+        arcadeScreen.material.needsUpdate = true;
+        return !done;
+      };
+    } else {
+      // A cat curled up on the rug by the fire, breathing.
+      const cat = new THREE.Group();
+      const fur = mat("#e08a3e", 1);
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 12), fur);
+      body.scale.set(1.25, 0.5, 1);
+      body.position.y = 0.1;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 10), fur);
+      head.position.set(0.2, 0.1, 0.12);
+      const earL = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.07, 6), fur);
+      earL.position.set(0.22, 0.19, 0.08);
+      const earR = earL.clone();
+      earR.position.set(0.17, 0.18, 0.17);
+      const tail = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 8, 20, Math.PI), fur);
+      tail.rotation.x = Math.PI / 2;
+      tail.position.set(0, 0.04, 0);
+      cat.add(body, head, earL, earR, tail);
+      cat.position.set(0.3, 0, -2.6);
+      cat.rotation.y = 0.6;
+      cat.traverse((part) => { part.castShadow = true; part.userData.cat = true; });
+      root.add(tag(cat, "cat"));
+      let purring = 0;
+      animated.push((t) => { body.scale.y = 0.5 + Math.sin(t * (1.6 + purring * 4)) * (0.025 + purring * 0.01); });
+      // Petted, it lifts its head into your hand and its tail curls; little hearts float up.
+      const headRest = head.position.clone();
+      things.cat = (since) => {
+        const k = Math.min(1, since / 2.6);
+        const up = Math.sin(k * Math.PI);
+        purring = up;
+        head.position.set(headRest.x + up * 0.03, headRest.y + up * 0.07, headRest.z);
+        head.rotation.z = up * 0.35 + Math.sin(since * 5) * 0.08 * up;
+        earL.position.y = 0.19 + up * 0.07; earR.position.y = 0.18 + up * 0.07;
+        earL.position.x = 0.22 + up * 0.03; earR.position.x = 0.17 + up * 0.03;
+        tail.rotation.z = Math.sin(since * 6) * 0.35 * up;
+        return since < 2.6;
+      };
+      hearts.push(new THREE.Vector3(0.45, 0.35, -2.5));
+      // A basket of firewood and a guitar against the wall.
+      const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.24, 0.35, 18, 1, true), mat("#a8794a", 1, { side: THREE.DoubleSide }));
+      basket.position.set(-1.8, 0.175, -4.0);
+      root.add(basket);
+      for (let i = 0; i < 4; i++) {
+        const log = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.5, 8), mat("#5a3a22", 1));
+        log.rotation.z = Math.PI / 2;
+        log.rotation.y = i * 0.5;
+        log.position.set(-1.8, 0.3 + (i % 2) * 0.06, -4.0);
+        root.add(log);
+      }
+      const guitar = new THREE.Group();
+      const guitarBody = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 12), mat("#b5713a", 0.4));
+      guitarBody.scale.set(1, 1.25, 0.3);
+      const neck = box(0.06, 0.65, 0.03, mat("#3a2414", 0.5));
+      neck.position.y = 0.5;
+      guitar.add(guitarBody, neck);
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(0.05, 16), mat("#1a0f08", 1));
+      hole.position.set(0, 0.03, 0.061);
+      const strings = new THREE.Mesh(new THREE.PlaneGeometry(0.035, 0.85), new THREE.MeshBasicMaterial({ color: "#d9d2c0", transparent: true, opacity: 0.25 }));
+      strings.position.set(0, 0.33, 0.066);
+      guitar.add(hole, strings);
+      guitar.position.set(ROOM_HALF_X - 0.22, 0.32, -0.9);
+      guitar.rotation.set(0, -Math.PI / 2, 0.12);
+      root.add(tag(guitar, "guitar"));
+      things.guitar = (since) => {
+        const k = Math.min(1, since / 1.8);
+        guitar.rotation.z = 0.12 + Math.sin(since * 26) * 0.025 * (1 - k);
+        strings.material.opacity = 0.25 + Math.abs(Math.sin(since * 60)) * 0.4 * (1 - k);
+        return since < 1.8;
+      };
+    }
 
-    // The astromech in the north-west corner: white and blue, a silver dome that looks about.
-    const droid = new THREE.Group();
-    const white = mat("#e8eaee", 0.4, { metalness: 0.15 });
-    const blue = mat("#2a5bd7", 0.4, { metalness: 0.15 });
-    const silver = metal("#c4cad4", 0.28);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.48, 28), white);
-    body.position.y = 0.43;
-    body.castShadow = true;
-    droid.add(body);
-    for (const [y, w, h] of [[0.5, 0.14, 0.14], [0.33, 0.1, 0.07]] as const) {
-      const panel = box(w, h, 0.03, blue, false);
-      panel.position.set(0, y, 0.19);
-      droid.add(panel);
-    }
-    const vent = box(0.16, 0.025, 0.03, silver, false);
-    vent.position.set(0, 0.24, 0.19);
-    droid.add(vent);
-    const dome = new THREE.Group();
-    dome.position.y = 0.67;
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), silver);
-    cap.castShadow = true;
-    dome.add(cap);
-    for (const a of [-0.9, 0.9, Math.PI]) {
-      const tile = box(0.06, 0.05, 0.02, blue, false);
-      tile.position.set(Math.sin(a) * 0.185, 0.06, Math.cos(a) * 0.185);
-      tile.rotation.y = a;
-      dome.add(tile);
-    }
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), mat("#111216", 0.2, { metalness: 0.5 }));
-    eye.position.set(0, 0.1, 0.165);
-    const eyeLight = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: "#ff3a2a", toneMapped: false }));
-    eyeLight.position.set(0.07, 0.07, 0.175);
-    const projector = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 10), silver);
-    projector.rotation.x = Math.PI / 2;
-    projector.position.set(-0.07, 0.12, 0.17);
-    dome.add(eye, eyeLight, projector);
-    droid.add(dome);
-    for (const side of [-1, 1]) {
-      const leg = box(0.06, 0.5, 0.1, white);
-      leg.position.set(side * 0.235, 0.32, 0);
-      leg.rotation.x = 0.12;
-      const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16), blue);
-      shoulder.rotation.z = Math.PI / 2;
-      shoulder.position.set(side * 0.22, 0.56, 0);
-      const foot = box(0.1, 0.06, 0.2, silver);
-      foot.position.set(side * 0.235, 0.03, 0.03);
-      droid.add(leg, shoulder, foot);
-    }
-    const middleLeg = box(0.07, 0.16, 0.07, white);
-    middleLeg.position.set(0, 0.11, 0);
-    const middleFoot = box(0.1, 0.05, 0.14, silver);
-    middleFoot.position.set(0, 0.025, 0);
-    droid.add(middleLeg, middleFoot);
-    droid.position.set(-4.5, 0, -3.0);
-    droid.rotation.y = Math.atan2(4.5, 3.0);
-    root.add(tag(droid, "droid"));
-    let blink = 0;
-    animated.push((t, dt) => {
-      if (!playing.has("droid")) dome.rotation.y = Math.sin(t * 0.35) * 0.7 + Math.sin(t * 0.9) * 0.15;
-      blink = Math.max(0, blink - dt);
-      if (blink === 0 && Math.random() < dt * 0.5) blink = 0.15;
-      eyeLight.material.color.set(blink > 0 ? "#3a8aff" : "#ff3a2a");
-    });
-    // Poked: the dome spins round, the body rocks on its legs, the light flickers.
-    things.droid = (since) => {
-      const k = Math.min(1, since / 1.8);
-      dome.rotation.y = k * Math.PI * 2 * (k < 1 ? 1 : 0);
-      droid.rotation.z = Math.sin(since * 16) * 0.07 * (1 - k);
-      droid.position.y = Math.abs(Math.sin(since * 8)) * 0.02 * (1 - k);
-      eyeLight.material.color.set(Math.sin(since * 40) > 0 ? "#ff3a2a" : "#ffffff");
-      if (k >= 1) { droid.rotation.z = 0; droid.position.y = 0; }
+    // Blåhaj on the couch. Clicking it squeaks.
+    const shark = new THREE.Group();
+    const sharkSkin = mat(look.shark, 1);
+    const sharkBody = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 12), sharkSkin);
+    sharkBody.scale.set(2.2, 0.9, 0.9);
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), mat("#f3f1ec", 1));
+    belly.scale.set(2.0, 0.6, 0.8);
+    belly.position.y = -0.05;
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 8), sharkSkin);
+    fin.position.set(0, 0.17, 0);
+    const tailFin = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 8), sharkSkin);
+    tailFin.rotation.z = Math.PI / 2;
+    tailFin.position.set(0.38, 0.02, 0);
+    shark.add(sharkBody, belly, fin, tailFin);
+    shark.position.set(1.05, 0.68, 0.85);
+    shark.rotation.y = 0.4;
+    shark.traverse((part) => { part.castShadow = true; });
+    root.add(tag(shark, "shark"));
+    animated.push((t) => { if (!playing.has("shark")) shark.rotation.z = Math.sin(t * 0.8) * 0.03; });
+    // Squeezed, it hops and does a little barrel roll.
+    things.shark = (since) => {
+      const k = Math.min(1, since / 0.7);
+      shark.position.y = 0.68 + Math.sin(k * Math.PI) * 0.22;
+      shark.rotation.x = k * Math.PI * 2;
+      if (k >= 1) shark.rotation.x = 0;
       return k < 1;
     };
 
-    // Two sabers mounted on the west wall: they light when touched, hum a while and go out.
-    const plaque = box(0.04, 0.5, 1.0, metal("#1c1f25", 0.5));
-    plaque.position.set(-ROOM_HALF_X + 0.03, 1.75, -1.3);
-    root.add(plaque);
-    const sabers = new THREE.Group();
-    const blades = ([["#39a7ff", 1.86], ["#ff2b2b", 1.62]] as const).map(([colour, y], i) => {
-      const hilt = new THREE.Group();
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.25, 12), silver);
-      grip.rotation.x = Math.PI / 2;
-      hilt.add(grip);
-      for (let r = 0; r < 4; r++) {
-        const ridge = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.004, 6, 12), mat("#111216", 0.6));
-        ridge.position.z = -0.08 + r * 0.03;
-        hilt.add(ridge);
-      }
-      const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.05, 12), silver);
-      emitter.rotation.x = Math.PI / 2;
-      emitter.position.z = 0.15;
-      hilt.add(emitter);
-      const blade = new THREE.Group();
-      blade.position.z = 0.17;
-      const core = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 10).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }));
-      const aura = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1, 12).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-      blade.add(core, aura);
-      blade.rotation.x = Math.PI / 2;
-      blade.scale.set(1, 0.001, 1);
-      blade.visible = false;
-      hilt.add(blade);
-      // Hilts lie along the wall, one above the other, the red one pointing the other way.
-      hilt.position.set(-ROOM_HALF_X + 0.08, y, -1.3 + (i ? 0.38 : -0.38));
-      hilt.rotation.y = i ? Math.PI : 0;
-      sabers.add(hilt);
-      const light = addLight(colour, 0, 3, new THREE.Vector3(-ROOM_HALF_X + 0.4, y, -1.3));
-      return { blade, aura, light, delay: i * 0.25 };
-    });
-    root.add(tag(sabers, "saber"));
-    things.saber = (since) => {
-      for (const { blade, aura, light, delay } of blades) {
-        const s = since - delay;
-        const out = s < 0 ? 0 : s < 0.18 ? s / 0.18 : s < 2.5 ? 1 : s < 2.9 ? 1 - (s - 2.5) / 0.4 : 0;
-        blade.visible = out > 0.001;
-        blade.scale.y = Math.max(0.001, out * 0.85);
-        aura.material.opacity = 0.5 + Math.sin(since * 60 + delay * 10) * 0.08;
-        light.intensity = out * 1.6;
-      }
-      return since < 3.2;
-    };
 
-    // Cargo stacked in the corner behind the droid.
-    const cargo = canvasTexture(128, 128, (ctx) => {
-      ctx.fillStyle = "#6a707b"; ctx.fillRect(0, 0, 128, 128);
-      ctx.fillStyle = "#4a4f58"; ctx.fillRect(0, 0, 128, 10); ctx.fillRect(0, 118, 128, 10);
-      for (let x = -20; x < 140; x += 18) { ctx.fillStyle = "#e8c21c"; ctx.beginPath(); ctx.moveTo(x, 118); ctx.lineTo(x + 9, 118); ctx.lineTo(x + 19, 108); ctx.lineTo(x + 10, 108); ctx.fill(); }
-      ctx.fillStyle = "#1a1c20"; ctx.fillRect(0, 106, 128, 2);
-      ctx.fillStyle = "rgba(20,20,24,0.8)"; ctx.font = "bold 18px 'Share Tech Mono', monospace"; ctx.textAlign = "center";
-      ctx.fillText("CARGO 7-B", 64, 52);
-      ctx.font = "bold 11px 'Share Tech Mono', monospace"; ctx.fillText("HYPERDRIVE PARTS", 64, 72);
-    });
-    const crateMaterial = mat("#ffffff", 0.5, { map: cargo, metalness: 0.4 });
-    for (const [x, y, z, ry, s] of [[-5.3, 0, -3.95, 0.05, 0.7], [-4.55, 0, -4.05, -0.12, 0.55], [-5.25, 0.7, -3.95, 0.2, 0.5]] as const) {
-      const crate = box(s, s, s, crateMaterial);
-      crate.position.set(x, y + s / 2, z);
-      crate.rotation.y = ry;
-      root.add(crate);
+    // Minecraft: torches, a crafting corner and a creeper; the year-2000 bedroom: a CRT with Messenger on it, a lava lamp, posters.
+    if (theme === "minecraft") {
+      const px = (draw: (ctx: CanvasRenderingContext2D, r: () => number) => void, seed = 1) => {
+        const texture = canvasTexture(16, 16, (ctx) => draw(ctx, seeded(seed)));
+        texture.magFilter = THREE.NearestFilter;
+        texture.minFilter = THREE.NearestFilter;
+        return texture;
+      };
+      const speckle = (ctx: CanvasRenderingContext2D, r: () => number, colours: string[], x0 = 0, y0 = 0, w = 16, h = 16) => {
+        for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { ctx.fillStyle = colours[Math.floor(r() * colours.length)]; ctx.fillRect(x, y, 1, 1); }
+      };
+      const PLANK = ["#a07f4f", "#9a7a4a", "#ab8a57", "#8f6f42"];
+      const COBBLE = ["#7f7f7f", "#8f8f8f", "#6e6e6e", "#5d5d5d", "#a0a0a0"];
+      const planks = (ctx: CanvasRenderingContext2D, r: () => number) => {
+        speckle(ctx, r, PLANK);
+        ctx.fillStyle = "#6b5130";
+        for (const y of [3, 7, 11, 15]) ctx.fillRect(0, y, 16, 1);
+        for (const [x, y] of [[5, 0], [12, 4], [3, 8], [10, 12]]) ctx.fillRect(x, y, 1, 3);
+      };
+      const tex = {
+        planks: px(planks, 2),
+        cobble: px((ctx, r) => { speckle(ctx, r, COBBLE); ctx.fillStyle = "#4a4a4a"; for (let i = 0; i < 22; i++) ctx.fillRect(Math.floor(r() * 16), Math.floor(r() * 16), 2, 1); }, 3),
+        craftTop: px((ctx, r) => { speckle(ctx, r, PLANK); ctx.fillStyle = "#5a4126"; ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1); ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16); ctx.fillRect(5, 1, 1, 14); ctx.fillRect(10, 1, 1, 14); ctx.fillRect(1, 5, 14, 1); ctx.fillRect(1, 10, 14, 1); }, 4),
+        craftSide: px((ctx, r) => { planks(ctx, r); ctx.fillStyle = "#5a4126"; ctx.fillRect(0, 0, 16, 3); ctx.fillStyle = "#c6c6c6"; ctx.fillRect(3, 5, 4, 2); ctx.fillRect(4, 7, 2, 5); ctx.fillStyle = "#7a5a32"; ctx.fillRect(10, 5, 1, 8); ctx.fillStyle = "#9a9a9a"; ctx.fillRect(9, 4, 4, 2); }, 5),
+        furnaceSide: px((ctx, r) => speckle(ctx, r, COBBLE), 6),
+        furnaceTop: px((ctx, r) => { speckle(ctx, r, ["#a0a0a0", "#9a9a9a", "#a8a8a8"]); }, 7),
+        furnaceFront: px((ctx, r) => { speckle(ctx, r, COBBLE); ctx.fillStyle = "#1c1c1c"; ctx.fillRect(4, 8, 8, 5); ctx.fillStyle = "#ff9a1a"; ctx.fillRect(5, 10, 6, 3); ctx.fillStyle = "#ffe14a"; ctx.fillRect(6, 11, 4, 2); ctx.fillStyle = "#3a3a3a"; ctx.fillRect(3, 3, 10, 2); }, 8),
+        chestFront: px((ctx, r) => { speckle(ctx, r, ["#a2732d", "#9a6b28", "#ab7c34"]); ctx.fillStyle = "#3a2814"; ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1); ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16); ctx.fillRect(1, 5, 14, 1); ctx.fillStyle = "#d8d8d8"; ctx.fillRect(7, 4, 2, 4); ctx.fillStyle = "#3a3a3a"; ctx.fillRect(7, 6, 2, 1); }, 9),
+        chestSide: px((ctx, r) => { speckle(ctx, r, ["#a2732d", "#9a6b28", "#ab7c34"]); ctx.fillStyle = "#3a2814"; ctx.fillRect(0, 0, 16, 1); ctx.fillRect(0, 15, 16, 1); ctx.fillRect(0, 0, 1, 16); ctx.fillRect(15, 0, 1, 16); ctx.fillRect(1, 5, 14, 1); }, 10),
+        tntSide: px((ctx, r) => { speckle(ctx, r, ["#db441a", "#c93a14", "#e45024"]); ctx.fillStyle = "#e8e8e8"; ctx.fillRect(0, 5, 16, 6); ctx.fillStyle = "#1a1a1a"; for (const [x, w] of [[2, 3], [7, 2], [11, 3]]) ctx.fillRect(x, 6, w, 1); ctx.fillRect(3, 6, 1, 4); ctx.fillRect(7, 6, 1, 4); ctx.fillRect(8, 7, 1, 1); ctx.fillRect(9, 6, 1, 4); ctx.fillRect(12, 6, 1, 4); }, 11),
+        tntTop: px((ctx, r) => { speckle(ctx, r, ["#db441a", "#c93a14"]); ctx.fillStyle = "#9a9a9a"; ctx.fillRect(4, 4, 8, 8); ctx.fillStyle = "#3a3a3a"; ctx.fillRect(7, 7, 2, 2); }, 12),
+        pumpkinFace: px((ctx, r) => { speckle(ctx, r, ["#e3901d", "#d9821a", "#eb9a26"]); ctx.fillStyle = "#ffe14a"; ctx.fillRect(3, 4, 3, 3); ctx.fillRect(10, 4, 3, 3); ctx.fillRect(3, 10, 10, 2); ctx.fillRect(5, 12, 2, 1); ctx.fillRect(9, 12, 2, 1); }, 13),
+        pumpkinSide: px((ctx, r) => { speckle(ctx, r, ["#e3901d", "#d9821a", "#eb9a26"]); ctx.fillStyle = "#b0650f"; for (const x of [3, 8, 13]) ctx.fillRect(x, 0, 1, 16); }, 14),
+        pumpkinTop: px((ctx, r) => { speckle(ctx, r, ["#e3901d", "#d9821a"]); ctx.fillStyle = "#4a7a28"; ctx.fillRect(7, 7, 2, 2); }, 15),
+      };
+      const faceMaterial = (texture: THREE.Texture, glow = 0) => new THREE.MeshStandardMaterial({ map: texture, roughness: 0.95, ...(glow ? { emissive: "#ffffff", emissiveMap: texture, emissiveIntensity: glow } : {}) });
+      /** A block: faces in three.js box order (+x, -x, top, bottom, front +z, back -z); `ry` turns its front. */
+      const block = (size: number, faces: THREE.Texture[], x: number, y: number, z: number, ry = 0, glowFront = 0) => {
+        const materials = faces.map((texture, i) => faceMaterial(texture, i === 4 ? glowFront : 0));
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), materials);
+        mesh.position.set(x, y + size / 2, z);
+        mesh.rotation.y = ry;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        root.add(mesh);
+        return mesh;
+      };
+      const t = tex;
+      const toRoom = -Math.PI / 2; // front faces west, off the east wall
+      block(0.62, [t.craftSide, t.craftSide, t.craftTop, t.planks, t.craftSide, t.craftSide], ROOM_HALF_X - 0.36, 0, -3.75, toRoom);
+      block(0.62, [t.furnaceSide, t.furnaceSide, t.furnaceTop, t.furnaceTop, t.furnaceFront, t.furnaceSide], ROOM_HALF_X - 0.36, 0, -3.05, toRoom, 0.35);
+      addGlow("#ff9a3a", 0.6, new THREE.Vector3(ROOM_HALF_X - 0.7, 0.25, -3.05), 0.45);
+      addLight("#ff9a3a", 0.9, 2.5, new THREE.Vector3(ROOM_HALF_X - 0.9, 0.3, -3.05), false, 0.3);
+      block(0.56, [t.chestSide, t.chestSide, t.chestSide, t.chestSide, t.chestFront, t.chestSide], ROOM_HALF_X - 0.36, 0, -2.35, toRoom);
+      // TNT stacked by the north-west corner (it never goes off).
+      const tntFaces = [t.tntSide, t.tntSide, t.tntTop, t.tntTop, t.tntSide, t.tntSide];
+      block(0.5, tntFaces, -3.85, 0, -4.1, 0.1);
+      block(0.5, tntFaces, -3.3, 0, -4.15, -0.05);
+      block(0.5, tntFaces, -3.6, 0.5, -4.1, 0.25);
+      // A jack o'lantern on the mantel.
+      block(0.24, [t.pumpkinSide, t.pumpkinSide, t.pumpkinTop, t.pumpkinTop, t.pumpkinFace, t.pumpkinSide], 0.75, mantelTop, mantelZ, 0, 0.8);
+      addGlow("#ffb347", 0.35, new THREE.Vector3(0.75, mantelTop + 0.12, mantelZ + 0.14), 0.4);
+
+      // Torches: a stick leaning off the wall with a flame cube on top.
+      const stick = mat("#6b5130", 0.9);
+      const torchAt = (x: number, z: number, ry: number) => {
+        const inward = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry));
+        const torch = new THREE.Group();
+        const handle = box(0.05, 0.32, 0.05, stick, false);
+        handle.position.y = 0.16;
+        const flame = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.08, 0.07), new THREE.MeshBasicMaterial({ color: "#ffd84a", toneMapped: false }));
+        flame.position.y = 0.36;
+        flame.userData.flicker = true;
+        torch.add(handle, flame);
+        torch.position.set(x + inward.x * 0.1, 1.55, z + inward.z * 0.1);
+        torch.rotation.set(0, ry, 0);
+        torch.rotateX(0.35);
+        torch.userData.torch = true;
+        root.add(torch);
+        flickers.push({ mesh: flame, phase: x * 2 + z, base: 1 });
+        const at = new THREE.Vector3(x + inward.x * 0.22, 1.95, z + inward.z * 0.22);
+        addGlow("#ffc35a", 0.7, at, 0.55);
+        addLight("#ffb347", 1.1, 4.5, at, false, 0.18);
+      };
+      torchAt(-2.2, -ROOM_HALF_Z, 0);
+      torchAt(2.2, -ROOM_HALF_Z, 0);
+      torchAt(-2.6, ROOM_HALF_Z, Math.PI);
+      torchAt(2.6, ROOM_HALF_Z, Math.PI);
+      torchAt(-ROOM_HALF_X, -1.3, Math.PI / 2);
+      torchAt(ROOM_HALF_X, -1.0, -Math.PI / 2);
+
+      // A poppy in a flower pot on the coffee table.
+      const pot = box(0.1, 0.09, 0.1, mat("#8a4a2f", 0.9), false);
+      pot.position.set(-0.4, 0.5, -1.05);
+      const stem = box(0.015, 0.12, 0.015, mat("#3f7a28", 0.8), false);
+      stem.position.set(-0.4, 0.6, -1.05);
+      const petals = box(0.06, 0.05, 0.06, mat("#d21f1f", 0.7), false);
+      petals.position.set(-0.4, 0.68, -1.05);
+      root.add(pot, stem, petals);
+
+      // The creeper in the corner: poke it and it hisses and flashes... then thinks better of it.
+      const greens = ["#0da70b", "#5bd35a", "#3e9a3c", "#18b818", "#4fb84c"];
+      const skin = px((ctx, r) => speckle(ctx, r, greens), 21);
+      const face = px((ctx, r) => {
+        speckle(ctx, r, greens);
+        ctx.fillStyle = "#0a0a0a";
+        for (const [x, y, w, h] of [[2, 4, 4, 4], [10, 4, 4, 4], [6, 8, 4, 4], [4, 10, 2, 4], [10, 10, 2, 4]]) ctx.fillRect(x, y, w, h);
+      }, 22);
+      const creeperMaterials: THREE.MeshStandardMaterial[] = [];
+      const part = (w: number, h: number, d: number, front: THREE.Texture, y: number, x = 0, z = 0) => {
+        const faces = [skin, skin, skin, skin, front, skin].map((texture) => {
+          const m = faceMaterial(texture);
+          m.emissive = new THREE.Color("#ffffff");
+          m.emissiveIntensity = 0;
+          creeperMaterials.push(m);
+          return m;
+        });
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), faces);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.userData.creeper = true;
+        return mesh;
+      };
+      const creeper = new THREE.Group();
+      const head = part(0.46, 0.46, 0.46, face, 1.32);
+      const body = part(0.46, 0.7, 0.24, skin, 0.74);
+      for (const [x, z] of [[-0.12, 0.2], [0.12, 0.2], [-0.12, -0.2], [0.12, -0.2]]) creeper.add(part(0.22, 0.4, 0.22, skin, 0.2, x, z));
+      creeper.add(head, body);
+      creeper.position.set(-4.75, 0, -3.75);
+      creeper.rotation.y = 0.55;
+      root.add(tag(creeper, "creeper"));
+      things.creeper = (since) => {
+        const k = Math.min(1, since / 1.5);
+        const flash = Math.sin(since * (8 + k * 30)) > 0.2 ? 0.9 * Math.sin(k * Math.PI) + 0.1 : 0;
+        for (const m of creeperMaterials) m.emissiveIntensity = since < 1.5 ? flash : 0;
+        const swell = since < 1.5 ? 1 + Math.sin(k * Math.PI) * 0.12 : 1;
+        creeper.scale.set(swell, 1 + (swell - 1) * 0.5, swell);
+        return since < 1.5;
+      };
+    } else if (theme === "y2k") {
+      // The computer desk in the north-east corner: a beige CRT with Messenger open.
+      const beige = mat("#e6dfc8", 0.55);
+      const deskTop = box(0.75, 0.05, 1.7, woodMaterial("#d8b98c", 0.6));
+      deskTop.position.set(ROOM_HALF_X - 0.42, 0.74, -2.85);
+      root.add(deskTop);
+      for (const [dx, dz] of [[-0.3, -0.78], [0.3, -0.78], [-0.3, 0.78], [0.3, 0.78]]) {
+        const leg = box(0.04, 0.72, 0.04, mat("#9aa3b5", 0.4, { metalness: 0.6 }), false);
+        leg.position.set(ROOM_HALF_X - 0.42 + dx, 0.36, -2.85 + dz);
+        root.add(leg);
+      }
+      const crt = box(0.48, 0.42, 0.48, beige);
+      crt.position.set(ROOM_HALF_X - 0.36, 0.98, -3.15);
+      const crtBack = box(0.3, 0.3, 0.2, beige);
+      crtBack.position.set(ROOM_HALF_X - 0.12, 0.96, -3.15);
+      const tower = box(0.2, 0.46, 0.46, beige);
+      tower.position.set(ROOM_HALF_X - 0.3, 0.23, -2.35);
+      const keyboard = box(0.18, 0.025, 0.46, beige);
+      keyboard.position.set(ROOM_HALF_X - 0.72, 0.78, -3.1);
+      root.add(crt, crtBack, tower, keyboard);
+      const msn = (nudge: number) => (ctx: CanvasRenderingContext2D) => {
+        const dx = nudge ? Math.round((Math.random() - 0.5) * 10) : 0;
+        ctx.fillStyle = "#3a6ea5"; ctx.fillRect(0, 0, 256, 200);
+        ctx.save();
+        ctx.translate(dx, 0);
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(40, 14, 176, 176);
+        const bar = ctx.createLinearGradient(0, 14, 0, 30);
+        bar.addColorStop(0, "#0997ff"); bar.addColorStop(1, "#0053ee");
+        ctx.fillStyle = bar; ctx.fillRect(40, 14, 176, 16);
+        ctx.fillStyle = "#fff"; ctx.font = "bold 10px Tahoma, Verdana, sans-serif"; ctx.fillText("Y2K Chat", 46, 26);
+        ctx.fillStyle = "#dbe8fb"; ctx.fillRect(40, 30, 176, 26);
+        ctx.fillStyle = "#000"; ctx.font = "bold 10px Tahoma, Verdana, sans-serif"; ctx.fillText(nudge ? "You have just sent a nudge!" : "~*~ me ~*~ (Online)", 46, 46);
+        ctx.fillStyle = "#1f4fa8"; ctx.fillText("Online (4)", 46, 72);
+        const people = ["xX_sk8er_Xx", "~*princess*~", "brb dinner", "DJ Mike 2001"];
+        people.forEach((name, i) => {
+          const y = 88 + i * 18;
+          ctx.fillStyle = i === 2 ? "#f2a31b" : "#2fa82f";
+          ctx.beginPath(); ctx.arc(52, y - 4, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillRect(48, y, 8, 5);
+          ctx.fillStyle = "#000"; ctx.font = "10px Tahoma, Verdana, sans-serif"; ctx.fillText(name, 62, y + 2);
+        });
+        ctx.fillStyle = "#1f4fa8"; ctx.fillText("Offline (12)", 46, 172);
+        ctx.restore();
+        ctx.fillStyle = "#245edb"; ctx.fillRect(0, 186, 256, 14);
+        ctx.fillStyle = "#3c9a3c"; ctx.fillRect(0, 186, 44, 14);
+        ctx.fillStyle = "#fff"; ctx.font = "bold italic 10px Tahoma, sans-serif"; ctx.fillText("start", 8, 197);
+      };
+      const screenCanvas = document.createElement("canvas");
+      screenCanvas.width = 256; screenCanvas.height = 200;
+      msn(0)(screenCanvas.getContext("2d")!);
+      const screenTexture = new THREE.CanvasTexture(screenCanvas);
+      screenTexture.colorSpace = THREE.SRGBColorSpace;
+      const crtFace = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.31), new THREE.MeshBasicMaterial({ map: screenTexture, toneMapped: false }));
+      crtFace.position.set(ROOM_HALF_X - 0.605, 0.99, -3.15);
+      crtFace.rotation.y = -Math.PI / 2;
+      root.add(tag(crtFace, "computer"));
+      addGlow("#7fb2ff", 0.8, new THREE.Vector3(ROOM_HALF_X - 0.75, 0.99, -3.15), 0.3);
+      addLight("#8fb8ff", 0.9, 3, new THREE.Vector3(ROOM_HALF_X - 1.0, 1.0, -3.15));
+      things.computer = (since) => {
+        const busy = since < 1.2;
+        msn(busy ? 1 : 0)(screenCanvas.getContext("2d")!);
+        screenTexture.needsUpdate = true;
+        crt.position.z = -3.15 + (busy ? Math.sin(since * 60) * 0.01 : 0);
+        crtFace.position.z = crt.position.z;
+        return busy;
+      };
+
+      // A lava lamp at the other end of the desk, blobs drifting up and down.
+      const lamp = new THREE.Group();
+      const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.12, 16), mat("#b8bfd0", 0.25, { metalness: 0.8 }));
+      lampBase.position.y = 0.06;
+      const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.3, 16), new THREE.MeshStandardMaterial({ color: "#ff5ab8", emissive: "#ff3aa0", emissiveIntensity: 0.6, transparent: true, opacity: 0.55, roughness: 0.1 }));
+      glass.position.y = 0.27;
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.06, 16), mat("#b8bfd0", 0.25, { metalness: 0.8 }));
+      cap.position.y = 0.45;
+      lamp.add(lampBase, glass, cap);
+      const blobs = Array.from({ length: 4 }, (_, i) => {
+        const blob = new THREE.Mesh(new THREE.SphereGeometry(0.022 + (i % 2) * 0.008, 12, 10), new THREE.MeshBasicMaterial({ color: "#ffd23a", toneMapped: false }));
+        blob.userData.blob = true;
+        lamp.add(blob);
+        return blob;
+      });
+      lamp.position.set(ROOM_HALF_X - 0.4, 0.765, -2.2);
+      lamp.traverse((p) => { p.userData.lava = true; });
+      root.add(tag(lamp, "lava"));
+      addGlow("#ff6ac8", 0.9, new THREE.Vector3(ROOM_HALF_X - 0.4, 1.05, -2.2), 0.45);
+      addLight("#ff6ac8", 1.0, 3.5, new THREE.Vector3(ROOM_HALF_X - 0.5, 1.15, -2.2));
+      let lavaSpeed = 1;
+      let lavaClock = 0;
+      animated.push((_t, dt) => {
+        lavaClock += dt * lavaSpeed;
+        blobs.forEach((blob, i) => {
+          const k = (Math.sin(lavaClock * (0.35 + i * 0.11) + i * 1.7) + 1) / 2;
+          blob.position.set(Math.sin(lavaClock * 0.5 + i) * 0.012, 0.15 + k * 0.24, Math.cos(lavaClock * 0.4 + i) * 0.012);
+          blob.scale.set(1, 1.1 + Math.sin(lavaClock + i) * 0.25, 1);
+        });
+      });
+      things.lava = (since) => {
+        lavaSpeed = since < 3 ? 1 + (1 - since / 3) * 5 : 1;
+        return since < 3;
+      };
+
+      // An inflatable chair by the west wall.
+      const vinyl = new THREE.MeshPhysicalMaterial({ color: "#b06aff", transparent: true, opacity: 0.72, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.1 });
+      const blow = new THREE.Group();
+      const seatRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.14, 14, 28), vinyl);
+      seatRing.rotation.x = Math.PI / 2;
+      seatRing.position.y = 0.16;
+      const seatPad = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.1, 24), vinyl);
+      seatPad.position.y = 0.12;
+      const backRing = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.13, 14, 28), vinyl);
+      backRing.position.set(0, 0.5, -0.24);
+      backRing.rotation.x = -0.25;
+      for (const s of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.1, 12, 20), vinyl);
+        arm.position.set(s * 0.36, 0.3, 0);
+        arm.rotation.y = Math.PI / 2;
+        blow.add(arm);
+      }
+      blow.add(seatRing, seatPad, backRing);
+      blow.position.set(-ROOM_HALF_X + 0.7, 0, -1.25);
+      blow.rotation.y = Math.PI / 2;
+      blow.userData.decor = true;
+      root.add(blow);
+
+      // A CD tower against the south wall.
+      const tower2 = new THREE.Group();
+      const spine = box(0.26, 1.25, 0.18, mat("#2a2d3a", 0.4, { metalness: 0.4 }));
+      spine.position.y = 0.625;
+      tower2.add(spine);
+      const cdColours = ["#ff7ad9", "#4fc3ff", "#c8ff5a", "#ffd84a", "#ffffff", "#9b5cff", "#ff9a3a"];
+      for (let i = 0; i < 26; i++) {
+        const cd = box(0.2, 0.035, 0.14, mat(cdColours[(i * 3) % cdColours.length], 0.4), false);
+        cd.position.set(0, 0.08 + i * 0.044, 0.03);
+        tower2.add(cd);
+      }
+      tower2.position.set(3.7, 0, ROOM_HALF_Z - 0.12);
+      tower2.userData.decor = true;
+      root.add(tower2);
+
+      // Posters, a little curled at the corners.
+      const poster = (x: number, y: number, z: number, ry: number, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void) => {
+        const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat("#ffffff", 0.6, { map: canvasTexture(256, Math.round((256 * h) / w), draw) }));
+        sheet.position.set(x, y, z);
+        sheet.rotation.y = ry;
+        root.add(sheet);
+      };
+      poster(0.9, 1.85, ROOM_HALF_Z - 0.02, Math.PI, 0.7, 0.95, (ctx) => {
+        const g = ctx.createLinearGradient(0, 0, 0, 347);
+        g.addColorStop(0, "#ff7a3a"); g.addColorStop(0.5, "#ff4fa8"); g.addColorStop(1, "#2a3aa8");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 347);
+        ctx.fillStyle = "#ffe14a"; ctx.beginPath(); ctx.arc(128, 150, 50, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#1a2a6a"; ctx.fillRect(0, 200, 256, 147);
+        ctx.fillStyle = "#3fb8ff";
+        ctx.beginPath(); ctx.moveTo(60, 230); ctx.quadraticCurveTo(120, 150, 200, 210); ctx.quadraticCurveTo(140, 200, 100, 240); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.font = "italic bold 44px Georgia, serif"; ctx.textAlign = "center"; ctx.fillText("DREAM", 128, 310);
+      });
+      poster(3.0, 1.85, ROOM_HALF_Z - 0.02, Math.PI, 0.8, 0.8, (ctx) => {
+        ctx.fillStyle = "#14102a"; ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 16; i++) { ctx.strokeStyle = i % 2 ? "#ff7ad9" : "#4fc3ff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(128 + Math.cos(i / 16 * Math.PI * 2) * 200, 128 + Math.sin(i / 16 * Math.PI * 2) * 200); ctx.stroke(); }
+        ctx.font = "bold 92px Arial Black, Arial, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        const chrome = ctx.createLinearGradient(0, 90, 0, 170);
+        chrome.addColorStop(0, "#ffffff"); chrome.addColorStop(0.5, "#8fa3c8"); chrome.addColorStop(0.55, "#2a3550"); chrome.addColorStop(1, "#d8e4ff");
+        ctx.fillStyle = chrome; ctx.strokeStyle = "#ff4fa8"; ctx.lineWidth = 4;
+        ctx.strokeText("Y2K", 128, 130); ctx.fillText("Y2K", 128, 130);
+      });
+      poster(ROOM_HALF_X - 0.02, 1.85, 0.1, -Math.PI / 2, 0.6, 0.85, (ctx) => {
+        ctx.fillStyle = "#06140c"; ctx.fillRect(0, 0, 256, 363);
+        ctx.fillStyle = "#7dff6a"; ctx.beginPath(); ctx.ellipse(128, 150, 70, 92, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#000";
+        for (const s of [-1, 1]) { ctx.beginPath(); ctx.ellipse(128 + s * 32, 150, 22, 36, s * 0.5, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = "#7dff6a"; ctx.font = "bold 26px Courier New, monospace"; ctx.textAlign = "center"; ctx.fillText("THEY ARE", 128, 290); ctx.fillText("OUT THERE", 128, 322);
+      });
+
+      // Glow-in-the-dark stars on the ceiling.
+      const starTexture = canvasTexture(64, 64, (ctx) => {
+        ctx.fillStyle = "#000"; ctx.fillRect(0, 0, 64, 64);
+        ctx.fillStyle = "#cfffd8"; ctx.beginPath();
+        for (let k = 0; k < 10; k++) { const a = (k / 10) * Math.PI * 2 - Math.PI / 2; const d = k % 2 ? 11 : 28; ctx.lineTo(32 + Math.cos(a) * d, 32 + Math.sin(a) * d); }
+        ctx.fill();
+      });
+      const starRand = seeded(77);
+      for (let i = 0; i < 30; i++) {
+        const star = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), new THREE.MeshBasicMaterial({ map: starTexture, color: "#b8ffcc", transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+        star.rotation.x = Math.PI / 2;
+        star.rotation.z = starRand() * Math.PI;
+        star.position.set((starRand() - 0.5) * (ROOM_HALF_X * 2 - 1), H - 0.02, (starRand() - 0.5) * (ROOM_HALF_Z * 2 - 1));
+        star.userData.star = true;
+        ceiling.add(star);
+      }
     }
 
-    // A console against the north wall: a slanted desk of screens and buttons that blink.
-    const desk = box(1.4, 0.8, 0.45, metal("#3a3e47"));
-    desk.position.set(4.6, 0.4, -ROOM_HALF_Z + 0.25);
-    const slope = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.42), new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTexture(272, 84, (ctx) => {
-      ctx.fillStyle = "#14171d"; ctx.fillRect(0, 0, 272, 84);
-      for (const [x, w] of [[10, 70], [96, 80], [192, 70]]) {
-        ctx.fillStyle = "#06223a"; ctx.fillRect(x, 10, w, 44);
-        ctx.strokeStyle = "#39a7ff"; ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        for (let k = 0; k <= w; k += 4) ctx.lineTo(x + k, 32 + Math.sin(k * 0.21 + x) * 12);
-        ctx.stroke();
+    // Zombie: a boarded-up hideout. Planks over the window (something knocks on them), toxic barrels, supplies, a dying bulb.
+    if (theme === "zombie") {
+      const plank = woodMaterial("#6b5638", 0.85, [0.4, 2]);
+      const nail = mat("#8a8a80", 0.4, { metalness: 0.8 });
+      const boards = new THREE.Group();
+      for (const [y, tilt, length] of [[2.15, 0.12, 2.5], [1.6, -0.08, 2.45], [1.15, 0.18, 2.5]] as const) {
+        const board = box(0.04, 0.2, length, plank);
+        board.position.set(0, y, 0);
+        board.rotation.x = tilt;
+        board.userData.board = true;
+        boards.add(board);
+        for (const end of [-1, 1]) {
+          const head = box(0.012, 0.025, 0.025, nail, false);
+          head.position.set(-0.025, y + end * Math.sin(tilt) * (length / 2 - 0.12), end * Math.cos(tilt) * (length / 2 - 0.12));
+          head.userData.board = true;
+          boards.add(head);
+        }
       }
-      ctx.fillStyle = "#ffe81f"; ctx.font = "9px 'Share Tech Mono', monospace"; ctx.fillText("NAV  ·  SHIELDS  ·  COMMS", 60, 72);
-    }) }));
-    slope.rotation.x = -Math.PI / 2 + 0.6;
-    slope.position.set(4.6, 0.86, -ROOM_HALF_Z + 0.3);
-    slope.userData.console = true;
-    root.add(desk, slope);
-    const buttons = Array.from({ length: 10 }, (_, i) => {
-      const button = box(0.05, 0.02, 0.04, new THREE.MeshBasicMaterial({ color: ["#ff3b30", "#39ff6a", "#ffe81f", "#39a7ff"][i % 4], toneMapped: false }), false);
-      button.position.set(4.0 + i * 0.13, 0.81, -ROOM_HALF_Z + 0.42);
-      button.userData.button = true;
-      root.add(button);
-      return button;
-    });
-    animated.push((t) => {
-      buttons.forEach((button, i) => { button.visible = Math.sin(t * (1.3 + i * 0.37) + i * 2.1) > -0.4; });
-    });
+      boards.position.set(ROOM_HALF_X - 0.12, 0, windowZ);
+      root.add(tag(boards, "boards"));
+
+      // Shapes shambling past down in the street.
+      const silhouette = canvasTexture(64, 128, (ctx) => {
+        ctx.fillStyle = "#020302";
+        ctx.beginPath(); ctx.arc(30, 18, 11, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(20, 28, 20, 50);
+        ctx.save(); ctx.translate(36, 36); ctx.rotate(-1.2); ctx.fillRect(0, -4, 32, 8); ctx.restore();
+        ctx.save(); ctx.translate(24, 40); ctx.rotate(-1.35); ctx.fillRect(0, -4, 30, 8); ctx.restore();
+        ctx.fillRect(21, 76, 8, 50); ctx.save(); ctx.translate(34, 76); ctx.rotate(0.2); ctx.fillRect(0, 0, 8, 50); ctx.restore();
+      });
+      for (let i = 0; i < 3; i++) {
+        const walker = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.32), new THREE.MeshBasicMaterial({ map: silhouette, transparent: true, depthWrite: false }));
+        walker.rotation.y = -Math.PI / 2;
+        walker.userData.walker = true;
+        root.add(walker);
+        const speed = 0.018 + i * 0.006;
+        animated.push((t) => {
+          const l = (t * speed + i * 0.37) % 1;
+          walker.position.set(ROOM_HALF_X - 0.014, 1.12 + Math.abs(Math.sin(t * 2.2 + i)) * 0.015 + i * 0.05, windowZ + 1.05 - l * 2.1);
+          walker.rotation.z = Math.sin(t * 2.2 + i) * 0.08;
+          walker.material.opacity = Math.min(1, l * 8, (1 - l) * 8) * 0.9;
+        });
+      }
+
+      // Knock on the boards and something answers: a face at the glass, hands slapping, the planks rattling.
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.62), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, map: canvasTexture(128, 144, (ctx) => {
+        const skin = ctx.createRadialGradient(64, 66, 10, 64, 70, 64);
+        skin.addColorStop(0, "#8fa070"); skin.addColorStop(1, "#4a5a3a");
+        ctx.fillStyle = skin; ctx.beginPath(); ctx.ellipse(64, 72, 50, 64, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#1a1a10";
+        for (const ex of [42, 86]) { ctx.beginPath(); ctx.ellipse(ex, 60, 13, 10, 0, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = "#e8e070";
+        for (const ex of [44, 84]) { ctx.beginPath(); ctx.arc(ex, 61, 3, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = "#200a06"; ctx.beginPath(); ctx.ellipse(64, 108, 20, 14, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#c8c0a0"; for (let k = 0; k < 5; k++) ctx.fillRect(50 + k * 6, 96, 4, 6);
+        ctx.fillStyle = "rgba(40,50,20,0.5)"; ctx.beginPath(); ctx.arc(92, 88, 9, 0, Math.PI * 2); ctx.fill();
+      }) }));
+      face.rotation.y = -Math.PI / 2;
+      face.position.set(ROOM_HALF_X - 0.016, 1.55, windowZ - 0.3);
+      face.userData.face = true;
+      root.add(face);
+      const handTexture = canvasTexture(96, 128, (ctx) => {
+        ctx.fillStyle = "#6f8256";
+        ctx.beginPath(); ctx.roundRect(24, 50, 48, 56, 14); ctx.fill();
+        for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.roundRect(24 + k * 12.5, 6 + Math.abs(k - 1.5) * 6, 10, 52, 5); ctx.fill(); }
+        ctx.beginPath(); ctx.roundRect(4, 60, 26, 10, 5); ctx.fill();
+        ctx.fillStyle = "#2a2a1a"; for (let k = 0; k < 4; k++) ctx.fillRect(26 + k * 12.5, 8 + Math.abs(k - 1.5) * 6, 6, 5);
+        ctx.fillRect(24, 100, 48, 28);
+      });
+      const hands = [-1, 1].map((side) => {
+        const hand = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.34), new THREE.MeshBasicMaterial({ map: handTexture, transparent: true, opacity: 0, depthWrite: false }));
+        hand.rotation.y = -Math.PI / 2;
+        hand.position.set(ROOM_HALF_X - 0.017, 1.75, windowZ - 0.3 + side * 0.45);
+        hand.userData.hand = true;
+        root.add(hand);
+        return hand;
+      });
+      const boardRest = boards.children.map((child) => child.rotation.x);
+      things.boards = (since) => {
+        const k = since / 2.6;
+        const show = since < 2.6 ? Math.min(1, since / 0.25, (2.6 - since) / 0.5) : 0;
+        face.material.opacity = show;
+        face.position.y = 1.5 + Math.sin(since * 3) * 0.04;
+        hands.forEach((hand, i) => {
+          const slap = Math.max(0, Math.sin(since * 9 + i * Math.PI));
+          hand.material.opacity = show;
+          hand.position.y = 1.7 + slap * 0.12;
+        });
+        boards.children.forEach((child, i) => { child.rotation.x = boardRest[i] + (since < 2.2 ? Math.sin(since * 40 + i) * 0.02 * (1 - k) : 0); });
+        return since < 2.6;
+      };
+
+      // Toxic barrels in the north-east corner, one tipped over and leaking.
+      const drum = mat("#d8b020", 0.55, { metalness: 0.35 });
+      const ooze = new THREE.MeshStandardMaterial({ color: "#9ad53b", emissive: "#9ad53b", emissiveIntensity: 0.9, roughness: 0.2 });
+      const barrel = (x: number, z: number, tipped = false) => {
+        const group = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.85, 20), drum);
+        body.castShadow = true;
+        const lid = new THREE.Mesh(new THREE.CircleGeometry(0.27, 20), ooze);
+        lid.rotation.x = -Math.PI / 2;
+        lid.position.y = 0.43;
+        group.add(body, lid);
+        for (const y of [-0.25, 0.25]) {
+          const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.285, 0.015, 6, 24), mat("#2a2a20", 0.5, { metalness: 0.6 }));
+          hoop.rotation.x = Math.PI / 2;
+          hoop.position.y = y;
+          group.add(hoop);
+        }
+        group.position.set(x, tipped ? 0.28 : 0.425, z);
+        if (tipped) group.rotation.z = Math.PI / 2;
+        group.userData.barrel = true;
+        root.add(group);
+      };
+      barrel(5.35, -3.75);
+      barrel(4.75, -3.95);
+      barrel(4.55, -3.1, true);
+      const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.55, 24), ooze);
+      puddle.rotation.x = -Math.PI / 2;
+      puddle.scale.set(1.3, 0.8, 1);
+      puddle.position.set(4.0, 0.008, -3.0);
+      puddle.userData.puddle = true;
+      root.add(puddle);
+      addGlow("#9ad53b", 1.4, new THREE.Vector3(4.6, 0.4, -3.4), 0.4);
+      const toxicLight = addLight("#9ad53b", 1.4, 4, new THREE.Vector3(4.4, 0.6, -3.2));
+      animated.push((t) => { toxicLight.intensity = 1.2 + Math.sin(t * 1.3) * 0.25; ooze.emissiveIntensity = 0.75 + Math.sin(t * 1.3) * 0.2; });
+
+      // Supply crates and tinned food by the hearth.
+      const stencil = canvasTexture(128, 128, (ctx) => {
+        ctx.fillStyle = "#7a6440"; ctx.fillRect(0, 0, 128, 128);
+        ctx.fillStyle = "#5e4c30"; for (const y of [0, 42, 85]) ctx.fillRect(0, y, 128, 3);
+        ctx.strokeStyle = "#4a3a24"; ctx.lineWidth = 6; ctx.strokeRect(3, 3, 122, 122);
+        ctx.fillStyle = "rgba(20,20,10,0.75)"; ctx.font = "bold 20px 'Courier New', monospace"; ctx.textAlign = "center";
+        ctx.fillText("SUPPLIES", 64, 60); ctx.font = "bold 14px 'Courier New', monospace"; ctx.fillText("DO NOT OPEN", 64, 82);
+      });
+      const crateMaterial = mat("#ffffff", 0.9, { map: stencil });
+      for (const [x, y, z, ry, s] of [[-3.7, 0, -4.05, 0.1, 0.6], [-3.05, 0, -4.1, -0.15, 0.55], [-3.45, 0.6, -4.05, 0.3, 0.5]] as const) {
+        const crate = box(s, s, s, crateMaterial);
+        crate.position.set(x, y + s / 2, z);
+        crate.rotation.y = ry;
+        root.add(crate);
+      }
+      const tin = mat("#b8b8a8", 0.35, { metalness: 0.7 });
+      const label = mat("#8e3a1a", 0.8);
+      for (let i = 0; i < 5; i++) {
+        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.11, 12), i % 2 ? label : tin);
+        can.position.set(-3.6 + (i % 3) * 0.1, 1.155 + (i > 2 ? 0.11 : 0), -4.05 + (i > 2 ? 0.05 : 0));
+        root.add(can);
+      }
+
+      // The count of days and a warning, sprayed on the south wall.
+      const spray = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), new THREE.MeshBasicMaterial({ transparent: true, map: canvasTexture(320, 160, (ctx) => {
+        ctx.strokeStyle = "rgba(160,30,20,0.9)"; ctx.fillStyle = "rgba(160,30,20,0.9)"; ctx.lineWidth = 5; ctx.lineCap = "round";
+        ctx.font = "bold 44px 'Special Elite', 'Courier New', monospace"; ctx.fillText("STAY QUIET", 12, 52);
+        for (let g = 0; g < 4; g++) {
+          for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.moveTo(20 + g * 70 + k * 11, 80); ctx.lineTo(18 + g * 70 + k * 11, 140); ctx.stroke(); }
+          ctx.beginPath(); ctx.moveTo(12 + g * 70, 130); ctx.lineTo(66 + g * 70, 88); ctx.stroke();
+        }
+      }) }));
+      spray.position.set(1.4, 1.7, ROOM_HALF_Z - 0.02);
+      spray.rotation.y = Math.PI;
+      root.add(spray);
+
+      // A bare bulb on its wire that can't decide whether to stay on.
+      const wire = box(0.01, 0.55, 0.01, mat("#111", 0.8), false);
+      wire.position.set(2.4, H - 0.275, -0.3);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.06, 12, 10), new THREE.MeshBasicMaterial({ color: "#f2e6a0", toneMapped: false }));
+      bulb.position.set(2.4, H - 0.6, -0.3);
+      bulb.userData.bulb = true;
+      ceiling.add(wire, bulb);
+      const bulbLight = addLight("#e8d890", 2.0, 7, new THREE.Vector3(2.4, H - 0.7, -0.3));
+      let off = 0;
+      animated.push((_t, dt) => {
+        off = Math.max(0, off - dt);
+        if (off === 0 && Math.random() < dt * 0.6) off = 0.05 + Math.random() * 0.25;
+        const on = off > 0 ? (Math.random() < 0.3 ? 0.4 : 0) : 1;
+        bulbLight.intensity = 2.0 * on;
+        bulb.material.color.setScalar(0.25 + on * 0.75);
+      });
+    }
+
+    // Star Wars: a starship's lounge. Holochess in one corner, an astromech that talks back in the other,
+    // two sabers on the wall, cargo, a console and light strips along the deck.
+    if (theme === "galaxy") {
+      const metal = (colour: string, rough = 0.45) => mat(colour, rough, { metalness: 0.6 });
+      const lit = (colour: string) => new THREE.MeshBasicMaterial({ color: colour, toneMapped: false });
+
+      // Light strips low along the walls and two down the ceiling.
+      for (const [width, x, z, ry] of walls) {
+        const inward = new THREE.Vector3(Math.sin(ry), 0, Math.cos(ry));
+        const strip = box(width - 0.4, 0.02, 0.015, lit("#7fc8ff"), false);
+        strip.position.set(x + inward.x * 0.05, 0.16, z + inward.z * 0.05);
+        strip.rotation.y = ry;
+        root.add(strip);
+      }
+      for (const z of [-2.2, 1.7]) {
+        const strip = box(W - 1.4, 0.02, 0.06, lit("#cfe6ff"), false);
+        strip.position.set(0, H - 0.26, z);
+        ceiling.add(strip);
+      }
+
+      // Holochess in the north-east corner: a round board on a pedestal, four little holograms on it.
+      const chessAt = new THREE.Vector3(4.75, 0, -2.75);
+      const chess = new THREE.Group();
+      chess.position.copy(chessAt);
+      const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.32, 0.5, 24), metal("#4a4f5a"));
+      pedestal.position.y = 0.25;
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.5, 0.07, 40), metal("#5d6470", 0.35));
+      rim.position.y = 0.535;
+      pedestal.castShadow = rim.castShadow = true;
+      const boardFace = new THREE.Mesh(new THREE.CircleGeometry(0.48, 48), new THREE.MeshBasicMaterial({ toneMapped: false, color: "#9a9a9a", map: canvasTexture(256, 256, (ctx) => {
+        ctx.fillStyle = "#0d1014";
+        ctx.fillRect(0, 0, 256, 256);
+        ctx.translate(128, 128);
+        for (const [r0, r1, n] of [[38, 80, 8], [80, 124, 12]] as const) {
+          for (let i = 0; i < n; i++) {
+            ctx.fillStyle = i % 2 ? "#c9b25a" : "#2f7a52";
+            ctx.beginPath();
+            ctx.arc(0, 0, r1, (i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2);
+            ctx.arc(0, 0, r0, ((i + 1) / n) * Math.PI * 2, (i / n) * Math.PI * 2, true);
+            ctx.fill();
+          }
+        }
+        ctx.fillStyle = "#c9b25a";
+        ctx.beginPath(); ctx.arc(0, 0, 38, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.7)";
+        ctx.lineWidth = 3;
+        for (const r of [38, 80, 124]) { ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.stroke(); }
+      }) }));
+      boardFace.rotation.x = -Math.PI / 2;
+      boardFace.position.y = 0.572;
+      chess.add(pedestal, rim, boardFace);
+      const holo = (colour: string) => new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false });
+      /** A piece: a four-legged beast (0), a horned biped (1), a squat brute (2) or a long-necked grazer (3). */
+      const creature = (colour: string, kind: number) => {
+        const group = new THREE.Group();
+        const skin = holo(colour);
+        const part = (geometry: THREE.BufferGeometry, x: number, y: number, z: number, rz = 0) => {
+          const mesh = new THREE.Mesh(geometry, skin);
+          mesh.position.set(x, y, z);
+          mesh.rotation.z = rz;
+          group.add(mesh);
+        };
+        const leg = new THREE.CylinderGeometry(0.009, 0.007, 0.06, 5);
+        if (kind === 0 || kind === 3) {
+          part(new THREE.CapsuleGeometry(0.032, 0.07, 4, 8), 0, 0.085, 0, Math.PI / 2);
+          part(new THREE.SphereGeometry(0.028, 10, 8), kind === 3 ? 0.09 : 0.075, kind === 3 ? 0.16 : 0.1, 0);
+          if (kind === 3) part(new THREE.CylinderGeometry(0.012, 0.016, 0.08, 6), 0.07, 0.12, 0, -0.6);
+          for (const [lx, lz] of [[-0.035, 0.018], [0.035, 0.018], [-0.035, -0.018], [0.035, -0.018]]) part(leg, lx, 0.03, lz);
+        } else {
+          part(new THREE.CapsuleGeometry(kind === 2 ? 0.045 : 0.03, kind === 2 ? 0.04 : 0.08, 4, 8), 0, 0.11, 0);
+          part(new THREE.SphereGeometry(kind === 2 ? 0.03 : 0.024, 10, 8), 0, kind === 2 ? 0.18 : 0.19, 0);
+          for (const side of [-1, 1]) {
+            part(leg, side * 0.02, 0.03, 0);
+            part(new THREE.CylinderGeometry(0.008, 0.006, 0.07, 5), side * (kind === 2 ? 0.06 : 0.045), 0.12, 0, side * 0.5);
+            if (kind === 1) part(new THREE.ConeGeometry(0.008, 0.035, 5), side * 0.016, 0.22, 0, -side * 0.4);
+          }
+        }
+        return { group, skin };
+      };
+      const pieces = [["#7fe0ff", 0, 0.3], ["#ff9a6a", 1, 0.62], ["#9affb0", 2, 0.3], ["#ffd56a", 3, 0.62]].map(([colour, kind, r], i) => {
+        const piece = creature(colour as string, kind as number);
+        const radius = (r as number) * 0.48 + 0.06;
+        chess.add(piece.group);
+        return { ...piece, radius, angle: i * (Math.PI / 2) + 0.4, from: 0, to: 0 };
+      });
+      const placePiece = (piece: (typeof pieces)[number], angle: number, lift = 0) => {
+        piece.group.position.set(Math.cos(angle) * piece.radius, 0.575 + lift, Math.sin(angle) * piece.radius);
+        // Each piece faces the middle of the board.
+        piece.group.rotation.y = -angle + Math.PI;
+      };
+      pieces.forEach((piece) => placePiece(piece, piece.angle));
+      root.add(tag(chess, "holochess"));
+      addGlow("#5fd0ff", 1.1, new THREE.Vector3(chessAt.x, 0.7, chessAt.z), 0.35);
+      addLight("#5fd0ff", 0.8, 3, new THREE.Vector3(chessAt.x, 1.0, chessAt.z), false, 0.05);
+      animated.push((t) => {
+        pieces.forEach((piece, i) => {
+          if (!playing.has("holochess")) placePiece(piece, piece.angle, Math.abs(Math.sin(t * 1.4 + i)) * 0.006);
+          piece.skin.opacity = 0.5 + Math.sin(t * 9 + i * 2) * 0.06 + (Math.random() < 0.02 ? -0.3 : 0);
+        });
+      });
+      // A move: every piece hops to a new square, then one lunges at another and the loser flickers out and back.
+      things.holochess = (since) => {
+        if (since === 0) pieces.forEach((piece) => { piece.from = piece.angle; piece.to = piece.angle + (Math.random() < 0.5 ? -1 : 1) * (Math.PI / 4 + Math.random() * 0.5); });
+        const hop = Math.min(1, since / 0.9);
+        pieces.forEach((piece, i) => {
+          const angle = piece.from + (piece.to - piece.from) * (hop * hop * (3 - 2 * hop));
+          let lift = Math.sin(hop * Math.PI) * 0.08;
+          if (i === 0 && since > 1.0 && since < 1.5) lift += Math.sin(((since - 1.0) / 0.5) * Math.PI) * 0.05;
+          placePiece(piece, angle, lift);
+          if (i === 0 && since > 1.0 && since < 1.5) {
+            const lunge = Math.sin(((since - 1.0) / 0.5) * Math.PI) * 0.12;
+            piece.group.position.x -= Math.cos(angle) * lunge;
+            piece.group.position.z -= Math.sin(angle) * lunge;
+          }
+          if (i === 1) piece.group.scale.setScalar(since > 1.3 && since < 2.2 ? 0.3 + Math.abs(Math.sin(since * 30)) * 0.5 : 1);
+        });
+        if (since >= 2.4) pieces.forEach((piece) => { piece.angle = piece.to; piece.group.scale.setScalar(1); });
+        return since < 2.4;
+      };
+
+      // The astromech in the north-west corner: white and blue, a silver dome that looks about.
+      const droid = new THREE.Group();
+      const white = mat("#e8eaee", 0.4, { metalness: 0.15 });
+      const blue = mat("#2a5bd7", 0.4, { metalness: 0.15 });
+      const silver = metal("#c4cad4", 0.28);
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.48, 28), white);
+      body.position.y = 0.43;
+      body.castShadow = true;
+      droid.add(body);
+      for (const [y, w, h] of [[0.5, 0.14, 0.14], [0.33, 0.1, 0.07]] as const) {
+        const panel = box(w, h, 0.03, blue, false);
+        panel.position.set(0, y, 0.19);
+        droid.add(panel);
+      }
+      const vent = box(0.16, 0.025, 0.03, silver, false);
+      vent.position.set(0, 0.24, 0.19);
+      droid.add(vent);
+      const dome = new THREE.Group();
+      dome.position.y = 0.67;
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.2, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), silver);
+      cap.castShadow = true;
+      dome.add(cap);
+      for (const a of [-0.9, 0.9, Math.PI]) {
+        const tile = box(0.06, 0.05, 0.02, blue, false);
+        tile.position.set(Math.sin(a) * 0.185, 0.06, Math.cos(a) * 0.185);
+        tile.rotation.y = a;
+        dome.add(tile);
+      }
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), mat("#111216", 0.2, { metalness: 0.5 }));
+      eye.position.set(0, 0.1, 0.165);
+      const eyeLight = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), new THREE.MeshBasicMaterial({ color: "#ff3a2a", toneMapped: false }));
+      eyeLight.position.set(0.07, 0.07, 0.175);
+      const projector = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 10), silver);
+      projector.rotation.x = Math.PI / 2;
+      projector.position.set(-0.07, 0.12, 0.17);
+      dome.add(eye, eyeLight, projector);
+      droid.add(dome);
+      for (const side of [-1, 1]) {
+        const leg = box(0.06, 0.5, 0.1, white);
+        leg.position.set(side * 0.235, 0.32, 0);
+        leg.rotation.x = 0.12;
+        const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.04, 16), blue);
+        shoulder.rotation.z = Math.PI / 2;
+        shoulder.position.set(side * 0.22, 0.56, 0);
+        const foot = box(0.1, 0.06, 0.2, silver);
+        foot.position.set(side * 0.235, 0.03, 0.03);
+        droid.add(leg, shoulder, foot);
+      }
+      const middleLeg = box(0.07, 0.16, 0.07, white);
+      middleLeg.position.set(0, 0.11, 0);
+      const middleFoot = box(0.1, 0.05, 0.14, silver);
+      middleFoot.position.set(0, 0.025, 0);
+      droid.add(middleLeg, middleFoot);
+      droid.position.set(-4.5, 0, -3.0);
+      droid.rotation.y = Math.atan2(4.5, 3.0);
+      root.add(tag(droid, "droid"));
+      let blink = 0;
+      animated.push((t, dt) => {
+        if (!playing.has("droid")) dome.rotation.y = Math.sin(t * 0.35) * 0.7 + Math.sin(t * 0.9) * 0.15;
+        blink = Math.max(0, blink - dt);
+        if (blink === 0 && Math.random() < dt * 0.5) blink = 0.15;
+        eyeLight.material.color.set(blink > 0 ? "#3a8aff" : "#ff3a2a");
+      });
+      // Poked: the dome spins round, the body rocks on its legs, the light flickers.
+      things.droid = (since) => {
+        const k = Math.min(1, since / 1.8);
+        dome.rotation.y = k * Math.PI * 2 * (k < 1 ? 1 : 0);
+        droid.rotation.z = Math.sin(since * 16) * 0.07 * (1 - k);
+        droid.position.y = Math.abs(Math.sin(since * 8)) * 0.02 * (1 - k);
+        eyeLight.material.color.set(Math.sin(since * 40) > 0 ? "#ff3a2a" : "#ffffff");
+        if (k >= 1) { droid.rotation.z = 0; droid.position.y = 0; }
+        return k < 1;
+      };
+
+      // Two sabers mounted on the west wall: they light when touched, hum a while and go out.
+      const plaque = box(0.04, 0.5, 1.0, metal("#1c1f25", 0.5));
+      plaque.position.set(-ROOM_HALF_X + 0.03, 1.75, -1.3);
+      root.add(plaque);
+      const sabers = new THREE.Group();
+      const blades = ([["#39a7ff", 1.86], ["#ff2b2b", 1.62]] as const).map(([colour, y], i) => {
+        const hilt = new THREE.Group();
+        const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.25, 12), silver);
+        grip.rotation.x = Math.PI / 2;
+        hilt.add(grip);
+        for (let r = 0; r < 4; r++) {
+          const ridge = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.004, 6, 12), mat("#111216", 0.6));
+          ridge.position.z = -0.08 + r * 0.03;
+          hilt.add(ridge);
+        }
+        const emitter = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.02, 0.05, 12), silver);
+        emitter.rotation.x = Math.PI / 2;
+        emitter.position.z = 0.15;
+        hilt.add(emitter);
+        const blade = new THREE.Group();
+        blade.position.z = 0.17;
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 10).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: "#ffffff", toneMapped: false }));
+        const aura = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1, 12).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: colour, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        blade.add(core, aura);
+        blade.rotation.x = Math.PI / 2;
+        blade.scale.set(1, 0.001, 1);
+        blade.visible = false;
+        hilt.add(blade);
+        // Hilts lie along the wall, one above the other, the red one pointing the other way.
+        hilt.position.set(-ROOM_HALF_X + 0.08, y, -1.3 + (i ? 0.38 : -0.38));
+        hilt.rotation.y = i ? Math.PI : 0;
+        sabers.add(hilt);
+        const light = addLight(colour, 0, 3, new THREE.Vector3(-ROOM_HALF_X + 0.4, y, -1.3));
+        return { blade, aura, light, delay: i * 0.25 };
+      });
+      root.add(tag(sabers, "saber"));
+      things.saber = (since) => {
+        for (const { blade, aura, light, delay } of blades) {
+          const s = since - delay;
+          const out = s < 0 ? 0 : s < 0.18 ? s / 0.18 : s < 2.5 ? 1 : s < 2.9 ? 1 - (s - 2.5) / 0.4 : 0;
+          blade.visible = out > 0.001;
+          blade.scale.y = Math.max(0.001, out * 0.85);
+          aura.material.opacity = 0.5 + Math.sin(since * 60 + delay * 10) * 0.08;
+          light.intensity = out * 1.6;
+        }
+        return since < 3.2;
+      };
+
+      // Cargo stacked in the corner behind the droid.
+      const cargo = canvasTexture(128, 128, (ctx) => {
+        ctx.fillStyle = "#6a707b"; ctx.fillRect(0, 0, 128, 128);
+        ctx.fillStyle = "#4a4f58"; ctx.fillRect(0, 0, 128, 10); ctx.fillRect(0, 118, 128, 10);
+        for (let x = -20; x < 140; x += 18) { ctx.fillStyle = "#e8c21c"; ctx.beginPath(); ctx.moveTo(x, 118); ctx.lineTo(x + 9, 118); ctx.lineTo(x + 19, 108); ctx.lineTo(x + 10, 108); ctx.fill(); }
+        ctx.fillStyle = "#1a1c20"; ctx.fillRect(0, 106, 128, 2);
+        ctx.fillStyle = "rgba(20,20,24,0.8)"; ctx.font = "bold 18px 'Share Tech Mono', monospace"; ctx.textAlign = "center";
+        ctx.fillText("CARGO 7-B", 64, 52);
+        ctx.font = "bold 11px 'Share Tech Mono', monospace"; ctx.fillText("HYPERDRIVE PARTS", 64, 72);
+      });
+      const crateMaterial = mat("#ffffff", 0.5, { map: cargo, metalness: 0.4 });
+      for (const [x, y, z, ry, s] of [[-5.3, 0, -3.95, 0.05, 0.7], [-4.55, 0, -4.05, -0.12, 0.55], [-5.25, 0.7, -3.95, 0.2, 0.5]] as const) {
+        const crate = box(s, s, s, crateMaterial);
+        crate.position.set(x, y + s / 2, z);
+        crate.rotation.y = ry;
+        root.add(crate);
+      }
+
+      // A console against the north wall: a slanted desk of screens and buttons that blink.
+      const desk = box(1.4, 0.8, 0.45, metal("#3a3e47"));
+      desk.position.set(4.6, 0.4, -ROOM_HALF_Z + 0.25);
+      const slope = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.42), new THREE.MeshBasicMaterial({ toneMapped: false, map: canvasTexture(272, 84, (ctx) => {
+        ctx.fillStyle = "#14171d"; ctx.fillRect(0, 0, 272, 84);
+        for (const [x, w] of [[10, 70], [96, 80], [192, 70]]) {
+          ctx.fillStyle = "#06223a"; ctx.fillRect(x, 10, w, 44);
+          ctx.strokeStyle = "#39a7ff"; ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          for (let k = 0; k <= w; k += 4) ctx.lineTo(x + k, 32 + Math.sin(k * 0.21 + x) * 12);
+          ctx.stroke();
+        }
+        ctx.fillStyle = "#ffe81f"; ctx.font = "9px 'Share Tech Mono', monospace"; ctx.fillText("NAV  ·  SHIELDS  ·  COMMS", 60, 72);
+      }) }));
+      slope.rotation.x = -Math.PI / 2 + 0.6;
+      slope.position.set(4.6, 0.86, -ROOM_HALF_Z + 0.3);
+      slope.userData.console = true;
+      root.add(desk, slope);
+      const buttons = Array.from({ length: 10 }, (_, i) => {
+        const button = box(0.05, 0.02, 0.04, new THREE.MeshBasicMaterial({ color: ["#ff3b30", "#39ff6a", "#ffe81f", "#39a7ff"][i % 4], toneMapped: false }), false);
+        button.position.set(4.0 + i * 0.13, 0.81, -ROOM_HALF_Z + 0.42);
+        button.userData.button = true;
+        root.add(button);
+        return button;
+      });
+      animated.push((t) => {
+        buttons.forEach((button, i) => { button.visible = Math.sin(t * (1.3 + i * 0.37) + i * 2.1) > -0.4; });
+      });
+    }
+
+  }
+  for (const [parent, from] of [[root, themedFrom.root], [ceiling, themedFrom.ceiling]] as const) {
+    for (const child of parent.children.slice(from)) {
+      const at = fromOldLounge(child.position.x, child.position.z);
+      const dx = at.x - child.position.x;
+      const dz = at.z - child.position.z;
+      if (Math.abs(dx) < 1e-4 && Math.abs(dz) < 1e-4) continue;
+      // A holder carries it over, so whatever moves it later (in the old room's terms) still works.
+      const holder = new THREE.Group();
+      holder.position.set(dx, 0, dz);
+      parent.remove(child);
+      holder.add(child);
+      parent.add(holder);
+    }
+  }
+  for (const heart of hearts.slice(themedFrom.hearts)) {
+    const at = fromOldLounge(heart.x, heart.z);
+    heart.set(at.x, heart.y, at.z);
   }
 
   // The room's daylight and sky glow, dimmed when the curtains are drawn.
@@ -2949,10 +3316,12 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
 
   // Soft contact shadows where the furniture meets the floor.
   const contacts: Contact[] = [
-    [0, 0.8, 3.0, 1.15, 0, false], [-2.9, -1.47, 2.2, 1.1, Math.PI / 2, false], [0, -1.2, 1.45, 0.8, 0, false],
+    [0, -0.7, 3.0, 1.15, 0, false], [-2.9, -2.97, 2.2, 1.1, Math.PI / 2, false], [0, -2.7, 1.45, 0.8, 0, false],
     [ROOM_HALF_X - 0.38, windowZ, 0.95, 2.6, 0, false], [0, hearthZ + 0.85, 3.1, 0.6, 0, false],
-    [-ROOM_HALF_X + 0.22, -3.2, 0.55, 1.7, 0, false], [-ROOM_HALF_X + 0.22, 0.6, 0.55, 1.7, 0, false],
-    [-5.4, 2.3, 0.75, 0.75, 0, true], [-1.75, 1.45, 0.5, 0.5, 0, true], [-5.55, 3.95, 0.5, 0.5, 0, true],
+    [-ROOM_HALF_X + 0.22, -4.7, 0.55, 1.7, 0, false], [-ROOM_HALF_X + 0.22, -0.9, 0.55, 1.7, 0, false],
+    [-7.15, -0.25, 0.75, 0.75, 0, true], [-1.75, -0.05, 0.5, 0.5, 0, true], [-7.35, 1.35, 0.5, 0.5, 0, true],
+    [LOUNGE_BAR.x, LOUNGE_BAR.z, 3.0, 0.95, 0, false], [-6.1, 5.7, 4.0, 0.8, 0, false], [-7.7, 4.4, 0.8, 2.2, 0, false],
+    [LOUNGE_RECORDS.x, 5.72, 2.9, 0.75, 0, false],
   ];
   for (const id of ["arm-e", "read-1"]) { const seat = seatById(id)!; contacts.push([seat.x, seat.z, 1.1, 1.1, -seat.facing, false]); }
   for (const id of ["bean-1", "bean-2"]) { const seat = seatById(id)!; contacts.push([seat.x, seat.z, 1.2, 1.2, 0, true]); }
@@ -2968,10 +3337,11 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
 
   // Dust turning in the light: before the fire, in the window's light and under the lamps.
   const motes = moteField([
-    { min: [-1.2, 0.3, -4.0], max: [1.2, 1.8, -2.4], count: 60 },
-    { min: [2.6, 0.4, 1.0], max: [5.7, 2.4, 3.6], count: 80 },
-    { min: [-2.3, 0.8, 0.9], max: [-1.2, 2.0, 2.0], count: 28 },
-    { min: [-6.0, 0.6, 3.3], max: [-4.9, 2.0, 4.4], count: 24 },
+    { min: [-1.2, 0.3, -5.5], max: [1.2, 1.8, -3.9], count: 60 },
+    { min: [4.4, 0.4, -0.2], max: [7.7, 2.4, 2.8], count: 80 },
+    { min: [-2.3, 0.8, -0.6], max: [-1.2, 2.0, 0.5], count: 28 },
+    { min: [-7.8, 0.6, 0.6], max: [-6.6, 2.0, 1.8], count: 24 },
+    { min: [-6.6, 1.2, 2.3], max: [-3.8, 2.4, 3.4], count: 24 },
   ], look.motes, 13);
   motes.material.uniforms.uOpacity.value = 0.4;
   root.add(motes.points);
@@ -3003,13 +3373,16 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
         case "holochess": return "Play holochess";
         case "droid": return "Poke the droid";
         case "saber": return "Light the sabers";
+        case "fridge": return "Open the fridge";
+        case "coffee": return "Make a coffee";
+        case "record": return "Put a record on";
         default: return null;
       }
     },
     sounds: {
       cat: playPurr, shark: playSqueak, guitar: playStrum, popcorn: () => playPops(), globe: playWhirr, clock: playChime,
       skull: playBoo, arcade: playArcade, crt: playData, mug: playSip, creeper: playHiss, computer: playNudge, lava: playBloop, boards: playGroan,
-      holochess: playHoloChess, droid: playBeeps, saber: playSaber,
+      holochess: playHoloChess, droid: playBeeps, saber: playSaber, fridge: playFridge, coffee: playCoffee, record: playRecord,
     },
     switched: (id, on) => {
       if (id === "fire") {
@@ -3019,8 +3392,8 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
     },
     played: (thing) => {
       if (thing === "cat") for (const at of hearts) kit.floatUp("heart", at, 3);
-      if (thing === "guitar") kit.floatUp("note", new THREE.Vector3(ROOM_HALF_X - 0.5, 1.0, -0.9), 3, look.fairy[0]);
-      if (thing === "droid") kit.floatUp("note", new THREE.Vector3(-4.5, 0.95, -3.0), 3, "#7fc8ff");
+      if (thing === "guitar") { const at = fromOldLounge(5.5, -0.9); kit.floatUp("note", new THREE.Vector3(at.x, 1.0, at.z), 3, look.fairy[0]); }
+      if (thing === "droid") { const at = fromOldLounge(-4.5, -3.0); kit.floatUp("note", new THREE.Vector3(at.x, 0.95, at.z), 3, "#7fc8ff"); }
     },
   });
 
@@ -3062,11 +3435,12 @@ export function buildRoom(theme: RoomTheme): BuiltRoom {
     idleScreen,
     things: roomThings,
     background,
-    fog: new THREE.Fog(look.fog, 12, 26),
+    fog: realView ? new THREE.Fog(look.fog, 26, 120) : new THREE.Fog(look.fog, 16, 34),
     exposure: look.exposure,
     update,
     dispose: () => {
       stopProps();
+      outside?.dispose();
       glow.dispose();
       kit.dispose();
     },
@@ -3080,13 +3454,13 @@ export function roomAmbience(theme: RoomTheme): THREE.Object3D[] {
   // Soft moon/daylight through the window.
   const night = (theme !== "cozy" && theme !== "minecraft" && theme !== "y2k") || isNight();
   const daylight = new THREE.DirectionalLight(night ? (theme === "cyberpunk" ? "#ff7ad1" : theme === "matrix" || theme === "zombie" ? "#3dff8a" : "#8fa0ff") : "#fff1d6", night ? 0.35 : 1.1);
-  daylight.position.set(ROOM_HALF_X + 4, 3.5, 2.6);
-  daylight.target.position.set(0, 0, 1);
+  daylight.position.set(ROOM_HALF_X + 4, 3.5, LOUNGE_WINDOW_Z);
+  daylight.target.position.set(0, 0, LOUNGE_WINDOW_Z - 1.6);
   daylight.castShadow = true;
   daylight.shadow.mapSize.set(1024, 1024);
   daylight.shadow.bias = 0.0005;
   daylight.shadow.normalBias = 0.02;
   daylight.shadow.radius = 1;
-  Object.assign(daylight.shadow.camera, { left: -7, right: 7, top: 6, bottom: -6, far: 20 });
+  Object.assign(daylight.shadow.camera, { left: -9, right: 9, top: 7.5, bottom: -7.5, far: 24 });
   return [hemi, daylight, daylight.target];
 }

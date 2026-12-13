@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  LOUNGE_SEATS, NOOK, clampPose, inAnnex, defaultPoses, freeSeat, headingTo, hearFrom, stepTo, wrapHeading,
+  LOUNGE_SEATS, NOOK, ROOM_HALF_X, ROOM_HALF_Z, SOLIDS, clampPose, fromOldLounge, inAnnex, defaultPoses, freeSeat, headingTo, hearFrom, stepTo, wrapHeading,
   type LoungePose,
 } from "../app/lib/living-room";
 import { CINEMA, GM_SEAT_ID, TABLETOP, LOUNGE, clampPose as clampIn } from "../app/lib/living-room";
@@ -84,9 +84,27 @@ describe("living room geometry", () => {
 });
 
 describe("living room poses", () => {
+  it("keeps every seat and the crowd clear of the furniture and inside the walls", () => {
+    for (const seat of LOUNGE_SEATS) {
+      expect(Math.abs(seat.x), seat.id).toBeLessThan(ROOM_HALF_X - 0.3);
+      expect(Math.abs(seat.z), seat.id).toBeLessThan(ROOM_HALF_Z - 0.3);
+    }
+    for (const spot of LOUNGE.crowd) {
+      expect(SOLIDS.some((b) => spot.x > b.x0 && spot.x < b.x1 && spot.z > b.z0 && spot.z < b.z1)).toBe(false);
+    }
+    expect(new Set(LOUNGE_SEATS.map((seat) => seat.id)).size).toBe(LOUNGE_SEATS.length);
+  });
+
+  it("moves the old room's spots to the same places in the bigger one", () => {
+    expect(fromOldLounge(0, -4.5)).toEqual({ x: 0, z: -6 });
+    expect(fromOldLounge(6, 4.5)).toEqual({ x: 8, z: 6 });
+    expect(fromOldLounge(-6, 0)).toEqual({ x: -8, z: -1.5 });
+    expect(fromOldLounge(1, 0.6).z).toBeCloseTo(-0.9);
+  });
+
   it("clamps wire input into the room and snaps known seats", () => {
-    expect(clampPose({ x: 99, z: -99, facing: 10, seat: null })).toMatchObject({ x: 5.65, z: -4.15 });
-    expect(clampPose({ x: 0, z: 0, facing: 0, seat: "couch-m" })).toMatchObject({ x: 0, z: 0.6, seat: "couch-m" });
+    expect(clampPose({ x: 99, z: -99, facing: 10, seat: null })).toMatchObject({ x: 7.65, z: -5.65 });
+    expect(clampPose({ x: 0, z: 0, facing: 0, seat: "couch-m" })).toMatchObject({ x: 0, z: -0.9, seat: "couch-m" });
     expect(clampPose({ x: "1", z: 0 })).toBeNull();
     expect(clampPose(null)).toBeNull();
     expect(Math.abs(wrapHeading(10))).toBeLessThanOrEqual(Math.PI);
@@ -128,11 +146,11 @@ describe("living room poses", () => {
   });
 
   it("doesn't walk through the couch", () => {
-    const start = at(0, 2);
-    expect(stepTo(start, { x: 0, z: 1 })).toMatchObject({ x: 0, z: 2 });
-    expect(stepTo(start, { x: 2, z: 2 })).toMatchObject({ x: 2, z: 2 });
+    const start = at(0, 0.5);
+    expect(stepTo(start, { x: 0, z: -0.5 })).toMatchObject({ x: 0, z: 0.5 });
+    expect(stepTo(start, { x: 2, z: 0.5 })).toMatchObject({ x: 2, z: 0.5 });
     // Standing up from the couch walks out of it.
-    expect(stepTo(at(0, 0.6, 0, "couch-m"), { x: 0.05, z: 0.55 })).toMatchObject({ x: 0.05, z: 0.55, seat: null });
+    expect(stepTo(at(0, -0.9, 0, "couch-m"), { x: 0.05, z: -0.95 })).toMatchObject({ x: 0.05, z: -0.95, seat: null });
   });
 });
 
@@ -181,8 +199,8 @@ describe("venues", () => {
   });
 
   it("clamps a pose to the room it is in", () => {
-    expect(clampIn({ x: 20, z: 20, facing: 0, seat: null }, LOUNGE)!.x).toBeLessThan(6);
-    expect(clampIn({ x: 20, z: 20, facing: 0, seat: null }, CINEMA)!.x).toBeGreaterThan(6);
+    expect(clampIn({ x: 20, z: 20, facing: 0, seat: null }, LOUNGE)!.x).toBe(7.65);
+    expect(clampIn({ x: 20, z: 20, facing: 0, seat: null }, CINEMA)!.x).toBe(6.65);
     // A cinema seat means nothing in the living room.
     expect(clampIn({ x: 1, z: 1, facing: 0, seat: "cin-3-4" }, LOUNGE)!.seat).toBeNull();
   });

@@ -867,7 +867,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     scene.fog = parts.fog;
     renderer.toneMappingExposure = parts.exposure;
     // Outdoors (and out of the apartments' windows) the sky is far away; indoors 60 m is plenty.
-    const camera = new THREE.PerspectiveCamera(52, 1, 0.05, venueId === "meadow" || apartment ? 260 : 60);
+    const camera = new THREE.PerspectiveCamera(52, 1, 0.05, venueId === "meadow" || venueId === "lounge" ? 260 : 60);
     scene.add(camera);
 
     const bodies = new Map<string, Body>();
@@ -878,7 +878,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
 
     // Overhead orbit.
     const orbit = { yaw: 0.0, pitch: venueId === "club" ? 0.62 : 0.82, distance: venueId === "cinema" ? 12 : venueId === "tabletop" ? 5.6 : venueId === "boardhall" ? 13 : venueId === "meadow" ? 9 : venueId === "club" ? 12 : 6.2 };
-    const maxDistance = venueId === "cinema" || venueId === "boardhall" || venueId === "club" ? 26 : venueId === "meadow" ? 32 : 15;
+    const maxDistance = venueId === "cinema" || venueId === "boardhall" || venueId === "club" ? 26 : venueId === "meadow" ? 32 : venueId === "lounge" ? 19 : 15;
     // First-person look offset, added to body heading.
     const look = { yaw: 0, pitch: venueId === "tabletop" ? -0.38 : -0.08 };
     let eyeFov = EYE_FOV;
@@ -1891,7 +1891,8 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
               : venueId === "club"
                 // The club frames the floor and the stage behind it.
                 ? pose ? new THREE.Vector3(pose.x * 0.5, 0.9, pose.z * 0.4 - 2.2) : new THREE.Vector3(0, 0.9, -2.4)
-                : pose ? new THREE.Vector3(pose.x * 0.7, 0.5, pose.z * 0.7 - 0.6) : new THREE.Vector3(0, 0.5, -0.8);
+                // The living room is big now: overhead follows you most of the way round it.
+                : pose ? new THREE.Vector3(pose.x * 0.85, 0.5, pose.z * 0.85 - 0.6) : new THREE.Vector3(0, 0.5, -1.6);
       const yaw = orbit.yaw;
       camera.position.set(
         centre.x + Math.sin(yaw) * Math.cos(orbit.pitch) * orbit.distance,

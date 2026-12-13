@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { apiUrl } from "../lib/client";
 import type { RoomTheme } from "../hooks/use-living-room";
+import { fromOldLounge } from "../lib/living-room";
 
 interface Prop {
   model: string;
@@ -177,7 +178,8 @@ type Glow = (colour: string, size: number, at: THREE.Vector3, opacity?: number) 
  * stops any still loading (call it when the room goes away).
  */
 export function addProps(root: THREE.Object3D, theme: RoomTheme, addGlow: Glow): () => void {
-  return addPropList(root, SETS[theme], addGlow);
+  // The sets were laid out for the old, smaller room: each prop goes to the same spot in this one.
+  return addPropList(root, SETS[theme].map((prop) => ({ ...prop, ...fromOldLounge(prop.x, prop.z) })), addGlow);
 }
 
 /** Adds any list of props; see addProps. */

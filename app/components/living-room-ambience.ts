@@ -5,7 +5,7 @@
  * you stand. Plays only in the viewer's own browser; nothing goes over the call.
  */
 import { basePath } from "../lib/client";
-import { ROOM_HALF_X, ROOM_HALF_Z, type LoungePose } from "../lib/living-room";
+import { LOUNGE_WINDOW_Z, ROOM_HALF_X, ROOM_HALF_Z, fromOldLounge, type LoungePose } from "../lib/living-room";
 import type { RoomTheme } from "../hooks/use-living-room";
 
 type Clip = "fire" | "rain" | "wind" | "computer" | "city" | "clock";
@@ -20,8 +20,14 @@ interface Placed {
   seamless?: boolean;
 }
 
-const WINDOW: [number, number, number] = [ROOM_HALF_X - 0.1, 1.7, 2.6];
+const WINDOW: [number, number, number] = [ROOM_HALF_X - 0.1, 1.7, LOUNGE_WINDOW_Z];
 const HEARTH: [number, number, number] = [0, 0.4, -ROOM_HALF_Z + 0.65];
+
+/** A spot the themes placed in the old, smaller room, in this one. */
+const fromOld = (x: number, y: number, z: number): [number, number, number] => {
+  const at = fromOldLounge(x, z);
+  return [at.x, y, at.z];
+};
 
 const isNight = (date = new Date()) => date.getHours() >= 20 || date.getHours() < 6;
 
@@ -35,14 +41,14 @@ export function ambienceFor(theme: RoomTheme, night = isNight()): Placed[] {
       ];
     case "matrix":
       return [
-        { clip: "computer", at: [ROOM_HALF_X - 0.5, 1.0, -2.6], gain: 0.9 },
+        { clip: "computer", at: fromOld(5.5, 1.0, -2.6), gain: 0.9 },
       ];
     case "academia":
       // The library: the fire, rain that never stops, and the grandfather clock.
       return [
         { clip: "fire", at: HEARTH, gain: 0.9 },
         { clip: "rain", at: WINDOW, gain: 0.5, muffle: 2200 },
-        { clip: "clock", at: [-ROOM_HALF_X + 0.4, 1.6, -1.4], gain: 0.6, seamless: true },
+        { clip: "clock", at: fromOld(-5.6, 1.6, -1.4), gain: 0.6, seamless: true },
       ];
     case "zombie":
       // Boarded up: the fire, wind round the boards and rain on the glass.
@@ -54,8 +60,8 @@ export function ambienceFor(theme: RoomTheme, night = isNight()): Placed[] {
     case "galaxy":
       // The ship: its systems humming at the console and under the deck; the plasma fire is silent.
       return [
-        { clip: "computer", at: [4.6, 0.8, -ROOM_HALF_Z + 0.3], gain: 0.75 },
-        { clip: "computer", at: [-4.5, 0.4, -3.0], gain: 0.35 },
+        { clip: "computer", at: fromOld(4.6, 0.8, -4.2), gain: 0.75 },
+        { clip: "computer", at: fromOld(-4.5, 0.4, -3.0), gain: 0.35 },
       ];
     case "cyberpunk":
       return [
