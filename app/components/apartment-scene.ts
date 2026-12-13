@@ -8,7 +8,7 @@
  * above goes in the `ceiling` group, which the view hides from overhead. So
  * from above you look into every room like a doll's house, and through your
  * own eyes the walls go all the way up. Doors are shut until somebody walks
- * up to one; the city is a painted backdrop behind each window.
+ * up to one; outside, a street four floors down, buildings across it, the skyline.
  */
 import "../lib/canvas-polyfill";
 import * as THREE from "three";
@@ -21,9 +21,9 @@ import { ThingKit } from "./room-things";
 import { playCoffee, playFlush, playFoosball, playFridge, playHorn, playSwitch, playUmbrella } from "./living-room-sounds";
 
 // Spots in the purple flat the furnishing works around (they match app/lib/apartments.ts).
-const M_DINING = { x: 5.2, z: -2.8 };
-const M_COFFEE = { x: 7.2, z: 0.95 };
-const M_BALCONY_TABLE = { x: 11.4, z: -0.7 };
+const M_DINING = { x: 6.2, z: -3.4 };
+const M_COFFEE = { x: 10.6, z: 0.35 };
+const M_BALCONY_TABLE = { x: 15.1, z: -0.9 };
 void PURPLE_SECOND_TV;
 
 /** Where the walls are cut for the overhead view. */
@@ -165,7 +165,7 @@ function skylineTexture(night: boolean) {
         ctx.fillStyle = shade;
         ctx.fillRect(x, top, w, 512 - top);
         if (rand() < 0.25) { ctx.fillRect(x + w * 0.4, top - 18, 4, 18); } // a water tower's leg, an aerial
-        if (rand() < 0.2) { ctx.beginPath(); ctx.ellipse(x + w / 2, top - 10, w * 0.18, 12, 0, 0, Math.PI * 2); ctx.fill(); }
+        if (rand() < 0.2) { ctx.fillRect(x + w * 0.3, top - 9, w * 0.16, 9); ctx.beginPath(); ctx.moveTo(x + w * 0.28, top - 9); ctx.lineTo(x + w * 0.38, top - 15); ctx.lineTo(x + w * 0.48, top - 9); ctx.fill(); } // a water tower
         // Windows.
         for (let wy = top + 8; wy < 512; wy += 12) {
           for (let wx = x + 5; wx < x + w - 6; wx += 9) {
@@ -179,6 +179,134 @@ function skylineTexture(night: boolean) {
       }
     }
   });
+}
+
+/* ---------- the city outside ---------- */
+
+/** Building fronts: four bays by four storeys (12 m square) of windows, with their lit windows on a second map for the night. */
+function facadeTextures(seed: number, wall: string, trim: string, night: boolean, fireEscape: boolean) {
+  const rand = seeded(seed);
+  const lit: Array<[number, number, string]> = [];
+  const map = canvasTexture(512, 512, (ctx) => {
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, 512, 512);
+    // Brick and weathering: small darker and lighter flecks.
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = rand() < 0.5 ? "rgba(0,0,0,0.07)" : "rgba(255,255,255,0.05)";
+      ctx.fillRect(rand() * 512, rand() * 512, 6 + rand() * 8, 3);
+    }
+    for (let floor = 0; floor < 4; floor++) {
+      for (let bay = 0; bay < 4; bay++) {
+        const x = bay * 128 + 34;
+        const y = floor * 128 + 22;
+        ctx.fillStyle = trim;
+        ctx.fillRect(x - 6, y - 10, 72, 10); // lintel
+        ctx.fillRect(x - 4, y + 80, 68, 7); // sill
+        const on = night ? rand() < 0.45 : false;
+        if (on) {
+          const colour = rand() < 0.15 ? "#6f8fc4" : rand() < 0.5 ? "#e0a14a" : "#d9b77a";
+          ctx.fillStyle = colour;
+          lit.push([x, y, colour]);
+        } else {
+          const glass = ctx.createLinearGradient(x, y, x + 60, y + 80);
+          glass.addColorStop(0, night ? "#151a2a" : "#6f8597");
+          glass.addColorStop(1, night ? "#0d1120" : "#a9bccb");
+          ctx.fillStyle = glass;
+        }
+        ctx.fillRect(x, y, 60, 80);
+        // Blinds half down, curtains, a plant on the sill.
+        const r = rand();
+        if (r < 0.3) { ctx.fillStyle = on ? "rgba(255,240,210,0.6)" : "#d9d2c3"; ctx.fillRect(x, y, 60, 18 + rand() * 40); }
+        else if (r < 0.5) { ctx.fillStyle = on ? "rgba(160,60,40,0.55)" : "#8a4a3a"; ctx.fillRect(x, y, 14, 80); ctx.fillRect(x + 46, y, 14, 80); }
+        if (rand() < 0.15) { ctx.fillStyle = "#3f7a3a"; ctx.beginPath(); ctx.arc(x + 30, y + 74, 9, 0, Math.PI * 2); ctx.fill(); }
+        // Sash bars.
+        ctx.fillStyle = trim;
+        ctx.fillRect(x + 28, y, 4, 80);
+        ctx.fillRect(x, y + 38, 60, 4);
+      }
+    }
+    // The cornice line between every fourth storey and a fire escape down the middle bays.
+    if (fireEscape) {
+      ctx.strokeStyle = "#16171a";
+      ctx.fillStyle = "#16171a";
+      ctx.lineWidth = 3;
+      for (let floor = 0; floor < 4; floor++) {
+        const y = floor * 128 + 108;
+        ctx.fillRect(140, y, 232, 7);
+        for (let x = 140; x <= 372; x += 12) ctx.fillRect(x, y - 30, 2, 30);
+        ctx.fillRect(140, y - 32, 232, 3);
+        ctx.beginPath();
+        ctx.moveTo(floor % 2 ? 160 : 352, y);
+        ctx.lineTo(floor % 2 ? 352 : 160, y + 128);
+        ctx.stroke();
+      }
+    }
+  });
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  const glow = canvasTexture(512, 512, (ctx) => {
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, 512, 512);
+    for (const [x, y, colour] of lit) { ctx.fillStyle = colour; ctx.fillRect(x, y, 60, 80); }
+  });
+  glow.wrapS = glow.wrapT = THREE.RepeatWrapping;
+  return { map, glow };
+}
+
+/** A row of shopfronts: awnings, big windows, a door, lit at night. */
+function shopTexture(seed: number, night: boolean) {
+  const rand = seeded(seed);
+  const draw = (glowOnly: boolean) => (ctx: CanvasRenderingContext2D) => {
+    ctx.fillStyle = glowOnly ? "#000000" : "#2a2522";
+    ctx.fillRect(0, 0, 512, 128);
+    for (let shop = 0; shop < 2; shop++) {
+      const x = shop * 256;
+      const awning = ["#2f6b3a", "#9b2a2a", "#1f3f6b", "#c9a227", "#5a2a5a"][Math.floor(rand() * 5)];
+      if (!glowOnly) {
+        for (let s = 0; s < 8; s++) { ctx.fillStyle = s % 2 ? awning : "#efe6d2"; ctx.fillRect(x + 8 + s * 30, 18, 30, 26); }
+        ctx.fillStyle = "#e9e0c8";
+        ctx.font = "bold 14px Georgia, serif";
+        ctx.fillText(["DELI", "CAFE", "BOOKS", "LAUNDRY", "PIZZA", "FLOWERS", "BAGELS"][Math.floor(rand() * 7)], x + 20, 13);
+      }
+      ctx.fillStyle = glowOnly ? (night ? "#c98a3e" : "#000000") : night ? "#c98a3e" : "#4c5a66";
+      ctx.fillRect(x + 14, 50, 150, 70);
+      ctx.fillRect(x + 180, 50, 56, 78);
+      if (!glowOnly) {
+        ctx.fillStyle = "rgba(0,0,0,0.35)";
+        for (let i = 0; i < 4; i++) ctx.fillRect(x + 24 + i * 36, 95, 24, 25);
+      }
+    }
+  };
+  const map = canvasTexture(512, 128, draw(false));
+  const glow = canvasTexture(512, 128, draw(true));
+  for (const t of [map, glow]) t.wrapS = THREE.RepeatWrapping;
+  return { map, glow };
+}
+
+/** A sky: a soft gradient from the horizon up, stars at night. */
+function skyTexture(night: boolean, top: string) {
+  const rand = seeded(31);
+  return canvasTexture(16, 256, (ctx) => {
+    const sky = ctx.createLinearGradient(0, 0, 0, 256);
+    if (night) { sky.addColorStop(0, top); sky.addColorStop(0.45, "#141a3a"); sky.addColorStop(0.5, "#2a2540"); sky.addColorStop(1, "#2a2540"); }
+    else { sky.addColorStop(0, top); sky.addColorStop(0.42, "#bcd8ef"); sky.addColorStop(0.5, "#eae4d6"); sky.addColorStop(1, "#eae4d6"); }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, 16, 256);
+    if (night) for (let i = 0; i < 20; i++) { ctx.fillStyle = "rgba(255,255,255,0.6)"; ctx.fillRect(rand() * 16, rand() * 110, 1, 1); }
+  });
+}
+
+/** Spread a box's texture in metres: `tile` metres to one repeat on every face. */
+function worldUV(geometry: THREE.BoxGeometry, w: number, h: number, d: number, tile: number) {
+  const uv = geometry.attributes.uv as THREE.BufferAttribute;
+  // Faces in order +x, -x, +y, -y, +z, -z, four corners each.
+  const sizes: Array<[number, number]> = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+  for (let face = 0; face < 6; face++) {
+    for (let i = 0; i < 4; i++) {
+      const k = face * 4 + i;
+      uv.setXY(k, uv.getX(k) * (sizes[face][0] / tile), uv.getY(k) * (sizes[face][1] / tile));
+    }
+  }
+  uv.needsUpdate = true;
 }
 
 /** A brass door number. */
@@ -278,41 +406,6 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
   const doors: Array<{ pivot: THREE.Group; leaf: THREE.Group; x: number; z: number; swing: number; open: number }> = [];
   let people: Array<{ x: number; z: number }> = [];
   let overhead = true;
-  // The city: one painting, a different stretch of it behind each window.
-  const city = skylineTexture(night);
-  city.wrapS = THREE.RepeatWrapping;
-  disposables.push(city);
-  let backdrops = 0;
-  /** A painted view a little way outside a window (or past a railing), facing in. Hidden from overhead with the walls' tops. */
-  function backdrop(wall: PlanWall, o: { at: number; width: number; sill?: number; top?: number }, horizontal: boolean, outSide: -1 | 1, distance = 2.2) {
-    const sill = o.sill ?? 0.9;
-    const top = o.top ?? 2.2;
-    // Closer in where a wide picture would poke into another room (a landing round the corner).
-    const clearAt = (d: number) => {
-      const half = (o.width + d * 2.2) / 2 + 0.2;
-      for (let i = 0; i <= 12; i++) {
-        const u = o.at - half + (i / 12) * half * 2;
-        const room = horizontal ? roomAtSpot(u, wall.z0 + outSide * d) : roomAtSpot(wall.x0 + outSide * d, u);
-        if (room && !room.open) return false;
-      }
-      return true;
-    };
-    while (distance > 0.25 && !clearAt(distance)) distance *= 0.6;
-    const w = o.width + distance * 2.2;
-    const h = top - sill + distance * 1.6;
-    const map = city.clone();
-    map.repeat.set(w / 14, 1);
-    map.offset.x = (backdrops++ * 0.37) % 1;
-    disposables.push(map);
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, fog: false, toneMapped: false }));
-    plane.position.set(horizontal ? o.at : wall.x0 + outSide * distance, (sill + top) / 2 + 0.3, horizontal ? wall.z0 + outSide * distance : o.at);
-    // Facing back in, towards the wall.
-    plane.rotation.y = horizontal ? (outSide > 0 ? Math.PI : 0) : (outSide > 0 ? -Math.PI / 2 : Math.PI / 2);
-    plane.raycast = () => undefined;
-    plane.userData.sky = true;
-    ceiling.add(plane);
-  }
-
   /* Materials. */
   const trim = mat(pal.trim, 0.5);
   const paint = new Map<string, THREE.MeshStandardMaterial>();
@@ -361,11 +454,14 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       ceiling.add(top);
     }
   }
-  // Under the whole flat, so the floor never shows a crack between rooms.
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(plan.halfX * 2 + 0.4, plan.halfZ * 2 + 0.4), mat(night ? "#3a3d44" : "#9a968f", 1));
-  under.rotation.x = -Math.PI / 2;
-  under.position.y = -0.01;
-  root.add(under);
+  // Under every room, so the floor never shows a crack between rooms.
+  const underMaterial = mat("#2a2520", 1);
+  for (const r of plan.rooms) {
+    const under = new THREE.Mesh(new THREE.PlaneGeometry(r.x1 - r.x0 + 0.3, r.z1 - r.z0 + 0.3), underMaterial);
+    under.rotation.x = -Math.PI / 2;
+    under.position.set((r.x0 + r.x1) / 2, -0.01, (r.z0 + r.z1) / 2);
+    root.add(under);
+  }
 
   /* Walls. */
   const roomAtSpot = (x: number, z: number) => plan.rooms.find((r) => x >= r.x0 - 0.01 && x <= r.x1 + 0.01 && z >= r.z0 - 0.01 && z <= r.z1 + 0.01) ?? null;
@@ -423,9 +519,6 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       // Window sills and frames, door frames, on each face; then what fills the opening.
       for (const { side, room } of sides) dressOpening(wall, o, horizontal, side, room);
       fillOpening(wall, o, horizontal, sides);
-      // The city outside, behind every window in the building's outside walls.
-      const outside = sides.find((s) => !s.room);
-      if (outside && o.kind === "window") backdrop(wall, o, horizontal, outside.side);
     }
   }
 
@@ -577,9 +670,6 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       bar.position.set(horizontal ? u : wall.x0, 0.56, horizontal ? wall.z0 : u);
       root.add(bar);
     }
-    // The view past it, on the side away from the balcony.
-    const probe = (side: number) => (horizontal ? roomAtSpot((start + end) / 2, wall.z0 + side * 0.3) : roomAtSpot(wall.x0 + side * 0.3, (start + end) / 2));
-    backdrop(wall, { at: (start + end) / 2, width: length, sill: -0.5, top: 2.6 }, horizontal, probe(1) ? -1 : 1, 3.5);
     // The building's face carries on below: a ledge under the balcony.
     const ledge = horizontal ? box(length, 0.18, 0.25, outsideBrick) : box(0.25, 0.18, length, outsideBrick);
     ledge.position.set(horizontal ? (start + end) / 2 : wall.x0, -0.09, horizontal ? wall.z0 : (start + end) / 2);
@@ -1017,20 +1107,215 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
   if (layout === "purple") furnishPurple();
   else furnishUpperWest();
 
+  /**
+   * Outside: the flat is four floors up. Below, the street with its pavements,
+   * cars and trees; across it a row of old buildings on every side; past those
+   * the skyline and the sky. All of it goes with the walls' tops, so it is only
+   * there at eye level and the overhead view stays a doll's house.
+   */
+  function outsideWorld() {
+    const STREET = -13;
+    const rand = seeded(layout === "purple" ? 41 : 57);
+    const outside = new THREE.Group();
+    ceiling.add(outside);
+    const add = (mesh: THREE.Mesh) => {
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.raycast = () => undefined;
+      outside.add(mesh);
+      return mesh;
+    };
+    const keep = <T extends { dispose: () => void }>(thing: T) => { disposables.push(thing); return thing; };
+    const minX = Math.min(...plan.rooms.map((r) => r.x0));
+    const maxX = Math.max(...plan.rooms.map((r) => r.x1));
+    const minZ = Math.min(...plan.rooms.map((r) => r.z0));
+    const maxZ = Math.max(...plan.rooms.map((r) => r.z1));
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+
+    // Building fronts: a few kinds of old brick and stone, shared.
+    const kinds = [
+      ["#8a3b2e", "#d9cbb0", true], ["#6b4a3a", "#cdbb9a", false], ["#cdbb9a", "#f1e9d8", false],
+      ["#8d8f93", "#e0ddd6", true], ["#a0623f", "#e8dcc4", true], ["#b89a63", "#f3ead6", false],
+    ] as const;
+    const fronts = kinds.map(([wall, trim, escape], i) => {
+      const { map, glow } = facadeTextures(100 + i * 7 + (layout === "purple" ? 0 : 50), wall, trim, night, escape);
+      keep(map);
+      keep(glow);
+      return keep(new THREE.MeshStandardMaterial({ map, emissiveMap: glow, emissive: night ? "#ffffff" : "#000000", emissiveIntensity: 0.7, roughness: 0.9 }));
+    });
+    const shops = shopTexture(layout === "purple" ? 3 : 9, night);
+    keep(shops.map);
+    keep(shops.glow);
+    const roof = keep(mat(night ? "#202124" : "#55524d", 1));
+    const cornice = keep(mat("#d8cfbd", 0.7));
+    const tankWood = keep(mat("#6b4a32", 0.9));
+    const iron = keep(mat("#1e1f22", 0.6));
+
+    // Our own building, under the flat and over it.
+    const own = facadeTextures(77, pal.outside, "#e8dcc4", night, false);
+    keep(own.map);
+    keep(own.glow);
+    const ownFront = keep(new THREE.MeshStandardMaterial({ map: own.map, emissiveMap: own.glow, emissive: night ? "#ffffff" : "#000000", emissiveIntensity: 0.6, roughness: 0.9 }));
+    const block = (x0: number, x1: number, z0: number, z1: number, y0: number, y1: number, material: THREE.Material | THREE.Material[], tile = 12) => {
+      const geometry = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+      worldUV(geometry, x1 - x0, y1 - y0, z1 - z0, tile);
+      keep(geometry);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      return add(mesh);
+    };
+    for (const r of plan.rooms) {
+      if (r.open) { block(r.x0, r.x1, r.z0, r.z1, -0.3, -0.02, roof); continue; }
+      block(r.x0 - 0.07, r.x1 + 0.07, r.z0 - 0.07, r.z1 + 0.07, STREET, -0.02, ownFront);
+      block(r.x0 - 0.07, r.x1 + 0.07, r.z0 - 0.07, r.z1 + 0.07, H + 0.02, H + 9, [ownFront, ownFront, roof, roof, ownFront, ownFront]);
+    }
+
+    // The street: asphalt, a pavement round our block, a line down the middle of each road.
+    const ground = add(new THREE.Mesh(keep(new THREE.PlaneGeometry(260, 260)), keep(mat(night ? "#2a2c33" : "#46474b", 1))));
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(cx, STREET, cz);
+    const pavement = keep(mat(night ? "#3a3936" : "#a39e94", 0.95));
+    block(minX - 3, maxX + 3, minZ - 3, maxZ + 3, STREET, STREET + 0.15, pavement);
+    const line = keep(mat(night ? "#8a7a3a" : "#e6c84a", 0.6));
+    const leaves = keep(mat("#3f6e35", 0.9));
+    const bark = keep(mat("#4a3a2c", 0.9));
+    const carColours = ["#f2c230", "#f2c230", "#f2c230", "#1d1f24", "#8a1f1f", "#d8d8d2", "#2f4f7a", "#5b6066"];
+    // Each side: the road's width, then the far pavement and the row of buildings across it.
+    const sides = [
+      { axis: "x" as const, sign: 1, edge: maxX, road: 16, from: minZ, to: maxZ },
+      { axis: "x" as const, sign: -1, edge: minX, road: 14, from: minZ, to: maxZ },
+      { axis: "z" as const, sign: 1, edge: maxZ, road: 9, from: minX, to: maxX },
+      { axis: "z" as const, sign: -1, edge: minZ, road: 9, from: minX, to: maxX },
+    ];
+    for (const side of sides) {
+      const at = (across: number, along: number) => (side.axis === "x" ? { x: across, z: along } : { x: along, z: across });
+      const near = side.edge + side.sign * 3; // our kerb
+      const far = near + side.sign * side.road; // their kerb
+      const front = far + side.sign * 3; // their front walls
+      const start = side.from - 45;
+      const end = side.to + 45;
+      // Their pavement and the middle line.
+      const a = at(far, start);
+      const b = at(front, end);
+      block(Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z), STREET, STREET + 0.15, pavement);
+      for (let u = start; u < end; u += 6) {
+        const p = at((near + far) / 2, u + 1.5);
+        const dash = add(new THREE.Mesh(keep(new THREE.PlaneGeometry(side.axis === "x" ? 0.15 : 3, side.axis === "x" ? 3 : 0.15)), line));
+        dash.rotation.x = -Math.PI / 2;
+        dash.position.set(p.x, STREET + 0.01, p.z);
+      }
+      // Cars, mostly yellow cabs, in both lanes.
+      for (let u = start + rand() * 8; u < end; u += 7 + rand() * 14) {
+        const lane = (near + far) / 2 + side.sign * (rand() < 0.5 ? -1.8 : 1.8);
+        const p = at(lane, u);
+        const body = keep(mat(carColours[Math.floor(rand() * carColours.length)], 0.4, { metalness: 0.3 }));
+        const long = side.axis === "x";
+        block(p.x - (long ? 0.9 : 2.1), p.x + (long ? 0.9 : 2.1), p.z - (long ? 2.1 : 0.9), p.z + (long ? 2.1 : 0.9), STREET + 0.25, STREET + 0.95, body);
+        block(p.x - (long ? 0.8 : 1.1), p.x + (long ? 0.8 : 1.1), p.z - (long ? 1.1 : 0.8), p.z + (long ? 1.1 : 0.8), STREET + 0.95, STREET + 1.5, keep(mat(night ? "#0c0e14" : "#26313b", 0.2)));
+      }
+      // Street lamps along our kerb and theirs, a warm pool of light each at night.
+      const lampHead = keep(mat("#f6e7c4", 0.4, { emissive: night ? "#ffcf80" : "#000000", emissiveIntensity: 1 }));
+      for (const kerb of [near - side.sign * 0.5, far + side.sign * 0.5]) {
+        for (let u = start + 8; u < end; u += 16) {
+          const p = at(kerb, u);
+          const pole = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(0.07, 0.09, 5, 6)), iron));
+          pole.position.set(p.x, STREET + 2.5, p.z);
+          const head = add(new THREE.Mesh(keep(new THREE.SphereGeometry(0.28, 10, 8)), lampHead));
+          head.position.set(p.x, STREET + 5.1, p.z);
+          if (night) {
+            addGlow("#ffcf80", 2.2, new THREE.Vector3(p.x, STREET + 5.1, p.z), 0.55, outside);
+            const pool = add(new THREE.Mesh(keep(new THREE.CircleGeometry(4, 20)), keep(new THREE.MeshBasicMaterial({ color: "#ffcf80", transparent: true, opacity: 0.16, depthWrite: false }))));
+            pool.rotation.x = -Math.PI / 2;
+            pool.position.set(p.x, STREET + 0.17, p.z);
+          }
+        }
+      }
+      // Trees along both pavements.
+      for (const kerb of [near - side.sign * 1.2, far + side.sign * 1.2]) {
+        for (let u = start + 4; u < end; u += 9 + rand() * 6) {
+          const p = at(kerb, u);
+          const trunk = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(0.15, 0.2, 3.2, 6)), bark));
+          trunk.position.set(p.x, STREET + 1.6, p.z);
+          for (let k = 0; k < 3; k++) {
+            const crown = add(new THREE.Mesh(keep(new THREE.IcosahedronGeometry(1.3 + rand() * 0.6, 1)), leaves));
+            crown.position.set(p.x + (rand() - 0.5) * 1.2, STREET + 4 + rand() * 1.3, p.z + (rand() - 0.5) * 1.2);
+          }
+        }
+      }
+      // The row of buildings across the street: old walk-ups, a few taller, water towers on the roofs.
+      for (let u = start; u < end;) {
+        const width = 7 + rand() * 8;
+        // Mostly five or six storeys, so the skyline shows over them; now and then a tall one.
+        const roll = rand();
+        const top = roll < 0.35 ? -4 + rand() * 4 : roll < 0.85 ? 1 + rand() * 6 : 10 + rand() * 18;
+        const depth = 14;
+        const p0 = at(front, u);
+        const p1 = at(front + side.sign * depth, u + width);
+        const x0 = Math.min(p0.x, p1.x);
+        const x1 = Math.max(p0.x, p1.x);
+        const z0 = Math.min(p0.z, p1.z);
+        const z1 = Math.max(p0.z, p1.z);
+        const face = fronts[Math.floor(rand() * fronts.length)];
+        block(x0, x1, z0, z1, STREET, top, [face, face, roof, roof, face, face]);
+        // A cornice along the top of the front.
+        const c0 = at(front - side.sign * 0.3, u - 0.15);
+        const c1 = at(front + side.sign * 0.4, u + width + 0.15);
+        block(Math.min(c0.x, c1.x), Math.max(c0.x, c1.x), Math.min(c0.z, c1.z), Math.max(c0.z, c1.z), top - 0.5, top + 0.1, cornice);
+        // Shops along the street.
+        const shop = keep(new THREE.MeshStandardMaterial({ map: shops.map.clone(), emissiveMap: shops.glow.clone(), emissive: night ? "#ffffff" : "#000000", emissiveIntensity: 0.6, roughness: 0.8 }));
+        keep(shop.map!);
+        keep(shop.emissiveMap!);
+        shop.map!.repeat.set(width / 12, 1);
+        shop.map!.offset.x = rand();
+        shop.emissiveMap!.repeat.copy(shop.map!.repeat);
+        shop.emissiveMap!.offset.copy(shop.map!.offset);
+        const sign = add(new THREE.Mesh(keep(new THREE.PlaneGeometry(width, 4)), shop));
+        const mid = at(front - side.sign * 0.05, u + width / 2);
+        sign.position.set(mid.x, STREET + 2, mid.z);
+        sign.rotation.y = side.axis === "x" ? (side.sign > 0 ? -Math.PI / 2 : Math.PI / 2) : side.sign > 0 ? Math.PI : 0;
+        // A wooden water tank on its legs.
+        if (rand() < 0.45) {
+          const t = at(front + side.sign * (4 + rand() * 6), u + 2 + rand() * (width - 4));
+          const tank = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(1.3, 1.3, 2.4, 14)), tankWood));
+          tank.position.set(t.x, top + 2.9, t.z);
+          const hat = add(new THREE.Mesh(keep(new THREE.ConeGeometry(1.45, 1.0, 14)), tankWood));
+          hat.position.set(t.x, top + 4.6, t.z);
+          for (const [dx, dz] of [[-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [0.9, 0.9]]) {
+            const leg = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(0.06, 0.06, 1.7, 5)), iron));
+            leg.position.set(t.x + dx, top + 0.85, t.z + dz);
+          }
+        }
+        u += width;
+      }
+    }
+
+    // Past it all, the skyline, then the sky.
+    const skyline = keep(skylineTexture(night));
+    skyline.wrapS = THREE.RepeatWrapping;
+    skyline.repeat.set(5, 1);
+    const ring = add(new THREE.Mesh(keep(new THREE.CylinderGeometry(110, 110, 90, 48, 1, true)), keep(new THREE.MeshBasicMaterial({ map: skyline, side: THREE.BackSide, fog: false, toneMapped: false }))));
+    ring.position.set(cx, STREET + 45 - 8, cz);
+    const top = night ? "#0b1026" : `#${skyColour().getHexString()}`;
+    const dome = add(new THREE.Mesh(keep(new THREE.SphereGeometry(140, 24, 16)), keep(new THREE.MeshBasicMaterial({ map: keep(skyTexture(night, top)), side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false }))));
+    dome.position.set(cx, 0, cz);
+    dome.renderOrder = -1;
+  }
+
   /* ---------- the purple flat, the corridor, the flat across the hall ---------- */
   function furnishPurple() {
-    // Kitchen along the north wall: the stove by the door, the sink under the window, the fridge in the corner.
+    // Kitchen along the north wall: the stove by the door, the sink under the window, the fridge at the end.
     const runA = counters(2.7, { hob: 0.45 });
-    place(runA, 3.85, -5.63, Math.PI);
+    place(runA, 3.95, -6.13, Math.PI);
     hangUppers(runA);
-    const runB = counters(3.4, { sink: 1.0, uppers: false });
-    place(runB, 6.9, -5.63, Math.PI);
-    fridge(9.42, -5.62, Math.PI);
-    coffeeMachine(8.2, -5.7, Math.PI);
+    const runB = counters(4.1, { sink: 1.15, uppers: false });
+    place(runB, 7.35, -6.13, Math.PI);
+    fridge(10.22, -6.12, Math.PI);
+    coffeeMachine(9.0, -6.2, Math.PI);
     // Pots hanging over the stove, a cookie jar, a bowl of fruit.
-    for (let i = 0; i < 4; i++) place(new THREE.Mesh(new THREE.CylinderGeometry(0.1 + i * 0.015, 0.1 + i * 0.015, 0.1, 14), chrome), 3.0 + i * 0.4, -5.85, 0, 2.05, ceiling);
-    place(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.22, 14), mat("#f2c94c", 0.4)), 5.0, -5.75, 0, 1.01);
-    pendant(4.5, -4.6, pal.lamp, 1.6, 5);
+    for (let i = 0; i < 4; i++) place(new THREE.Mesh(new THREE.CylinderGeometry(0.1 + i * 0.015, 0.1 + i * 0.015, 0.1, 14), chrome), 3.1 + i * 0.4, -6.35, 0, 2.05, ceiling);
+    place(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.22, 14), mat("#f2c94c", 0.4)), 5.2, -6.25, 0, 1.01);
+    pendant(5.0, -5.1, pal.lamp, 1.6, 5);
 
     // Dining: a white table with every chair a different colour.
     place(table(1.6, 0.95, 0.75, mat("#f4efe4", 0.4)), M_DINING.x, M_DINING.z);
@@ -1040,100 +1325,105 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     place(vase, M_DINING.x, M_DINING.z, 0, 0.88);
     for (let i = 0; i < 4; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat(["#e05a47", "#f2c94c", "#ffffff", "#c44a6a"][i], 0.8)), M_DINING.x + Math.sin(i * 1.6) * 0.05, M_DINING.z + Math.cos(i * 1.6) * 0.05, 0, 1.03 + (i % 2) * 0.04);
 
-    // Living: the couch with its back to the table, the TV against the bedroom wall, an armchair each side.
-    rug(7.2, 0.5, 3.4, 2.2, 3);
+    // Living: the couch with its back to the table, a good way back from the TV, an armchair each side.
+    rug(10.6, -0.2, 4.2, 3.0, 3);
     const couch = sofa(3, fabric(pal.sofa, { sheen: 0.5 }), fabric(pal.sofaCushion, { sheen: 0.5 }));
-    place(couch, 7.2, -0.1, Math.PI);
+    place(couch, 10.6, -0.9, Math.PI);
     for (const [i, colour] of pal.pillows.slice(0, 3).entries()) {
       const p = pillow(colour);
-      p.position.set(6.15 + i * 1.05, 0.66, -0.36);
+      p.position.set(9.55 + i * 1.05, 0.66, -1.16);
       p.rotation.y = Math.PI;
       root.add(p);
     }
-    place(armchair(pal.armchair), 8.95, 0.7, turnFor("arm-1"));
-    place(armchair("#7a4fa0"), 5.45, 0.7, turnFor("arm-2"));
+    place(armchair(pal.armchair), 12.6, 0.1, turnFor("arm-1"));
+    place(armchair("#7a4fa0"), 8.6, 0.1, turnFor("arm-2"));
     place(table(1.1, 0.6, 0.42, wood), M_COFFEE.x, M_COFFEE.z);
-    place(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 12), mat("#e05a47", 0.5)), 7.4, 0.9, 0, 0.485);
-    place(box(0.22, 0.01, 0.3, mat("#f2c94c", 0.8), false), 7.0, 1.0, 0.3, 0.445);
-    tvUnit(7.2, 1.78, Math.PI, 1.4);
-    floorLamp(9.55, -0.5);
-    pendant(7.2, 0.3, pal.lamp, 2.0, 6.5);
-    plantPot(1.7, 1.5, 1.1);
-    plantPot(9.55, 1.55, 0.9);
+    place(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 12), mat("#e05a47", 0.5)), 10.8, 0.3, 0, 0.485);
+    place(box(0.22, 0.01, 0.3, mat("#f2c94c", 0.8), false), 10.4, 0.4, 0.3, 0.445);
+    tvUnit(10.6, 2.28, Math.PI, 1.4);
+    floorLamp(12.3, -1.5);
+    pendant(10.6, -0.3, pal.lamp, 2.0, 6.5);
+    plantPot(1.7, 2.0, 1.1);
+    plantPot(13.2, 2.05, 0.9);
+    plantPot(13.2, -3.2, 1.0);
     // By the front door: coat hooks, a coat, the light switch.
-    for (let i = 0; i < 3; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), chrome), 1.29, -4.4 - i * 0.25, 0, 1.7, ceiling);
-    place(new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.5, 4, 8), fabric("#c44a6a")), 1.42, -4.65, 0, 1.4, ceiling);
-    wallSwitch(1.29, -2.7, Math.PI / 2);
-    picture(1.29, 1.7, -0.6, Math.PI / 2, 0.8, 1.0, 1);
-    picture(9.92, 1.75, -3.3, -Math.PI / 2, 0.5, 0.65, 5);
-    picture(3.9, 1.75, 1.92, Math.PI, 0.6, 0.45, 6);
+    for (let i = 0; i < 3; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), chrome), 1.29, -4.8 - i * 0.25, 0, 1.7, ceiling);
+    place(new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.5, 4, 8), fabric("#c44a6a")), 1.42, -5.05, 0, 1.4, ceiling);
+    wallSwitch(1.29, -3.1, Math.PI / 2);
+    picture(1.29, 1.7, -0.8, Math.PI / 2, 0.9, 1.1, 1);
+    picture(13.52, 1.75, -3.6, -Math.PI / 2, 0.5, 0.65, 5);
+    picture(5.0, 1.75, 2.42, Math.PI, 0.7, 0.5, 6);
 
     // The big bedroom.
-    bed(3.0, 4.93, 1.6, pal.bedding[0], Math.PI);
-    nightstand(1.85, 5.6, "lamp-reading");
-    nightstand(4.15, 5.6, "lamp-reading");
-    dresser(1.47, 3.15, -Math.PI / 2);
-    rug(3.0, 3.25, 2.2, 1.2, 7);
-    picture(4.72, 1.7, 4.0, -Math.PI / 2, 0.7, 0.5, 8);
-    pendant(3.0, 3.6, pal.lamp, 1.4, 5);
+    bed(3.7, 5.93, 1.6, pal.bedding[0], Math.PI);
+    nightstand(2.55, 6.6, "lamp-reading");
+    nightstand(4.85, 6.6, "lamp-reading");
+    dresser(1.47, 3.65, -Math.PI / 2);
+    rug(3.7, 4.0, 2.4, 1.3, 7);
+    picture(6.12, 1.7, 4.5, -Math.PI / 2, 0.7, 0.5, 8);
+    plantPot(5.8, 3.0, 0.8);
+    pendant(3.7, 4.75, pal.lamp, 1.4, 5);
 
-    bathroom(plan.rooms.find((r) => r.id === "bath")!, [5.7, 5.6, Math.PI], [6.28, 3.85, -Math.PI / 2], [5.1, 3.35, Math.PI / 2], "#c7b3dd", "#5fb3b3");
+    bathroom(plan.rooms.find((r) => r.id === "bath")!, [7.4, 6.6, Math.PI], [8.28, 4.35, -Math.PI / 2], [6.5, 3.85, Math.PI / 2], "#c7b3dd", "#5fb3b3");
 
     // The second bedroom: a bed under the window, a desk, a bookcase.
-    bed(8.3, 4.93, 1.6, pal.bedding[1], Math.PI);
-    nightstand(7.15, 5.6, "lamp-reading");
-    place(table(0.65, 1.2, 0.75, wood), 9.67, 2.9);
-    place(chair("#5fb3b3"), 9.1, 2.9, -Math.PI / 2);
-    bookcase(6.85, 3.2, -Math.PI / 2, 1.2, 1.9, 11);
-    picture(9.92, 1.75, 4.9, -Math.PI / 2, 0.5, 0.65, 12);
-    pendant(8.3, 3.6, pal.lamp, 1.4, 5);
+    bed(11.1, 5.93, 1.6, pal.bedding[1], Math.PI);
+    nightstand(9.95, 6.6, "lamp-reading");
+    place(table(0.65, 1.2, 0.75, wood), 13.27, 3.4);
+    place(chair("#5fb3b3"), 12.7, 3.4, -Math.PI / 2);
+    bookcase(8.85, 3.7, -Math.PI / 2, 1.2, 1.9, 11);
+    picture(13.52, 1.75, 5.9, -Math.PI / 2, 0.5, 0.65, 12);
+    rug(11.1, 4.0, 2.2, 1.2, 9);
+    pendant(11.1, 4.75, pal.lamp, 1.4, 5);
 
     // The balcony: a little table, two chairs, plants and string lights.
     place(table(0.6, 0.6, 0.72, mat("#2b2b2e", 0.5, { metalness: 0.5 }), undefined, true), M_BALCONY_TABLE.x, M_BALCONY_TABLE.z);
     for (const s of plan.seats.filter((s) => s.id.startsWith("balc"))) place(chair("#2b2b2e"), s.x, s.z, -s.facing);
-    plantPot(12.3, -2.7, 1.1);
-    plantPot(12.3, 1.3, 1.3);
-    plantPot(10.3, 1.3, 0.9);
-    fairyLights([[10.1, 2.3, -2.9], [12.5, 2.2, -2.9], [12.5, 2.2, 1.5], [10.1, 2.3, 1.5]]);
+    plantPot(16.3, -3.2, 1.1);
+    plantPot(16.3, 1.5, 1.3);
+    plantPot(13.9, 1.5, 0.9);
+    fairyLights([[13.7, 2.3, -3.4], [16.5, 2.2, -3.4], [16.5, 2.2, 1.7], [13.7, 2.3, 1.7]]);
 
     // The corridor: tiled, lamps on the walls, a mat at each door, the stairs at the end.
-    for (const z of [-4.6, -0.5, 3.0]) { sconce(1.13, z, -1); sconce(-1.13, z, 1); }
-    doorMat(0.72, -3.4, "#6b3fa0");
-    doorMat(-0.72, -3.4, "#5a4a3a");
-    stairs(-1.2, 1.2, 4.2, 6, "up");
-    pendant(0, -2.0, "#ffe6b8", 1.2, 5);
-    pendant(0, 2.0, "#ffe6b8", 1.2, 5);
+    for (const z of [-5.2, -1.0, 3.5]) { sconce(1.13, z, -1); sconce(-1.13, z, 1); }
+    doorMat(0.72, -3.8, "#6b3fa0");
+    doorMat(-0.72, -3.8, "#5a4a3a");
+    stairs(-1.2, 1.2, 5.2, 7, "up");
+    pendant(0, -2.4, "#ffe6b8", 1.2, 5);
+    pendant(0, 2.4, "#ffe6b8", 1.2, 5);
 
     // Across the hall: kitchen along the north wall, the counter they eat at, two recliners and the TV, foosball.
     const runC = counters(4.5, { sink: -0.25, hob: 1.55, uppers: false });
-    place(runC, -6.85, -5.63, Math.PI);
-    fridge(-9.6, -5.62, Math.PI);
+    place(runC, -8.2, -6.13, Math.PI);
+    fridge(-11.0, -6.12, Math.PI);
     const eat = box(2.0, 1.0, 0.6, mat("#e9e2cf", 0.5));
-    place(eat, -5.6, -3.6, 0, 0.5);
-    place(box(2.1, 0.05, 0.75, mat("#3d3a36", 0.3)), -5.6, -3.55, 0, 1.02);
+    place(eat, -7.0, -4.0, 0, 0.5);
+    place(box(2.1, 0.05, 0.75, mat("#3d3a36", 0.3)), -7.0, -3.95, 0, 1.02);
     for (const s of plan.seats.filter((s) => s.id.startsWith("bar"))) place(stool(mat("#3b3b3b", 0.5)), s.x, s.z);
     // A pizza box and a carton of milk on the counter.
-    place(box(0.4, 0.05, 0.4, mat("#e8d8b0", 0.9)), -5.0, -3.6, 0.2, 1.07);
-    place(box(0.08, 0.2, 0.08, mat("#ffffff", 0.6)), -6.3, -3.6, 0, 1.15);
-    place(recliner("#6a4630"), -6.9, 0.1, Math.PI);
-    place(recliner("#5a3b28"), -5.5, 0.1, Math.PI);
-    place(table(0.9, 0.45, 0.4, woodDark), -6.2, 1.18);
-    for (let i = 0; i < 3; i++) place(box(0.38, 0.045, 0.38, mat(i % 2 ? "#f0e4c8" : "#e8d8b0", 0.9), false), -6.25 + i * 0.03, 1.18, i * 0.3, 0.42 + i * 0.045);
-    tvUnit(-6.2, 1.78, Math.PI, 1.3);
-    foosball(-3.0, -1.6);
-    dogStatue(-9.35, 1.35);
-    dartboard(-9.92, 1.75, -2.4);
-    pendant(-6.0, -1.6, "#ffe6b8", 2.0, 6.5);
-    pendant(-5.8, -4.6, pal.lamp, 1.5, 5);
-    picture(-1.29, 1.7, -0.6, -Math.PI / 2, 0.7, 0.9, 13);
-    wallSwitch(-1.29, -2.7, -Math.PI / 2);
-    bed(-7.8, 4.93, 1.6, ["#e8e4da", "#2f4f6f"], Math.PI);
-    nightstand(-8.95, 5.6, "lamp-reading");
-    picture(-5.68, 1.7, 3.8, -Math.PI / 2, 0.6, 0.85, 14);
-    pendant(-7.8, 3.6, pal.lamp, 1.3, 5);
-    bathroom(plan.rooms.find((r) => r.id === "across-bath")!, [-4.7, 5.6, Math.PI], [-4.12, 3.85, -Math.PI / 2], [-5.3, 3.35, Math.PI / 2], "#bfd3db", "#7a2f2a");
-    bed(-2.5, 4.93, 1.2, ["#f4f0e6", "#7a2f2a"], Math.PI);
-    pendant(-2.5, 3.6, pal.lamp, 1.2, 4.5);
+    place(box(0.4, 0.05, 0.4, mat("#e8d8b0", 0.9)), -6.4, -4.0, 0.2, 1.07);
+    place(box(0.08, 0.2, 0.08, mat("#ffffff", 0.6)), -7.7, -4.0, 0, 1.15);
+    rug(-7.6, 0.4, 3.2, 2.4, 4);
+    place(recliner("#6a4630"), -8.3, -0.6, Math.PI);
+    place(recliner("#5a3b28"), -6.9, -0.6, Math.PI);
+    place(table(0.9, 0.45, 0.4, woodDark), -7.6, 0.7);
+    for (let i = 0; i < 3; i++) place(box(0.38, 0.045, 0.38, mat(i % 2 ? "#f0e4c8" : "#e8d8b0", 0.9), false), -7.65 + i * 0.03, 0.7, i * 0.3, 0.42 + i * 0.045);
+    tvUnit(-7.6, 2.28, Math.PI, 1.3);
+    foosball(-3.4, -2.2);
+    dogStatue(-10.75, 1.9);
+    dartboard(-11.32, 1.75, -2.6);
+    pendant(-7.4, -2.0, "#ffe6b8", 2.0, 6.5);
+    pendant(-8.0, -5.0, pal.lamp, 1.5, 5);
+    picture(-1.29, 1.7, -0.8, -Math.PI / 2, 0.7, 0.9, 13);
+    wallSwitch(-1.29, -3.1, -Math.PI / 2);
+    plantPot(-1.7, 2.0, 0.9);
+    bed(-9.0, 5.93, 1.6, ["#e8e4da", "#2f4f6f"], Math.PI);
+    nightstand(-10.15, 6.6, "lamp-reading");
+    picture(-6.68, 1.7, 4.6, -Math.PI / 2, 0.6, 0.85, 14);
+    pendant(-9.0, 4.75, pal.lamp, 1.3, 5);
+    bathroom(plan.rooms.find((r) => r.id === "across-bath")!, [-5.4, 6.6, Math.PI], [-4.52, 4.35, -Math.PI / 2], [-6.3, 3.85, Math.PI / 2], "#bfd3db", "#7a2f2a");
+    bed(-2.7, 5.93, 1.2, ["#f4f0e6", "#7a2f2a"], Math.PI);
+    pendant(-2.7, 4.75, pal.lamp, 1.2, 4.5);
   }
 
   /* ---------- the uptown flat ---------- */
@@ -1605,6 +1895,7 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
   };
 
   kit.settle();
+  outsideWorld();
   mergeStatics(root, [ceiling]);
 
   const things = kit.api({

@@ -92,111 +92,112 @@ const walkable = (o: Opening) => o.kind === "door" || o.kind === "glass" || o.ki
 /* ---------- the purple flat: a 90s walk-up in the Village, the flat across the hall, the corridor between ---------- */
 
 // The purple flat (east of the corridor).
-const M_DINING = { x: 5.2, z: -2.8 };
-const M_COFFEE = { x: 7.2, z: 0.95 };
-const M_BALCONY_TABLE = { x: 11.4, z: -0.7 };
+const M_DINING = { x: 6.2, z: -3.4 };
+const M_COFFEE = { x: 10.6, z: 0.35 };
+const M_BALCONY_TABLE = { x: 15.1, z: -0.9 };
 // The flat across the hall (west of it).
-const J_TV = { x: -6.2, z: 1.85 };
+const J_TV = { x: -7.6, z: 2.35 };
 
 export const PURPLE: ApartmentPlan = {
   layout: "purple",
   label: "Purple apartment",
-  halfX: 12.6,
-  halfZ: 6,
+  halfX: 16.6,
+  halfZ: 7,
   height: 2.8,
   rooms: [
-    { id: "main", label: "Living room & kitchen", x0: 1.2, x1: 10, z0: -6, z1: 2, floor: "wood", paint: "#9483c9" },
-    { id: "bed-a", label: "Big bedroom", x0: 1.2, x1: 4.8, z0: 2, z1: 6, floor: "wood", paint: "#c7b3dd" },
-    { id: "bath", label: "Bathroom", x0: 4.8, x1: 6.6, z0: 2, z1: 6, floor: "checker", paint: "#bfe3dc" },
-    { id: "bed-b", label: "Second bedroom", x0: 6.6, x1: 10, z0: 2, z1: 6, floor: "wood", paint: "#ead9ad" },
-    { id: "balcony", label: "Balcony", x0: 10, x1: 12.6, z0: -3, z1: 1.6, floor: "deck", paint: "#8a8f99", open: true },
-    { id: "hall", label: "Corridor", x0: -1.2, x1: 1.2, z0: -6, z1: 6, floor: "tile", paint: "#d8c69c" },
-    { id: "across", label: "Across the hall", x0: -10, x1: -1.2, z0: -6, z1: 2, floor: "wood", paint: "#e6dfcc" },
-    { id: "across-bed-a", label: "Bedroom across the hall", x0: -10, x1: -5.6, z0: 2, z1: 6, floor: "wood", paint: "#b9c6cf" },
-    { id: "across-bath", label: "Bathroom across the hall", x0: -5.6, x1: -3.8, z0: 2, z1: 6, floor: "tile", paint: "#e9eef0" },
-    { id: "across-bed-b", label: "Small bedroom across the hall", x0: -3.8, x1: -1.2, z0: 2, z1: 6, floor: "wood", paint: "#cdb89a" },
+    { id: "main", label: "Living room & kitchen", x0: 1.2, x1: 13.6, z0: -6.5, z1: 2.5, floor: "wood", paint: "#9483c9" },
+    { id: "bed-a", label: "Big bedroom", x0: 1.2, x1: 6.2, z0: 2.5, z1: 7, floor: "wood", paint: "#c7b3dd" },
+    { id: "bath", label: "Bathroom", x0: 6.2, x1: 8.6, z0: 2.5, z1: 7, floor: "checker", paint: "#bfe3dc" },
+    { id: "bed-b", label: "Second bedroom", x0: 8.6, x1: 13.6, z0: 2.5, z1: 7, floor: "wood", paint: "#ead9ad" },
+    { id: "balcony", label: "Balcony", x0: 13.6, x1: 16.6, z0: -3.5, z1: 1.8, floor: "deck", paint: "#8a8f99", open: true },
+    { id: "hall", label: "Corridor", x0: -1.2, x1: 1.2, z0: -6.5, z1: 7, floor: "tile", paint: "#d8c69c" },
+    { id: "across", label: "Across the hall", x0: -11.4, x1: -1.2, z0: -6.5, z1: 2.5, floor: "wood", paint: "#e6dfcc" },
+    { id: "across-bed-a", label: "Bedroom across the hall", x0: -11.4, x1: -6.6, z0: 2.5, z1: 7, floor: "wood", paint: "#b9c6cf" },
+    { id: "across-bath", label: "Bathroom across the hall", x0: -6.6, x1: -4.2, z0: 2.5, z1: 7, floor: "tile", paint: "#e9eef0" },
+    { id: "across-bed-b", label: "Small bedroom across the hall", x0: -4.2, x1: -1.2, z0: 2.5, z1: 7, floor: "wood", paint: "#cdb89a" },
   ],
   walls: [
     // The corridor, the two front doors facing each other across it.
-    { x0: 1.2, z0: -6, x1: 1.2, z1: 6, openings: [{ at: -3.4, width: 1.0, kind: "door", into: "main", front: { colour: "#6b3fa0", number: "20", peepFrame: true } }] },
-    { x0: -1.2, z0: -6, x1: -1.2, z1: 6, openings: [{ at: -3.4, width: 1.0, kind: "door", into: "across", front: { colour: "#7a4b2e", number: "19" } }] },
-    { x0: -1.2, z0: -6, x1: 1.2, z1: -6, outer: true, openings: [{ at: 0, width: 1.0, kind: "window", sill: 1.0 }] },
-    { x0: -1.2, z0: 6, x1: 1.2, z1: 6, outer: true },
-    // The purple flat: bedrooms and bathroom side by side off the big room, a big window and the balcony door.
-    { x0: 1.2, z0: 2, x1: 10, z1: 2, openings: [{ at: 3.0, width: 1.0, kind: "door" }, { at: 5.7, width: 0.9, kind: "door" }, { at: 8.6, width: 1.0, kind: "door" }] },
-    { x0: 4.8, z0: 2, x1: 4.8, z1: 6 },
-    { x0: 6.6, z0: 2, x1: 6.6, z1: 6 },
-    { x0: 10, z0: -6, x1: 10, z1: 6, outer: true, openings: [{ at: -4.6, width: 1.2, kind: "window" }, { at: -1.6, width: 1.0, kind: "glass", into: "balcony" }, { at: 0.5, width: 1.7, kind: "window", sill: 0.5, top: 2.5 }, { at: 4.0, width: 1.4, kind: "window" }] },
-    { x0: 1.2, z0: -6, x1: 10, z1: -6, outer: true, openings: [{ at: 5.9, width: 1.3, kind: "window", sill: 1.15 }] },
-    { x0: 1.2, z0: 6, x1: 10, z1: 6, outer: true, openings: [{ at: 3.0, width: 1.4, kind: "window" }, { at: 5.7, width: 0.6, kind: "window", sill: 1.5 }, { at: 8.3, width: 1.4, kind: "window" }] },
-    { x0: 12.6, z0: -3, x1: 12.6, z1: 1.6, outer: true, railing: true },
-    { x0: 10, z0: -3, x1: 12.6, z1: -3, outer: true, railing: true },
-    { x0: 10, z0: 1.6, x1: 12.6, z1: 1.6, outer: true, railing: true },
+    { x0: 1.2, z0: -6.5, x1: 1.2, z1: 7, openings: [{ at: -3.8, width: 1.0, kind: "door", into: "main", front: { colour: "#6b3fa0", number: "20", peepFrame: true } }] },
+    { x0: -1.2, z0: -6.5, x1: -1.2, z1: 7, openings: [{ at: -3.8, width: 1.0, kind: "door", into: "across", front: { colour: "#7a4b2e", number: "19" } }] },
+    { x0: -1.2, z0: -6.5, x1: 1.2, z1: -6.5, outer: true, openings: [{ at: 0, width: 1.0, kind: "window", sill: 1.0 }] },
+    { x0: -1.2, z0: 7, x1: 1.2, z1: 7, outer: true },
+    // The purple flat: bedrooms and bathroom side by side off the big room, big windows and the balcony door.
+    { x0: 1.2, z0: 2.5, x1: 13.6, z1: 2.5, openings: [{ at: 3.2, width: 1.0, kind: "door" }, { at: 7.4, width: 0.9, kind: "door" }, { at: 9.2, width: 1.0, kind: "door" }] },
+    { x0: 6.2, z0: 2.5, x1: 6.2, z1: 7 },
+    { x0: 8.6, z0: 2.5, x1: 8.6, z1: 7 },
+    { x0: 13.6, z0: -6.5, x1: 13.6, z1: 7, outer: true, openings: [{ at: -5.0, width: 1.3, kind: "window" }, { at: -2.4, width: 1.0, kind: "glass", into: "balcony" }, { at: 0.5, width: 2.0, kind: "window", sill: 0.5, top: 2.5 }, { at: 4.8, width: 1.4, kind: "window" }] },
+    { x0: 1.2, z0: -6.5, x1: 13.6, z1: -6.5, outer: true, openings: [{ at: 6.4, width: 1.4, kind: "window", sill: 1.15 }, { at: 11.8, width: 1.6, kind: "window" }] },
+    { x0: 1.2, z0: 7, x1: 13.6, z1: 7, outer: true, openings: [{ at: 3.7, width: 1.4, kind: "window" }, { at: 7.4, width: 0.6, kind: "window", sill: 1.5 }, { at: 11.1, width: 1.4, kind: "window" }] },
+    { x0: 16.6, z0: -3.5, x1: 16.6, z1: 1.8, outer: true, railing: true },
+    { x0: 13.6, z0: -3.5, x1: 16.6, z1: -3.5, outer: true, railing: true },
+    { x0: 13.6, z0: 1.8, x1: 16.6, z1: 1.8, outer: true, railing: true },
     // Across the hall: the same plan the other way round.
-    { x0: -10, z0: 2, x1: -1.2, z1: 2, openings: [{ at: -7.8, width: 1.0, kind: "door" }, { at: -4.7, width: 0.9, kind: "door" }, { at: -2.5, width: 1.0, kind: "door" }] },
-    { x0: -5.6, z0: 2, x1: -5.6, z1: 6 },
-    { x0: -3.8, z0: 2, x1: -3.8, z1: 6 },
-    { x0: -10, z0: -6, x1: -10, z1: 6, outer: true, openings: [{ at: -4.2, width: 1.4, kind: "window" }, { at: -0.6, width: 1.4, kind: "window" }, { at: 4.0, width: 1.3, kind: "window" }] },
-    { x0: -10, z0: -6, x1: -1.2, z1: -6, outer: true, openings: [{ at: -6.6, width: 1.3, kind: "window", sill: 1.15 }] },
-    { x0: -10, z0: 6, x1: -1.2, z1: 6, outer: true, openings: [{ at: -7.8, width: 1.4, kind: "window" }, { at: -4.7, width: 0.6, kind: "window", sill: 1.5 }, { at: -2.5, width: 1.1, kind: "window" }] },
+    { x0: -11.4, z0: 2.5, x1: -1.2, z1: 2.5, openings: [{ at: -9.0, width: 1.0, kind: "door" }, { at: -5.4, width: 0.9, kind: "door" }, { at: -2.7, width: 1.0, kind: "door" }] },
+    { x0: -6.6, z0: 2.5, x1: -6.6, z1: 7 },
+    { x0: -4.2, z0: 2.5, x1: -4.2, z1: 7 },
+    { x0: -11.4, z0: -6.5, x1: -11.4, z1: 7, outer: true, openings: [{ at: -4.8, width: 1.4, kind: "window" }, { at: -0.9, width: 1.4, kind: "window" }, { at: 4.8, width: 1.3, kind: "window" }] },
+    { x0: -11.4, z0: -6.5, x1: -1.2, z1: -6.5, outer: true, openings: [{ at: -8.2, width: 1.3, kind: "window", sill: 1.15 }, { at: -3.4, width: 1.4, kind: "window" }] },
+    { x0: -11.4, z0: 7, x1: -1.2, z1: 7, outer: true, openings: [{ at: -9.0, width: 1.4, kind: "window" }, { at: -5.4, width: 0.6, kind: "window", sill: 1.5 }, { at: -2.7, width: 1.1, kind: "window" }] },
   ],
   seats: [
     // Best first: the couch, the armchairs, the table; across the hall; the bedrooms last.
-    seat("couch-1", "Couch", 6.4, -0.1, Math.PI), seat("couch-2", "Couch", 7.2, -0.1, Math.PI), seat("couch-3", "Couch", 8.0, -0.1, Math.PI),
-    seat("arm-1", "Armchair", 8.95, 0.7, M_COFFEE),
-    seat("arm-2", "Big armchair", 5.45, 0.7, M_COFFEE),
+    seat("couch-1", "Couch", 9.8, -0.9, Math.PI), seat("couch-2", "Couch", 10.6, -0.9, Math.PI), seat("couch-3", "Couch", 11.4, -0.9, Math.PI),
+    seat("arm-1", "Armchair", 12.6, 0.1, M_COFFEE),
+    seat("arm-2", "Big armchair", 8.6, 0.1, M_COFFEE),
     ...around("dine", "Dining chair", M_DINING, [[-0.42, -0.75], [0.42, -0.75], [-0.42, 0.75], [0.42, 0.75], [-1.2, 0], [1.2, 0]]),
-    seat("recliner-1", "Recliner", -6.9, 0.1, Math.PI), seat("recliner-2", "Recliner", -5.5, 0.1, Math.PI),
-    ...[-6.0, -5.2].map((x, i) => seat(`bar-${i}`, "Kitchen stool", x, -2.9, 0, 0.7)),
+    seat("recliner-1", "Recliner", -8.3, -0.6, Math.PI), seat("recliner-2", "Recliner", -6.9, -0.6, Math.PI),
+    ...[-7.4, -6.6].map((x, i) => seat(`bar-${i}`, "Kitchen stool", x, -3.3, 0, 0.7)),
     ...around("balc", "Balcony chair", M_BALCONY_TABLE, [[0, -0.75], [0, 0.75]]),
-    seat("bed-a-1", "Bed", 2.6, 4.45, 0, 0.55), seat("bed-a-2", "Bed", 3.4, 4.45, 0, 0.55),
-    seat("bed-b-1", "Bed", 7.9, 4.45, 0, 0.55), seat("bed-b-2", "Bed", 8.7, 4.45, 0, 0.55),
-    seat("bath-tub", "Edge of the bath", 5.7, 5.0, 0, 0.5),
-    seat("bath-loo", "Toilet (lid down)", 6.25, 3.85, -Math.PI / 2, 0.45),
-    seat("across-bed-a-1", "Bed", -8.2, 4.45, 0, 0.55), seat("across-bed-a-2", "Bed", -7.4, 4.45, 0, 0.55),
-    seat("across-bed-b", "Bed", -2.5, 4.5, 0, 0.55),
-    seat("across-tub", "Edge of the bath", -4.7, 5.0, 0, 0.5),
-    seat("across-loo", "Toilet (lid down)", -4.15, 3.85, -Math.PI / 2, 0.45),
+    seat("bed-a-1", "Bed", 3.3, 5.45, 0, 0.55), seat("bed-a-2", "Bed", 4.1, 5.45, 0, 0.55),
+    seat("bed-b-1", "Bed", 10.7, 5.45, 0, 0.55), seat("bed-b-2", "Bed", 11.5, 5.45, 0, 0.55),
+    seat("bath-tub", "Edge of the bath", 7.4, 6.0, 0, 0.5),
+    seat("bath-loo", "Toilet (lid down)", 8.25, 4.35, -Math.PI / 2, 0.45),
+    seat("across-bed-a-1", "Bed", -9.4, 5.45, 0, 0.55), seat("across-bed-a-2", "Bed", -8.6, 5.45, 0, 0.55),
+    seat("across-bed-b", "Bed", -2.7, 5.5, 0, 0.55),
+    seat("across-tub", "Edge of the bath", -5.4, 6.0, 0, 0.5),
+    seat("across-loo", "Toilet (lid down)", -4.55, 4.35, -Math.PI / 2, 0.45),
   ],
   furniture: [
     // The purple flat.
-    { x0: 2.5, x1: 8.6, z0: -6, z1: -5.35 }, // kitchen units along the north wall
-    { x0: 8.85, x1: 10, z0: -6, z1: -5.25 }, // fridge
-    { x0: 4.4, x1: 6.0, z0: -3.28, z1: -2.32 }, // dining table
-    { x0: 5.9, x1: 8.5, z0: -0.55, z1: 0.4 }, // couch
-    { x0: 6.65, x1: 7.75, z0: 0.65, z1: 1.25 }, // coffee table
-    { x0: 6.5, x1: 7.9, z0: 1.55, z1: 2 }, // TV stand
-    { x0: 8.55, x1: 9.35, z0: 0.3, z1: 1.1 }, // armchair
-    { x0: 5.05, x1: 5.85, z0: 0.3, z1: 1.1 }, // big armchair
-    { x0: 2.2, x1: 3.8, z0: 3.9, z1: 6 }, // big bedroom: bed
-    { x0: 1.2, x1: 1.75, z0: 2.5, z1: 3.8 }, // dresser
-    { x0: 4.8, x1: 6.6, z0: 5.2, z1: 6 }, // bath
-    { x0: 6.05, x1: 6.6, z0: 3.6, z1: 4.1 }, // toilet
-    { x0: 4.8, x1: 5.3, z0: 2.9, z1: 3.8 }, // basin
-    { x0: 7.5, x1: 9.1, z0: 3.9, z1: 6 }, // second bedroom: bed
-    { x0: 9.35, x1: 10, z0: 2.3, z1: 3.5 }, // desk
-    { x0: 11.1, x1: 11.7, z0: -1.0, z1: -0.4 }, // balcony table
+    { x0: 2.6, x1: 9.4, z0: -6.5, z1: -5.85 }, // kitchen units along the north wall
+    { x0: 9.65, x1: 10.8, z0: -6.5, z1: -5.75 }, // fridge
+    { x0: 5.4, x1: 7.0, z0: -3.88, z1: -2.92 }, // dining table
+    { x0: 9.3, x1: 11.9, z0: -1.35, z1: -0.4 }, // couch
+    { x0: 10.05, x1: 11.15, z0: 0.05, z1: 0.65 }, // coffee table
+    { x0: 9.9, x1: 11.3, z0: 2.05, z1: 2.5 }, // TV stand
+    { x0: 12.2, x1: 13.0, z0: -0.3, z1: 0.5 }, // armchair
+    { x0: 8.2, x1: 9.0, z0: -0.3, z1: 0.5 }, // big armchair
+    { x0: 2.9, x1: 4.5, z0: 4.9, z1: 7 }, // big bedroom: bed
+    { x0: 1.2, x1: 1.75, z0: 3.0, z1: 4.3 }, // dresser
+    { x0: 6.55, x1: 8.25, z0: 6.2, z1: 7 }, // bath
+    { x0: 8.05, x1: 8.6, z0: 4.1, z1: 4.6 }, // toilet
+    { x0: 6.2, x1: 6.7, z0: 3.4, z1: 4.3 }, // basin
+    { x0: 10.3, x1: 11.9, z0: 4.9, z1: 7 }, // second bedroom: bed
+    { x0: 12.95, x1: 13.6, z0: 2.8, z1: 4.0 }, // desk
+    { x0: 8.6, x1: 9.0, z0: 3.1, z1: 4.3 }, // bookcase
+    { x0: 14.8, x1: 15.4, z0: -1.2, z1: -0.6 }, // balcony table
     // The corridor: the stairs at the end.
-    { x0: -1.2, x1: 1.2, z0: 4.2, z1: 6 },
+    { x0: -1.2, x1: 1.2, z0: 5.2, z1: 7 },
     // Across the hall.
-    { x0: -9.1, x1: -4.6, z0: -6, z1: -5.35 }, // kitchen units
-    { x0: -10, x1: -9.2, z0: -6, z1: -5.25 }, // fridge
-    { x0: -6.6, x1: -4.6, z0: -3.9, z1: -3.3 }, // the counter they eat at
-    { x0: -7.4, x1: -6.4, z0: -0.4, z1: 0.6 }, // recliners
-    { x0: -6.0, x1: -5.0, z0: -0.4, z1: 0.6 },
-    { x0: -6.65, x1: -5.75, z0: 0.95, z1: 1.4 }, // a low table, mostly pizza boxes
-    { x0: -6.9, x1: -5.5, z0: 1.55, z1: 2 }, // TV
-    { x0: -3.7, x1: -2.3, z0: -2.0, z1: -1.2 }, // foosball
-    { x0: -8.6, x1: -7.0, z0: 3.9, z1: 6 }, // beds
-    { x0: -3.1, x1: -1.9, z0: 3.9, z1: 6 },
-    { x0: -5.6, x1: -3.8, z0: 5.2, z1: 6 }, // bath
-    { x0: -4.35, x1: -3.8, z0: 3.6, z1: 4.1 }, // toilet
-    { x0: -5.6, x1: -5.1, z0: 2.9, z1: 3.8 }, // basin
+    { x0: -10.45, x1: -5.95, z0: -6.5, z1: -5.85 }, // kitchen units
+    { x0: -11.4, x1: -10.6, z0: -6.5, z1: -5.75 }, // fridge
+    { x0: -8.05, x1: -5.95, z0: -4.38, z1: -3.62 }, // the counter they eat at
+    { x0: -8.8, x1: -7.8, z0: -1.1, z1: -0.1 }, // recliners
+    { x0: -7.4, x1: -6.4, z0: -1.1, z1: -0.1 },
+    { x0: -8.05, x1: -7.15, z0: 0.48, z1: 0.92 }, // a low table, mostly pizza boxes
+    { x0: -8.3, x1: -6.9, z0: 2.05, z1: 2.5 }, // TV
+    { x0: -4.05, x1: -2.75, z0: -2.6, z1: -1.8 }, // foosball
+    { x0: -9.8, x1: -8.2, z0: 4.9, z1: 7 }, // beds
+    { x0: -3.3, x1: -2.1, z0: 4.9, z1: 7 },
+    { x0: -6.25, x1: -4.55, z0: 6.2, z1: 7 }, // bath
+    { x0: -4.75, x1: -4.2, z0: 4.1, z1: 4.6 }, // toilet
+    { x0: -6.6, x1: -6.1, z0: 3.4, z1: 4.3 }, // basin
   ],
-  tv: { x: 7.2, z: 1.75, height: 1.2 },
+  tv: { x: 10.6, z: 2.25, height: 1.2 },
   focus: M_COFFEE,
-  spawn: { x: 2.3, z: -3.4 },
-  centre: { x: 6.5, z: -1.2 },
+  spawn: { x: 2.3, z: -3.8 },
+  centre: { x: 8.0, z: -1.5 },
 };
 
 /** The TV across the hall: its own screen shows the same as the purple flat's. */

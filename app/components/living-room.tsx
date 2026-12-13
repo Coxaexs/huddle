@@ -866,8 +866,8 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
     scene.background = background;
     scene.fog = parts.fog;
     renderer.toneMappingExposure = parts.exposure;
-    // Outdoors the sky is far away; indoors 60 m is plenty.
-    const camera = new THREE.PerspectiveCamera(52, 1, 0.05, venueId === "meadow" ? 260 : 60);
+    // Outdoors (and out of the apartments' windows) the sky is far away; indoors 60 m is plenty.
+    const camera = new THREE.PerspectiveCamera(52, 1, 0.05, venueId === "meadow" || apartment ? 260 : 60);
     scene.add(camera);
 
     const bodies = new Map<string, Body>();
