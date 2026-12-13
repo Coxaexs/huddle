@@ -76,11 +76,14 @@ describe("routeThrough", () => {
   it("goes straight within a room and door by door between rooms", () => {
     const plan = APARTMENTS.purple;
     const doors = planDoors(plan);
-    expect(routeThrough(plan.rooms, doors, { x: 0, z: 3 }, { x: 3, z: 4 })).toEqual([{ x: 3, z: 4 }]);
+    expect(routeThrough(plan.rooms, doors, { x: 3, z: -4 }, { x: 7, z: 0 })).toEqual([{ x: 7, z: 0 }]);
     // From the big bedroom to the balcony: out of the bedroom, across the big room, through the glass door.
-    const path = routeThrough(plan.rooms, doors, { x: -5, z: -3 }, { x: 6.5, z: 4 });
+    const path = routeThrough(plan.rooms, doors, { x: 3, z: 4 }, { x: 11.5, z: 0 });
     expect(path).toHaveLength(5);
     expect(roomAt(plan.rooms, path[1]).id).toBe("main");
     expect(roomAt(plan.rooms, path[3]).id).toBe("balcony");
+    // Across the hall: out of the front door, over the corridor, in at the one opposite.
+    const across = routeThrough(plan.rooms, doors, { x: 7, z: 0 }, { x: -6, z: 0 });
+    expect(across.map((spot) => roomAt(plan.rooms, spot).id)).toEqual(["main", "hall", "hall", "across", "across"]);
   });
 });

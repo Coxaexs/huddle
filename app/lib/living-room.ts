@@ -13,7 +13,7 @@
 import type { Vector } from "./spatial-audio";
 import { CLUB_DECKS_SEAT } from "@/lib/club-desk";
 import type { LoungeLayout } from "@/lib/lounge-layouts";
-import { APARTMENTS, inRoom, planDoors, roomAt, routeThrough, wallSolids, type ApartmentPlan, type PlanDoor, type PlanRoom } from "./apartments";
+import { APARTMENTS, findPath, inRoom, planDoors, roomAt, routeThrough, wallSolids, type ApartmentPlan, type PlanDoor, type PlanRoom } from "./apartments";
 
 export interface LoungePose {
   x: number;
@@ -585,7 +585,7 @@ export const CABIN_DOOR_IN = { x: CABIN.x, z: cabinZ1 - 0.7 };
  * cabin, which goes through its door.
  */
 export function routeTo(venue: Venue, from: Spot, to: Spot): Spot[] {
-  if (venue.rooms && venue.doors) return routeThrough(venue.rooms, venue.doors, from, to);
+  if (venue.rooms && venue.doors) return findPath(venue.solids, venue, from, to, venue.rooms) ?? routeThrough(venue.rooms, venue.doors, from, to);
   if (venue.id !== "meadow") return [to];
   const fromIn = inCabin(from.x, from.z);
   const toIn = inCabin(to.x, to.z);

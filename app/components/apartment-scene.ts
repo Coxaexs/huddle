@@ -287,6 +287,17 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
   function backdrop(wall: PlanWall, o: { at: number; width: number; sill?: number; top?: number }, horizontal: boolean, outSide: -1 | 1, distance = 2.2) {
     const sill = o.sill ?? 0.9;
     const top = o.top ?? 2.2;
+    // Closer in where a wide picture would poke into another room (a landing round the corner).
+    const clearAt = (d: number) => {
+      const half = (o.width + d * 2.2) / 2 + 0.2;
+      for (let i = 0; i <= 12; i++) {
+        const u = o.at - half + (i / 12) * half * 2;
+        const room = horizontal ? roomAtSpot(u, wall.z0 + outSide * d) : roomAtSpot(wall.x0 + outSide * d, u);
+        if (room && !room.open) return false;
+      }
+      return true;
+    };
+    while (distance > 0.25 && !clearAt(distance)) distance *= 0.6;
     const w = o.width + distance * 2.2;
     const h = top - sill + distance * 1.6;
     const map = city.clone();
@@ -351,7 +362,7 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     }
   }
   // Under the whole flat, so the floor never shows a crack between rooms.
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(plan.halfX * 2 + 0.4, plan.halfZ * 2 + 0.4), mat("#2a2520", 1));
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(plan.halfX * 2 + 0.4, plan.halfZ * 2 + 0.4), mat(night ? "#3a3d44" : "#9a968f", 1));
   under.rotation.x = -Math.PI / 2;
   under.position.y = -0.01;
   root.add(under);

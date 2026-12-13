@@ -383,3 +383,126 @@ export function routeThrough(rooms: PlanRoom[], doors: PlanDoor[], from: Spot, t
   path.push(to);
   return path;
 }
+
+/**
+ * A walk round the furniture and through the doors: the shortest way over a 25 cm
+ * grid of the flat, then straightened wherever a straight line is clear. Null when there is
+ * no way (the view then walks straight, as everywhere else).
+ */
+export function findPath(solids: Box[], bounds: { halfX: number; halfZ: number }, from: Spot, to: Spot, rooms?: PlanRoom[]): Spot[] | null {
+  const cell = 0.25;
+  const clear = 0.16;
+  const cols = Math.floor((bounds.halfX * 2) / cell);
+  const rows = Math.floor((bounds.halfZ * 2) / cell);
+  const xAt = (c: number) => -bounds.halfX + (c + 0.5) * cell;
+  const zAt = (r: number) => -bounds.halfZ + (r + 0.5) * cell;
+  const blockedAt = (x: number, z: number, pad = clear) =>
+    solids.some((b) => x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) || (rooms ? !inRoom(rooms, { x, z }) : false);
+  const blocked = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) blocked[r * cols + c] = blockedAt(xAt(c), zAt(r)) ? 1 : 0;
+  const cellOf = (p: Spot) => [Math.max(0, Math.min(cols - 1, Math.floor((p.x + bounds.halfX) / cell))), Math.max(0, Math.min(rows - 1, Math.floor((p.z + bounds.halfZ) / cell)))] as const;
+  /** The nearest open cell to a spot (you may start on the couch, or aim at a chair). */
+  const nearestOpen = (p: Spot) => {
+    const [c0, r0] = cellOf(p);
+    for (let reach = 0; reach < 12; reach++) {
+      let best = -1;
+      let bestDistance = Infinity;
+      for (let r = r0 - reach; r <= r0 + reach; r++) {
+        for (let c = c0 - reach; c <= c0 + reach; c++) {
+          if (r < 0 || c < 0 || r >= rows || c >= cols || blocked[r * cols + c]) continue;
+          const d = Math.hypot(xAt(c) - p.x, zAt(r) - p.z);
+          if (d < bestDistance) { bestDistance = d; best = r * cols + c; }
+        }
+      }
+      if (best >= 0) return best;
+    }
+    return -1;
+  };
+  const start = nearestOpen(from);
+  if (start < 0) return null;
+  const cost = new Float64Array(cols * rows).fill(Infinity);
+  const came = new Int32Array(cols * rows).fill(-1);
+  cost[start] = 0;
+  // A small binary heap of [cost, cell].
+  const heap: Array<[number, number]> = [[0, start]];
+  const push = (item: [number, number]) => {
+    heap.push(item);
+    for (let i = heap.length - 1; i > 0;) {
+      const parent = (i - 1) >> 1;
+      if (heap[parent][0] <= heap[i][0]) break;
+      [heap[parent], heap[i]] = [heap[i], heap[parent]];
+      i = parent;
+    }
+  };
+  const pop = () => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  const steps = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, Math.SQRT2], [1, -1, Math.SQRT2], [-1, 1, Math.SQRT2], [-1, -1, Math.SQRT2]] as const;
+  // Every cell you can get to (the flat is small), then the one of those nearest where you are going:
+  // a chair in a corner is reached from its open side, never through the bed.
+  const done = new Uint8Array(cols * rows);
+  while (heap.length) {
+    const [, current] = pop();
+    if (done[current]) continue;
+    done[current] = 1;
+    const cx = current % cols;
+    const cz = Math.floor(current / cols);
+    for (const [dx, dz, length] of steps) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (nx < 0 || nz < 0 || nx >= cols || nz >= rows) continue;
+      const next = nz * cols + nx;
+      if (blocked[next]) continue;
+      // No cutting a corner between two blocked cells.
+      if (dx && dz && (blocked[cz * cols + nx] || blocked[nz * cols + cx])) continue;
+      const through = cost[current] + length;
+      if (through >= cost[next]) continue;
+      cost[next] = through;
+      came[next] = current;
+      push([through, next]);
+    }
+  }
+  let goal = -1;
+  let goalDistance = Infinity;
+  for (let at = 0; at < cols * rows; at++) {
+    if (!done[at]) continue;
+    const d = Math.hypot(xAt(at % cols) - to.x, zAt(Math.floor(at / cols)) - to.z);
+    if (d < goalDistance - 1e-9) { goalDistance = d; goal = at; }
+  }
+  if (goal < 0) return null;
+  const cells: Spot[] = [];
+  for (let at = goal; at !== -1; at = came[at]) cells.unshift({ x: xAt(at % cols), z: zAt(Math.floor(at / cols)) });
+  // Straighten: from each point, on to the farthest one in plain sight.
+  const sight = (a: Spot, b: Spot) => {
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 0.08);
+    for (let i = 1; i < n; i++) if (blockedAt(a.x + ((b.x - a.x) * i) / n, a.z + ((b.z - a.z) * i) / n, clear - 0.04)) return false;
+    return true;
+  };
+  const path: Spot[] = [];
+  let anchor = cells[0];
+  let i = 0;
+  while (i < cells.length - 1) {
+    let j = cells.length - 1;
+    while (j > i + 1 && !sight(anchor, cells[j])) j--;
+    anchor = cells[j];
+    path.push({ x: Math.round(anchor.x * 100) / 100, z: Math.round(anchor.z * 100) / 100 });
+    i = j;
+  }
+  path.push(to);
+  return path;
+}
