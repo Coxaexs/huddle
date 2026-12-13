@@ -31,21 +31,24 @@ export interface Opening {
   at: number;
   width: number;
   /**
-   * door: a doorway you walk through, with a door standing open against the wall;
-   * glass: a glazed door you walk through (onto the balcony); arch: an open archway;
-   * window: glass from `sill` up; hatch: an open hole from `sill` up (a kitchen pass-through);
-   * front: the front door, shut (the way out of the flat is the Living Room's door, not this one).
+   * door: a doorway with a door in it, shut until someone walks up to it; glass: the same, glazed
+   * (onto a balcony); arch: an open archway; window: glass from `sill` up; hatch: an open hole from
+   * `sill` up (a kitchen pass-through); shut: a door that stays shut (a neighbour's).
    */
-  kind: "door" | "glass" | "arch" | "window" | "hatch" | "front";
+  kind: "door" | "glass" | "arch" | "window" | "hatch" | "shut";
   sill?: number;
   top?: number;
+  /** The room the door swings into (default: the smaller one). */
+  into?: string;
+  /** A flat's front door: its paint, the number on it, and (the purple one) a little gilt frame round the peephole. */
+  front?: { colour: string; number: string; peepFrame?: boolean };
 }
 
 export interface PlanWall {
   /** Axis-aligned: x0 === x1 (runs north-south) or z0 === z1 (runs east-west). */
   x0: number; z0: number; x1: number; z1: number;
   openings?: Opening[];
-  /** On the edge of the flat: drawn, but the room's bounds hold people in. */
+  /** On the edge of the building: brick outside, the city beyond its windows. */
   outer?: boolean;
   /** A balcony's edge: a railing, not a wall. */
   railing?: boolean;
@@ -86,79 +89,118 @@ export const WALL_THICK = 0.14;
 const WALL_PAD = 0.2;
 const walkable = (o: Opening) => o.kind === "door" || o.kind === "glass" || o.kind === "arch";
 
-/* ---------- the purple flat: a 90s walk-up in the Village ---------- */
+/* ---------- the purple flat: a 90s walk-up in the Village, the flat across the hall, the corridor between ---------- */
 
-const PURPLE_DINING = { x: -1.2, z: 2.2 };
-const PURPLE_COFFEE = { x: 3, z: 3.3 };
-const PURPLE_BALCONY_TABLE = { x: 6.6, z: 3.2 };
+// The purple flat (east of the corridor).
+const M_DINING = { x: 5.2, z: -2.8 };
+const M_COFFEE = { x: 7.2, z: 0.95 };
+const M_BALCONY_TABLE = { x: 11.4, z: -0.7 };
+// The flat across the hall (west of it).
+const J_TV = { x: -6.2, z: 1.85 };
 
 export const PURPLE: ApartmentPlan = {
   layout: "purple",
   label: "Purple apartment",
-  halfX: 8,
+  halfX: 12.6,
   halfZ: 6,
   height: 2.8,
   rooms: [
-    { id: "main", label: "Living room & kitchen", x0: -8, x1: 5, z0: -1.5, z1: 6, floor: "wood", paint: "#9483c9" },
-    { id: "bed-a", label: "Big bedroom", x0: -8, x1: -2.5, z0: -6, z1: -1.5, floor: "wood", paint: "#c7b3dd" },
-    { id: "bath", label: "Bathroom", x0: -2.5, x1: 0.8, z0: -6, z1: -1.5, floor: "checker", paint: "#bfe3dc" },
-    { id: "bed-b", label: "Second bedroom", x0: 0.8, x1: 8, z0: -6, z1: -1.5, floor: "wood", paint: "#ead9ad" },
-    { id: "balcony", label: "Balcony", x0: 5, x1: 8, z0: -1.5, z1: 6, floor: "deck", paint: "#8a8f99", open: true },
+    { id: "main", label: "Living room & kitchen", x0: 1.2, x1: 10, z0: -6, z1: 2, floor: "wood", paint: "#9483c9" },
+    { id: "bed-a", label: "Big bedroom", x0: 1.2, x1: 4.8, z0: 2, z1: 6, floor: "wood", paint: "#c7b3dd" },
+    { id: "bath", label: "Bathroom", x0: 4.8, x1: 6.6, z0: 2, z1: 6, floor: "checker", paint: "#bfe3dc" },
+    { id: "bed-b", label: "Second bedroom", x0: 6.6, x1: 10, z0: 2, z1: 6, floor: "wood", paint: "#ead9ad" },
+    { id: "balcony", label: "Balcony", x0: 10, x1: 12.6, z0: -3, z1: 1.6, floor: "deck", paint: "#8a8f99", open: true },
+    { id: "hall", label: "Corridor", x0: -1.2, x1: 1.2, z0: -6, z1: 6, floor: "tile", paint: "#d8c69c" },
+    { id: "across", label: "Across the hall", x0: -10, x1: -1.2, z0: -6, z1: 2, floor: "wood", paint: "#e6dfcc" },
+    { id: "across-bed-a", label: "Bedroom across the hall", x0: -10, x1: -5.6, z0: 2, z1: 6, floor: "wood", paint: "#b9c6cf" },
+    { id: "across-bath", label: "Bathroom across the hall", x0: -5.6, x1: -3.8, z0: 2, z1: 6, floor: "tile", paint: "#e9eef0" },
+    { id: "across-bed-b", label: "Small bedroom across the hall", x0: -3.8, x1: -1.2, z0: 2, z1: 6, floor: "wood", paint: "#cdb89a" },
   ],
   walls: [
-    // Bedrooms and bathroom off the big room, along its north side; the second bedroom looks onto the balcony.
-    { x0: -8, z0: -1.5, x1: 8, z1: -1.5, openings: [{ at: -3.8, width: 1.05, kind: "door" }, { at: -0.9, width: 0.95, kind: "door" }, { at: 2.2, width: 1.05, kind: "door" }, { at: 6.5, width: 1.4, kind: "window" }] },
-    { x0: -2.5, z0: -6, x1: -2.5, z1: -1.5 },
-    { x0: 0.8, z0: -6, x1: 0.8, z1: -1.5 },
-    // The big room's east wall: tall windows and a glass door onto the balcony.
-    { x0: 5, z0: -1.5, x1: 5, z1: 6, openings: [{ at: 0.3, width: 1.2, kind: "glass" }, { at: 2.6, width: 2.0, kind: "window", sill: 0.55, top: 2.45 }, { at: 4.8, width: 1.4, kind: "window", sill: 0.55, top: 2.45 }] },
-    // The outside.
-    { x0: -8, z0: -6, x1: 8, z1: -6, outer: true, openings: [{ at: -5.3, width: 1.6, kind: "window" }, { at: -0.9, width: 0.6, kind: "window", sill: 1.5 }, { at: 3.2, width: 1.6, kind: "window" }] },
-    { x0: -8, z0: -6, x1: -8, z1: 6, outer: true },
-    { x0: -8, z0: 6, x1: 5, z1: 6, outer: true, openings: [{ at: -3, width: 1.0, kind: "front" }] },
-    { x0: 8, z0: -6, x1: 8, z1: -1.5, outer: true, openings: [{ at: -3.8, width: 1.6, kind: "window" }] },
-    { x0: 8, z0: -1.5, x1: 8, z1: 6, outer: true, railing: true },
-    { x0: 5, z0: 6, x1: 8, z1: 6, outer: true, railing: true },
+    // The corridor, the two front doors facing each other across it.
+    { x0: 1.2, z0: -6, x1: 1.2, z1: 6, openings: [{ at: -3.4, width: 1.0, kind: "door", into: "main", front: { colour: "#6b3fa0", number: "20", peepFrame: true } }] },
+    { x0: -1.2, z0: -6, x1: -1.2, z1: 6, openings: [{ at: -3.4, width: 1.0, kind: "door", into: "across", front: { colour: "#7a4b2e", number: "19" } }] },
+    { x0: -1.2, z0: -6, x1: 1.2, z1: -6, outer: true, openings: [{ at: 0, width: 1.0, kind: "window", sill: 1.0 }] },
+    { x0: -1.2, z0: 6, x1: 1.2, z1: 6, outer: true },
+    // The purple flat: bedrooms and bathroom side by side off the big room, a big window and the balcony door.
+    { x0: 1.2, z0: 2, x1: 10, z1: 2, openings: [{ at: 3.0, width: 1.0, kind: "door" }, { at: 5.7, width: 0.9, kind: "door" }, { at: 8.6, width: 1.0, kind: "door" }] },
+    { x0: 4.8, z0: 2, x1: 4.8, z1: 6 },
+    { x0: 6.6, z0: 2, x1: 6.6, z1: 6 },
+    { x0: 10, z0: -6, x1: 10, z1: 6, outer: true, openings: [{ at: -4.6, width: 1.2, kind: "window" }, { at: -1.6, width: 1.0, kind: "glass", into: "balcony" }, { at: 0.5, width: 1.7, kind: "window", sill: 0.5, top: 2.5 }, { at: 4.0, width: 1.4, kind: "window" }] },
+    { x0: 1.2, z0: -6, x1: 10, z1: -6, outer: true, openings: [{ at: 5.9, width: 1.3, kind: "window", sill: 1.15 }] },
+    { x0: 1.2, z0: 6, x1: 10, z1: 6, outer: true, openings: [{ at: 3.0, width: 1.4, kind: "window" }, { at: 5.7, width: 0.6, kind: "window", sill: 1.5 }, { at: 8.3, width: 1.4, kind: "window" }] },
+    { x0: 12.6, z0: -3, x1: 12.6, z1: 1.6, outer: true, railing: true },
+    { x0: 10, z0: -3, x1: 12.6, z1: -3, outer: true, railing: true },
+    { x0: 10, z0: 1.6, x1: 12.6, z1: 1.6, outer: true, railing: true },
+    // Across the hall: the same plan the other way round.
+    { x0: -10, z0: 2, x1: -1.2, z1: 2, openings: [{ at: -7.8, width: 1.0, kind: "door" }, { at: -4.7, width: 0.9, kind: "door" }, { at: -2.5, width: 1.0, kind: "door" }] },
+    { x0: -5.6, z0: 2, x1: -5.6, z1: 6 },
+    { x0: -3.8, z0: 2, x1: -3.8, z1: 6 },
+    { x0: -10, z0: -6, x1: -10, z1: 6, outer: true, openings: [{ at: -4.2, width: 1.4, kind: "window" }, { at: -0.6, width: 1.4, kind: "window" }, { at: 4.0, width: 1.3, kind: "window" }] },
+    { x0: -10, z0: -6, x1: -1.2, z1: -6, outer: true, openings: [{ at: -6.6, width: 1.3, kind: "window", sill: 1.15 }] },
+    { x0: -10, z0: 6, x1: -1.2, z1: 6, outer: true, openings: [{ at: -7.8, width: 1.4, kind: "window" }, { at: -4.7, width: 0.6, kind: "window", sill: 1.5 }, { at: -2.5, width: 1.1, kind: "window" }] },
   ],
   seats: [
-    // Best first: the couch, the armchairs, the table, the counter; the bedrooms last.
-    seat("couch-1", "Couch", 2.2, 2.0, Math.PI), seat("couch-2", "Couch", 3, 2.0, Math.PI), seat("couch-3", "Couch", 3.8, 2.0, Math.PI),
-    seat("arm-1", "Armchair", 1.15, 3.35, PURPLE_COFFEE),
-    seat("arm-2", "Big armchair", 4.5, 3.6, PURPLE_COFFEE),
-    ...around("dine", "Dining chair", PURPLE_DINING, [[-0.4, -0.72], [0.4, -0.72], [-0.4, 0.72], [0.4, 0.72], [-1.1, 0], [1.1, 0]]),
-    ...[0.9, 1.8, 2.7].map((z, i) => seat(`stool-${i}`, "Kitchen stool", -4.4, z, -Math.PI / 2, 0.7)),
-    ...around("balc", "Balcony chair", PURPLE_BALCONY_TABLE, [[0, -0.75], [0, 0.75]]),
-    seat("bed-a-1", "Bed", -5.7, -4.55, Math.PI, 0.55), seat("bed-a-2", "Bed", -4.9, -4.55, Math.PI, 0.55),
-    seat("bed-b-1", "Bed", 2.8, -4.55, Math.PI, 0.55), seat("bed-b-2", "Bed", 3.6, -4.55, Math.PI, 0.55),
-    seat("bed-b-chair", "Reading chair", 6.7, -2.6, { x: 3.2, z: -4.2 }),
-    seat("bath-tub", "Edge of the bath", -1.65, -4.95, Math.PI, 0.5),
-    seat("bath-loo", "Toilet (lid down)", 0.3, -5.35, Math.PI, 0.45),
+    // Best first: the couch, the armchairs, the table; across the hall; the bedrooms last.
+    seat("couch-1", "Couch", 6.4, -0.1, Math.PI), seat("couch-2", "Couch", 7.2, -0.1, Math.PI), seat("couch-3", "Couch", 8.0, -0.1, Math.PI),
+    seat("arm-1", "Armchair", 8.95, 0.7, M_COFFEE),
+    seat("arm-2", "Big armchair", 5.45, 0.7, M_COFFEE),
+    ...around("dine", "Dining chair", M_DINING, [[-0.42, -0.75], [0.42, -0.75], [-0.42, 0.75], [0.42, 0.75], [-1.2, 0], [1.2, 0]]),
+    seat("recliner-1", "Recliner", -6.9, 0.1, Math.PI), seat("recliner-2", "Recliner", -5.5, 0.1, Math.PI),
+    ...[-6.0, -5.2].map((x, i) => seat(`bar-${i}`, "Kitchen stool", x, -2.9, 0, 0.7)),
+    ...around("balc", "Balcony chair", M_BALCONY_TABLE, [[0, -0.75], [0, 0.75]]),
+    seat("bed-a-1", "Bed", 2.6, 4.45, 0, 0.55), seat("bed-a-2", "Bed", 3.4, 4.45, 0, 0.55),
+    seat("bed-b-1", "Bed", 7.9, 4.45, 0, 0.55), seat("bed-b-2", "Bed", 8.7, 4.45, 0, 0.55),
+    seat("bath-tub", "Edge of the bath", 5.7, 5.0, 0, 0.5),
+    seat("bath-loo", "Toilet (lid down)", 6.25, 3.85, -Math.PI / 2, 0.45),
+    seat("across-bed-a-1", "Bed", -8.2, 4.45, 0, 0.55), seat("across-bed-a-2", "Bed", -7.4, 4.45, 0, 0.55),
+    seat("across-bed-b", "Bed", -2.5, 4.5, 0, 0.55),
+    seat("across-tub", "Edge of the bath", -4.7, 5.0, 0, 0.5),
+    seat("across-loo", "Toilet (lid down)", -4.15, 3.85, -Math.PI / 2, 0.45),
   ],
   furniture: [
-    { x0: -8, x1: -7.35, z0: -1.5, z1: 3.0 }, // counters, stove and fridge along the west wall
-    { x0: -8, x1: -5.2, z0: -1.5, z1: -0.85 }, // and along the north
-    { x0: -5.4, x1: -4.8, z0: 0.4, z1: 3.2 }, // the breakfast bar
-    { x0: -2.0, x1: -0.4, z0: 1.75, z1: 2.65 }, // dining table
-    { x0: 1.7, x1: 4.3, z0: 1.55, z1: 2.5 }, // couch
-    { x0: 2.45, x1: 3.55, z0: 3.0, z1: 3.6 }, // coffee table
-    { x0: 2.1, x1: 3.9, z0: 5.5, z1: 6 }, // TV stand
-    { x0: 0.75, x1: 1.55, z0: 2.95, z1: 3.75 }, // armchair
-    { x0: 4.1, x1: 4.9, z0: 3.2, z1: 4.0 }, // big armchair
-    { x0: -6.1, x1: -4.5, z0: -6, z1: -3.85 }, // big bedroom: bed
-    { x0: -8, x1: -7.45, z0: -4.6, z1: -3.2 }, // dresser
-    { x0: -2.5, x1: -0.8, z0: -6, z1: -5.2 }, // bath
-    { x0: 0.05, x1: 0.55, z0: -6, z1: -5.45 }, // toilet
-    { x0: -2.5, x1: -2.0, z0: -3.4, z1: -2.5 }, // basin
-    { x0: 2.4, x1: 4.0, z0: -6, z1: -3.85 }, // second bedroom: bed
-    { x0: 6.9, x1: 8, z0: -6, z1: -5.3 }, // desk
-    { x0: 4.6, x1: 5.8, z0: -6, z1: -5.6 }, // bookcase
-    { x0: 6.3, x1: 6.9, z0: 2.9, z1: 3.5 }, // balcony table
+    // The purple flat.
+    { x0: 2.5, x1: 8.6, z0: -6, z1: -5.35 }, // kitchen units along the north wall
+    { x0: 8.85, x1: 10, z0: -6, z1: -5.25 }, // fridge
+    { x0: 4.4, x1: 6.0, z0: -3.28, z1: -2.32 }, // dining table
+    { x0: 5.9, x1: 8.5, z0: -0.55, z1: 0.4 }, // couch
+    { x0: 6.65, x1: 7.75, z0: 0.65, z1: 1.25 }, // coffee table
+    { x0: 6.5, x1: 7.9, z0: 1.55, z1: 2 }, // TV stand
+    { x0: 8.55, x1: 9.35, z0: 0.3, z1: 1.1 }, // armchair
+    { x0: 5.05, x1: 5.85, z0: 0.3, z1: 1.1 }, // big armchair
+    { x0: 2.2, x1: 3.8, z0: 3.9, z1: 6 }, // big bedroom: bed
+    { x0: 1.2, x1: 1.75, z0: 2.5, z1: 3.8 }, // dresser
+    { x0: 4.8, x1: 6.6, z0: 5.2, z1: 6 }, // bath
+    { x0: 6.05, x1: 6.6, z0: 3.6, z1: 4.1 }, // toilet
+    { x0: 4.8, x1: 5.3, z0: 2.9, z1: 3.8 }, // basin
+    { x0: 7.5, x1: 9.1, z0: 3.9, z1: 6 }, // second bedroom: bed
+    { x0: 9.35, x1: 10, z0: 2.3, z1: 3.5 }, // desk
+    { x0: 11.1, x1: 11.7, z0: -1.0, z1: -0.4 }, // balcony table
+    // The corridor: the stairs at the end.
+    { x0: -1.2, x1: 1.2, z0: 4.2, z1: 6 },
+    // Across the hall.
+    { x0: -9.1, x1: -4.6, z0: -6, z1: -5.35 }, // kitchen units
+    { x0: -10, x1: -9.2, z0: -6, z1: -5.25 }, // fridge
+    { x0: -6.6, x1: -4.6, z0: -3.9, z1: -3.3 }, // the counter they eat at
+    { x0: -7.4, x1: -6.4, z0: -0.4, z1: 0.6 }, // recliners
+    { x0: -6.0, x1: -5.0, z0: -0.4, z1: 0.6 },
+    { x0: -6.65, x1: -5.75, z0: 0.95, z1: 1.4 }, // a low table, mostly pizza boxes
+    { x0: -6.9, x1: -5.5, z0: 1.55, z1: 2 }, // TV
+    { x0: -3.7, x1: -2.3, z0: -2.0, z1: -1.2 }, // foosball
+    { x0: -8.6, x1: -7.0, z0: 3.9, z1: 6 }, // beds
+    { x0: -3.1, x1: -1.9, z0: 3.9, z1: 6 },
+    { x0: -5.6, x1: -3.8, z0: 5.2, z1: 6 }, // bath
+    { x0: -4.35, x1: -3.8, z0: 3.6, z1: 4.1 }, // toilet
+    { x0: -5.6, x1: -5.1, z0: 2.9, z1: 3.8 }, // basin
   ],
-  tv: { x: 3, z: 5.72, height: 1.25 },
-  focus: PURPLE_COFFEE,
-  spawn: { x: -3, z: 5.2 },
-  centre: { x: 1.5, z: 4 },
+  tv: { x: 7.2, z: 1.75, height: 1.2 },
+  focus: M_COFFEE,
+  spawn: { x: 2.3, z: -3.4 },
+  centre: { x: 6.5, z: -1.2 },
 };
+
+/** The TV across the hall: its own screen shows the same as the purple flat's. */
+export const PURPLE_SECOND_TV = J_TV;
 
 /* ---------- the uptown flat: brick red, a bay window, a kitchen through the hatch ---------- */
 
@@ -170,7 +212,7 @@ export const UPPER_WEST: ApartmentPlan = {
   layout: "upperwest",
   label: "Upper West Side apartment",
   halfX: 7.5,
-  halfZ: 6,
+  halfZ: 9.2,
   height: 2.9,
   rooms: [
     { id: "living", label: "Living room", x0: -2.5, x1: 7.5, z0: -2, z1: 6, floor: "darkwood", paint: "#b4654a" },
@@ -178,6 +220,7 @@ export const UPPER_WEST: ApartmentPlan = {
     { id: "bed-a", label: "Front bedroom", x0: -7.5, x1: -0.5, z0: -6, z1: -2, floor: "wood", paint: "#93abbd" },
     { id: "bath", label: "Bathroom", x0: -0.5, x1: 2.5, z0: -6, z1: -2, floor: "tile", paint: "#e9eef0" },
     { id: "bed-b", label: "Back bedroom", x0: 2.5, x1: 7.5, z0: -6, z1: -2, floor: "wood", paint: "#7d8b68" },
+    { id: "landing", label: "Stair landing", x0: 3.6, x1: 7.5, z0: 6, z1: 9.2, floor: "checker", paint: "#cbb994" },
   ],
   walls: [
     { x0: -7.5, z0: -2, x1: 7.5, z1: -2, openings: [{ at: -1.45, width: 1.0, kind: "door" }, { at: 0.9, width: 0.95, kind: "door" }, { at: 3.35, width: 1.05, kind: "door" }] },
@@ -188,7 +231,11 @@ export const UPPER_WEST: ApartmentPlan = {
     { x0: -7.5, z0: -6, x1: 7.5, z1: -6, outer: true, openings: [{ at: -4, width: 1.6, kind: "window" }, { at: 1.0, width: 0.6, kind: "window", sill: 1.5 }, { at: 5, width: 1.6, kind: "window" }] },
     { x0: -7.5, z0: -6, x1: -7.5, z1: 6, outer: true, openings: [{ at: 4.6, width: 1.2, kind: "window" }] },
     // The bay: three tall windows over the street, and the front door in the corner.
-    { x0: -7.5, z0: 6, x1: 7.5, z1: 6, outer: true, openings: [{ at: -5, width: 1.4, kind: "window" }, { at: -0.6, width: 1.1, kind: "window", sill: 0.5, top: 2.5 }, { at: 0.75, width: 1.1, kind: "window", sill: 0.5, top: 2.5 }, { at: 2.1, width: 1.1, kind: "window", sill: 0.5, top: 2.5 }, { at: 6.4, width: 1.0, kind: "front" }] },
+    { x0: -7.5, z0: 6, x1: 7.5, z1: 6, outer: true, openings: [{ at: -5, width: 1.4, kind: "window" }, { at: -0.6, width: 1.1, kind: "window", sill: 0.5, top: 2.5 }, { at: 0.75, width: 1.1, kind: "window", sill: 0.5, top: 2.5 }, { at: 2.1, width: 1.1, kind: "window", sill: 0.5, top: 2.5 }, { at: 6.4, width: 1.0, kind: "door", into: "living", front: { colour: "#3e2a1e", number: "3" } }] },
+    // Out on the landing: the stairs, the neighbours' door, a window.
+    { x0: 3.6, z0: 6, x1: 3.6, z1: 9.2, outer: true, openings: [{ at: 7.8, width: 1.0, kind: "window", sill: 1.0 }] },
+    { x0: 3.6, z0: 9.2, x1: 7.5, z1: 9.2, outer: true, openings: [{ at: 4.6, width: 1.0, kind: "shut", front: { colour: "#5a2a22", number: "4" } }] },
+    { x0: 7.5, z0: 6, x1: 7.5, z1: 9.2, outer: true },
     { x0: 7.5, z0: -6, x1: 7.5, z1: 6, outer: true, openings: [{ at: -4, width: 1.3, kind: "window" }] },
   ],
   seats: [
@@ -225,6 +272,7 @@ export const UPPER_WEST: ApartmentPlan = {
     { x0: 1.7, x1: 2.2, z0: -6, z1: -5.45 }, // toilet
     { x0: 2.0, x1: 2.5, z0: -3.4, z1: -2.5 }, // basin
     { x0: 4.2, x1: 5.8, z0: -6, z1: -3.85 }, // back bedroom: bed
+    { x0: 6.1, x1: 7.5, z0: 7.0, z1: 9.2 }, // the stairs
   ],
   tv: { x: UWS_TV.x, z: UWS_TV.z, height: 1.35 },
   focus: { x: 5, z: 2 },
@@ -243,7 +291,6 @@ export function wallSolids(plan: ApartmentPlan): Box[] {
   const boxes: Box[] = [];
   const pad = WALL_THICK / 2 + WALL_PAD;
   for (const wall of plan.walls) {
-    if (wall.outer) continue; // the flat's bounds hold people in
     const horizontal = alongX(wall);
     const start = horizontal ? Math.min(wall.x0, wall.x1) : Math.min(wall.z0, wall.z1);
     const end = horizontal ? Math.max(wall.x0, wall.x1) : Math.max(wall.z0, wall.z1);
@@ -262,6 +309,9 @@ export function wallSolids(plan: ApartmentPlan): Box[] {
 }
 
 /** The room a point is in (the nearest one, if it is in a wall). */
+/** Inside one of the rooms (not in a wall, not outside the building). */
+export const inRoom = (rooms: PlanRoom[], spot: Spot) => rooms.some((r) => spot.x > r.x0 && spot.x < r.x1 && spot.z > r.z0 && spot.z < r.z1);
+
 export function roomAt(rooms: PlanRoom[], spot: Spot): PlanRoom {
   let best = rooms[0];
   let bestDistance = Infinity;
@@ -279,7 +329,6 @@ export function roomAt(rooms: PlanRoom[], spot: Spot): PlanRoom {
 export function planDoors(plan: ApartmentPlan): PlanDoor[] {
   const doors: PlanDoor[] = [];
   for (const wall of plan.walls) {
-    if (wall.outer) continue;
     for (const opening of wall.openings ?? []) {
       if (!walkable(opening)) continue;
       const horizontal = alongX(wall);

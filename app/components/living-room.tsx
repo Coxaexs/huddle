@@ -1991,6 +1991,7 @@ export function LivingRoomView({ room, participants, connectionId, speaking, scr
       }
       const viewer = myPose();
       if (viewer) parts.viewer?.(viewer.x, viewer.z, live.current.view);
+      if (parts.people) parts.people([...live.current.room.poses.values()]);
       parts.update(t, dt);
       dice?.update();
       if (parts.shark) {

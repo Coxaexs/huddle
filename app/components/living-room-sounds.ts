@@ -768,3 +768,19 @@ export function playUmbrella() {
   tone(context, out, "square", 1900, now + 0.34, 0.001, 0.08, 0.03);
   burst(context, out, now + 0.34, "highpass", 4000, 0.6, 0.12, 0.08);
 }
+
+/** Foosball: rods spinning, the ball clacking off the little players and the walls. */
+export function playFoosball() {
+  const a = audio();
+  if (!a) return;
+  const { context, out } = a;
+  const now = context.currentTime;
+  let at = now;
+  for (let i = 0; i < 9; i++) {
+    at += 0.07 + Math.random() * 0.12;
+    burst(context, out, at, "bandpass", 1800 + Math.random() * 1600, 6, 0.22, 0.03);
+    tone(context, out, "square", 300 + Math.random() * 300, at, 0.001, 0.03, 0.02);
+  }
+  const roll = burst(context, out, now, "bandpass", 900, 2, 0.05, 1.3);
+  roll.band.frequency.linearRampToValueAtTime(1300, now + 1.3);
+}

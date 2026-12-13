@@ -7,17 +7,24 @@
  * Walls are cut at waist height: the lower part stays in the room, the part
  * above goes in the `ceiling` group, which the view hides from overhead. So
  * from above you look into every room like a doll's house, and through your
- * own eyes the walls go all the way up.
+ * own eyes the walls go all the way up. Doors are shut until somebody walks
+ * up to one; the city is a painted backdrop behind each window.
  */
 import "../lib/canvas-polyfill";
 import * as THREE from "three";
 import type { LoungeLayout } from "@/lib/lounge-layouts";
-import { APARTMENTS, WALL_THICK, type ApartmentPlan, type FloorKind, type Opening, type PlanRoom, type PlanWall } from "../lib/apartments";
+import { APARTMENTS, PURPLE_SECOND_TV, WALL_THICK, type ApartmentPlan, type FloorKind, type Opening, type PlanRoom, type PlanWall } from "../lib/apartments";
 import { box, canvasTexture, cushion, glowTexture, isNight, mat, plasterOver, seeded, skyColour, tagSeat, woodMaterial, type BuiltRoom } from "./living-room-scene";
 import { contactShadows, mergeStatics, moteField, type Contact } from "./living-room-fx";
 import { dress, fabric } from "./room-surfaces";
 import { ThingKit } from "./room-things";
-import { playCoffee, playFlush, playFridge, playHorn, playSwitch, playUmbrella } from "./living-room-sounds";
+import { playCoffee, playFlush, playFoosball, playFridge, playHorn, playSwitch, playUmbrella } from "./living-room-sounds";
+
+// Spots in the purple flat the furnishing works around (they match app/lib/apartments.ts).
+const M_DINING = { x: 5.2, z: -2.8 };
+const M_COFFEE = { x: 7.2, z: 0.95 };
+const M_BALCONY_TABLE = { x: 11.4, z: -0.7 };
+void PURPLE_SECOND_TV;
 
 /** Where the walls are cut for the overhead view. */
 const CUT = 1.1;
@@ -174,6 +181,18 @@ function skylineTexture(night: boolean) {
   });
 }
 
+/** A brass door number. */
+function numberTexture(number: string) {
+  return canvasTexture(160, 112, (ctx) => {
+    ctx.clearRect(0, 0, 160, 112);
+    ctx.fillStyle = "#d9b44a";
+    ctx.font = "bold 92px Georgia, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(number, 80, 60);
+  });
+}
+
 function rugTexture([a, b, c]: [string, string, string], seed: number) {
   const rand = seeded(seed);
   return canvasTexture(256, 256, (ctx) => {
@@ -255,6 +274,34 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     return parts;
   };
 
+  /** Doors that open as someone comes up to them. */
+  const doors: Array<{ pivot: THREE.Group; leaf: THREE.Group; x: number; z: number; swing: number; open: number }> = [];
+  let people: Array<{ x: number; z: number }> = [];
+  let overhead = true;
+  // The city: one painting, a different stretch of it behind each window.
+  const city = skylineTexture(night);
+  city.wrapS = THREE.RepeatWrapping;
+  disposables.push(city);
+  let backdrops = 0;
+  /** A painted view a little way outside a window (or past a railing), facing in. Hidden from overhead with the walls' tops. */
+  function backdrop(wall: PlanWall, o: { at: number; width: number; sill?: number; top?: number }, horizontal: boolean, outSide: -1 | 1, distance = 2.2) {
+    const sill = o.sill ?? 0.9;
+    const top = o.top ?? 2.2;
+    const w = o.width + distance * 2.2;
+    const h = top - sill + distance * 1.6;
+    const map = city.clone();
+    map.repeat.set(w / 14, 1);
+    map.offset.x = (backdrops++ * 0.37) % 1;
+    disposables.push(map);
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map, fog: false, toneMapped: false }));
+    plane.position.set(horizontal ? o.at : wall.x0 + outSide * distance, (sill + top) / 2 + 0.3, horizontal ? wall.z0 + outSide * distance : o.at);
+    // Facing back in, towards the wall.
+    plane.rotation.y = horizontal ? (outSide > 0 ? Math.PI : 0) : (outSide > 0 ? -Math.PI / 2 : Math.PI / 2);
+    plane.raycast = () => undefined;
+    plane.userData.sky = true;
+    ceiling.add(plane);
+  }
+
   /* Materials. */
   const trim = mat(pal.trim, 0.5);
   const paint = new Map<string, THREE.MeshStandardMaterial>();
@@ -316,11 +363,11 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     const horizontal = wall.z0 === wall.z1;
     const start = horizontal ? Math.min(wall.x0, wall.x1) : Math.min(wall.z0, wall.z1);
     const end = horizontal ? Math.max(wall.x0, wall.x1) : Math.max(wall.z0, wall.z1);
-    // The two faces: -1 is north (or west) of the line, +1 south (or east).
-    const sides = ([-1, 1] as const).map((side) => {
-      const probe = horizontal ? roomAtSpot((start + end) / 2 + 0.01, wall.z0 + side * 0.3) : roomAtSpot(wall.x0 + side * 0.3, (start + end) / 2 + 0.01);
-      return { side, room: probe };
-    });
+    // What is either side of the wall at a point along it: -1 is north (or west), +1 south (or east).
+    const sidesAt = (u: number) => ([-1, 1] as const).map((side) => ({
+      side,
+      room: horizontal ? roomAtSpot(u, wall.z0 + side * 0.3) : roomAtSpot(wall.x0 + side * 0.3, u),
+    }));
     const openings = [...(wall.openings ?? [])].sort((a, b) => a.at - b.at);
     const pieces: Array<{ from: number; to: number; y0: number; y1: number }> = [];
     let from = start;
@@ -331,17 +378,23 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       const top = o.top ?? (o.kind === "window" || o.kind === "hatch" ? 2.2 : o.kind === "arch" ? 2.25 : DOOR_TOP);
       pieces.push({ from: a, to: b, y0: top, y1: H });
       if (o.kind === "window" || o.kind === "hatch") pieces.push({ from: a, to: b, y0: 0, y1: o.sill ?? 0.9 });
-      if (o.kind === "front") pieces.push({ from: a, to: b, y0: 0, y1: 0 }); // the door fills it
       from = Math.max(from, b);
     }
     if (from < end) pieces.push({ from, to: end, y0: 0, y1: H });
-    // Each face is half the wall, painted for its own room; the outside of the flat is brick.
-    for (const { side, room } of sides) {
-      const material = room && !room.open ? paintOf(room) : room?.open ? outsideBrick : outsideBrick;
-      for (const p of pieces) {
-        if (p.y1 - p.y0 < 0.01) continue;
-        const length = p.to - p.from;
-        const mid = (p.from + p.to) / 2;
+    // Where the rooms either side change along the wall, the paint changes too.
+    const cuts = [...new Set(plan.rooms.flatMap((r) => (horizontal ? [r.x0, r.x1] : [r.z0, r.z1])))].filter((c) => c > start && c < end);
+    const split = pieces.flatMap((p) => {
+      const inside = cuts.filter((c) => c > p.from + 0.01 && c < p.to - 0.01).sort((a, b) => a - b);
+      const edges = [p.from, ...inside, p.to];
+      return edges.slice(1).map((to, i) => ({ ...p, from: edges[i], to }));
+    });
+    // Each face is half the wall, painted for its own room; the outside of the building is brick.
+    for (const p of split) {
+      if (p.y1 - p.y0 < 0.01) continue;
+      const length = p.to - p.from;
+      const mid = (p.from + p.to) / 2;
+      for (const { side, room } of sidesAt(mid)) {
+        const material = room && !room.open ? paintOf(room) : outsideBrick;
         const offset = side * WALL_THICK / 4;
         if (horizontal) upright(length, p.y0, p.y1, WALL_THICK / 2, material, mid, wall.z0 + offset);
         else upright(WALL_THICK / 2, p.y0, p.y1, length, material, wall.x0 + offset, mid);
@@ -353,10 +406,16 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
           root.add(skirt);
         }
       }
-      // Window sills and frames, door frames.
-      for (const o of openings) dressOpening(wall, o, horizontal, side, room);
     }
-    for (const o of openings) fillOpening(wall, o, horizontal, sides);
+    for (const o of openings) {
+      const sides = sidesAt(o.at);
+      // Window sills and frames, door frames, on each face; then what fills the opening.
+      for (const { side, room } of sides) dressOpening(wall, o, horizontal, side, room);
+      fillOpening(wall, o, horizontal, sides);
+      // The city outside, behind every window in the building's outside walls.
+      const outside = sides.find((s) => !s.room);
+      if (outside && o.kind === "window") backdrop(wall, o, horizontal, outside.side);
+    }
   }
 
   /** Frames round an opening, on one face. */
@@ -414,67 +473,78 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       ceiling.add(cross);
       return;
     }
-    if (o.kind === "door" || o.kind === "glass") {
-      // Swung open flat against the wall, on the side of the room it opens into (the second room, south or east).
+    if (o.kind === "door" || o.kind === "glass" || o.kind === "shut") {
+      // Into the room it names, or the smaller one; a shut door never opens.
       const area = (r: PlanRoom | null) => (r ? (r.x1 - r.x0) * (r.z1 - r.z0) : Infinity);
-      const into = [...sides].sort((a, b) => area(a.room) - area(b.room))[0];
-      const leafWidth = o.width - 0.06;
-      const span = into.room ? (horizontal ? [into.room.x0, into.room.x1] : [into.room.z0, into.room.z1]) : [-Infinity, Infinity];
-      const plus = o.at + o.width / 2 + leafWidth / 2 + 0.04;
-      const along = plus + leafWidth / 2 < span[1] - 0.15 ? plus : o.at - o.width / 2 - leafWidth / 2 - 0.04;
-      const off = into.side * (WALL_THICK / 2 + 0.04);
-      const leafMaterial = o.kind === "glass" ? glass : mat(pal.doors, 0.5);
-      if (horizontal) upright(leafWidth, 0.02, DOOR_TOP - 0.02, 0.04, leafMaterial, along, wall.z0 + off, 0, false);
-      else upright(0.04, 0.02, DOOR_TOP - 0.02, leafWidth, leafMaterial, wall.x0 + off, along, 0, false);
+      const into = sides.find((s) => s.room && s.room.id === o.into) ?? [...sides].sort((p, q) => area(p.room) - area(q.room))[0];
+      const outward = sides.find((s) => s !== into) ?? into;
+      const width = o.width - 0.02;
+      const leafMaterial = o.kind === "glass" ? glass : mat(o.front?.colour ?? pal.doors, 0.45);
+      // The leaf hangs from a hinge at one jamb; it is drawn along +x and the pivot turns it into place.
+      const pivot = new THREE.Group();
+      const leaf = new THREE.Group();
+      const slab = box(width, DOOR_TOP - 0.02, 0.045, leafMaterial, false);
+      slab.position.set(width / 2, (DOOR_TOP - 0.02) / 2, 0);
+      leaf.add(slab);
+      const frameMaterial = o.kind === "glass" ? trim : mat(new THREE.Color(o.front?.colour ?? pal.doors).offsetHSL(0, 0, -0.05).getStyle(), 0.5);
       if (o.kind === "glass") {
-        // Its frame.
-        for (const [dy, h] of [[0.02, 0.06], [DOOR_TOP - 0.08, 0.06], [1.0, 0.05]] as const) {
-          const rail = horizontal ? box(leafWidth, h, 0.05, trim, false) : box(0.05, h, leafWidth, trim, false);
-          rail.position.set(horizontal ? along : wall.x0 + off, dy + h / 2, horizontal ? wall.z0 + off : along);
-          (dy + h / 2 > CUT ? ceiling : root).add(rail);
+        for (const [y, h] of [[0.04, 0.08], [DOOR_TOP - 0.06, 0.08], [1.0, 0.05]] as const) {
+          const rail = box(width, h, 0.06, trim, false);
+          rail.position.set(width / 2, y, 0);
+          leaf.add(rail);
+        }
+        for (const x of [0.03, width - 0.03]) {
+          const stile = box(0.06, DOOR_TOP - 0.02, 0.06, trim, false);
+          stile.position.set(x, (DOOR_TOP - 0.02) / 2, 0);
+          leaf.add(stile);
         }
       } else {
-        const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 10, 8), mat("#c9a45c", 0.3, { metalness: 0.8 }));
-        knob.position.set(horizontal ? along + leafWidth / 2 - 0.08 : wall.x0 + off + into.side * 0.04, 1.0, horizontal ? wall.z0 + off + into.side * 0.04 : along + leafWidth / 2 - 0.08);
-        root.add(knob);
+        // Panels on both faces, a knob each side.
+        for (const face of [-1, 1]) {
+          for (const [y0, y1] of [[0.2, 0.95], [1.1, 1.9]] as const) {
+            for (const x of [width * 0.28, width * 0.72]) {
+              const panel = box(width * 0.34, y1 - y0, 0.012, frameMaterial, false);
+              panel.position.set(x, (y0 + y1) / 2, face * 0.028);
+              leaf.add(panel);
+            }
+          }
+          const knob = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), mat("#c9a45c", 0.3, { metalness: 0.85 }));
+          knob.position.set(width - 0.08, 1.0, face * 0.05);
+          leaf.add(knob);
+        }
+      }
+      if (o.front) {
+        // The number, and the peephole, on the side facing out.
+        const s = outward.side * (horizontal ? 1 : -1);
+        const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.14), new THREE.MeshStandardMaterial({ map: numberTexture(o.front.number), roughness: 0.3, metalness: 0.6, transparent: true }));
+        plate.position.set(width / 2, 1.72, s * 0.036);
+        plate.rotation.y = s > 0 ? 0 : Math.PI;
+        const peep = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.06, 10), mat("#c9a45c", 0.3, { metalness: 0.85 }));
+        peep.rotation.x = Math.PI / 2;
+        peep.position.set(width / 2, 1.52, 0);
+        leaf.add(plate, peep);
+        if (o.front.peepFrame) {
+          // A little gilt picture frame round the peephole, on the inside: somebody thought it was funny.
+          const gold = mat("#d9b44a", 0.35, { metalness: 0.7 });
+          for (const [w, h, x, y] of [[0.24, 0.03, 0, 0.13], [0.24, 0.03, 0, -0.13], [0.03, 0.26, 0.105, 0], [0.03, 0.26, -0.105, 0]] as const) {
+            const bar = box(w, h, 0.015, gold, false);
+            bar.position.set(width / 2 + x, 1.52 + y, -s * 0.034);
+            leaf.add(bar);
+          }
+        }
+      }
+      pivot.add(leaf);
+      const hinge = o.at - o.width / 2 + 0.01;
+      if (horizontal) pivot.position.set(hinge, 0, wall.z0);
+      else { pivot.position.set(wall.x0, 0, hinge); leaf.rotation.y = -Math.PI / 2; }
+      pivot.userData.door = true;
+      root.add(pivot);
+      if (o.kind !== "shut") {
+        // Swinging into `into`: about y, +x (or +z) turns towards the side it opens to.
+        const swing = horizontal ? -into.side : into.side;
+        doors.push({ pivot, leaf, x: horizontal ? o.at : wall.x0, z: horizontal ? wall.z0 : o.at, swing, open: 0 });
       }
       return;
-    }
-    if (o.kind === "front") {
-      // The front door, shut: painted, panelled, a brass knob and a peephole.
-      const inside = sides.find((s) => s.room && !s.room.open) ?? sides[0];
-      const face = inside.side * (WALL_THICK / 2 - 0.02);
-      const doorMaterial = mat(pal.frontDoor, 0.45);
-      if (horizontal) upright(o.width, 0, DOOR_TOP, WALL_THICK - 0.03, doorMaterial, o.at, wall.z0);
-      else upright(WALL_THICK - 0.03, 0, DOOR_TOP, o.width, doorMaterial, wall.x0, o.at);
-      const panelMaterial = mat(new THREE.Color(pal.frontDoor).offsetHSL(0, 0, -0.06).getStyle(), 0.5);
-      for (const [y0, y1] of [[0.25, 0.95], [1.15, 1.9]] as const) {
-        for (const dx of [-0.2, 0.2]) {
-          if (horizontal) upright(0.3, y0, y1, 0.02, panelMaterial, o.at + dx, wall.z0 + face + inside.side * 0.02, 0, false);
-          else upright(0.02, y0, y1, 0.3, panelMaterial, wall.x0 + face + inside.side * 0.02, o.at + dx, 0, false);
-        }
-      }
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), mat("#c9a45c", 0.3, { metalness: 0.85 }));
-      knob.position.set(horizontal ? o.at + 0.38 : wall.x0 + face + inside.side * 0.05, 1.0, horizontal ? wall.z0 + face + inside.side * 0.05 : o.at + 0.38);
-      root.add(knob);
-      const peep = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 10), mat("#c9a45c", 0.3, { metalness: 0.85 }));
-      peep.rotation.x = horizontal ? Math.PI / 2 : 0;
-      peep.rotation.z = horizontal ? 0 : Math.PI / 2;
-      peep.position.set(horizontal ? o.at : wall.x0 + face + inside.side * 0.03, 1.55, horizontal ? wall.z0 + face + inside.side * 0.03 : o.at);
-      ceiling.add(peep);
-      if (layout === "purple") {
-        // A little gilt picture frame round the peephole: somebody thought it was funny.
-        const frame = new THREE.Group();
-        const gold = mat("#d9b44a", 0.35, { metalness: 0.7 });
-        for (const [w, h, x, y] of [[0.24, 0.03, 0, 0.13], [0.24, 0.03, 0, -0.13], [0.03, 0.26, 0.105, 0], [0.03, 0.26, -0.105, 0]] as const) {
-          const bar = box(w, h, 0.02, gold, false);
-          bar.position.set(x, y, 0);
-          frame.add(bar);
-        }
-        frame.position.set(horizontal ? o.at : wall.x0 + face + inside.side * 0.035, 1.55, horizontal ? wall.z0 + face + inside.side * 0.035 : o.at);
-        frame.rotation.y = horizontal ? (inside.side < 0 ? Math.PI : 0) : (inside.side < 0 ? -Math.PI / 2 : Math.PI / 2);
-        ceiling.add(frame);
-      }
     }
   }
 
@@ -496,6 +566,9 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       bar.position.set(horizontal ? u : wall.x0, 0.56, horizontal ? wall.z0 : u);
       root.add(bar);
     }
+    // The view past it, on the side away from the balcony.
+    const probe = (side: number) => (horizontal ? roomAtSpot((start + end) / 2, wall.z0 + side * 0.3) : roomAtSpot(wall.x0 + side * 0.3, (start + end) / 2));
+    backdrop(wall, { at: (start + end) / 2, width: length, sill: -0.5, top: 2.6 }, horizontal, probe(1) ? -1 : 1, 3.5);
     // The building's face carries on below: a ledge under the balcony.
     const ledge = horizontal ? box(length, 0.18, 0.25, outsideBrick) : box(0.25, 0.18, length, outsideBrick);
     ledge.position.set(horizontal ? (start + end) / 2 : wall.x0, -0.09, horizontal ? wall.z0 : (start + end) / 2);
@@ -666,6 +739,9 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       ceiling.attach(child);
     }
   };
+  const fridges: Array<(open: number) => void> = [];
+  const coffees: THREE.Vector3[] = [];
+  const loos: Array<{ lever: THREE.Object3D; at: THREE.Vector3 }> = [];
   const fridge = (x: number, z: number, ry: number) => {
     const group = new THREE.Group();
     const material = mat(pal.fridge, 0.3, { metalness: 0.2 });
@@ -696,12 +772,10 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     place(group, x, z, ry);
     tag(group, "fridge");
     const insideMaterial = inside.material as THREE.MeshStandardMaterial;
-    kit.things.fridge = (since) => {
-      const open = since < 0.4 ? since / 0.4 : since < 1.6 ? 1 : Math.max(0, 1 - (since - 1.6) / 0.25);
+    fridges.push((open) => {
       hinge.rotation.y = open * 1.7;
       insideMaterial.emissiveIntensity = open * 0.9;
-      return since < 1.9;
-    };
+    });
     return group;
   };
   const coffeeMachine = (x: number, z: number, ry: number) => {
@@ -715,12 +789,9 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     group.add(body, pot, light);
     place(group, x, z, ry, 0.9);
     tag(group, "coffee");
-    kit.things.coffee = (since) => {
-      if (since === 0) kit.floatUp("spark", new THREE.Vector3(x, 1.3, z), 5, "#f4f4f4");
-      return since < 2.6;
-    };
+    coffees.push(new THREE.Vector3(x, 1.3, z));
   };
-  const bed = (x: number, z: number, width: number, colours: [string, string]) => {
+  const bed = (x: number, z: number, width: number, colours: [string, string], ry = 0) => {
     const group = new THREE.Group();
     const frame = box(width + 0.1, 0.3, 2.1, woodDark);
     frame.position.set(0, 0.18, 0);
@@ -739,8 +810,8 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
       p.rotation.x = 0.2;
       group.add(p);
     }
-    // Head against the north wall.
-    return place(group, x, z, 0);
+    // Head against the wall: north unless turned.
+    return place(group, x, z, ry);
   };
   const nightstand = (x: number, z: number, lampSwitch: string) => {
     const stand = box(0.45, 0.5, 0.4, wood);
@@ -935,101 +1006,123 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
   if (layout === "purple") furnishPurple();
   else furnishUpperWest();
 
-  /* ---------- the purple flat ---------- */
+  /* ---------- the purple flat, the corridor, the flat across the hall ---------- */
   function furnishPurple() {
-    // Kitchen: units along the west and north walls, the fridge in the corner, a breakfast bar.
-    const west = counters(3.75, { sink: 0.4, hob: -1.2 });
-    place(west, -7.68, 1.125, -Math.PI / 2);
-    hangUppers(west);
-    const north = counters(2.05, { uppers: true });
-    place(north, -6.22, -1.18, Math.PI);
-    hangUppers(north);
-    fridge(-7.64, -1.14, -Math.PI / 2);
-    coffeeMachine(-7.6, 2.5, -Math.PI / 2);
-    const bar = new THREE.Group();
-    const barBody = box(0.6, 1.0, 2.8, mat(pal.cabinets, 0.5));
-    barBody.position.y = 0.5;
-    const barTop = box(0.75, 0.05, 2.9, mat(pal.counter, 0.3));
-    barTop.position.set(0.05, 1.02, 0);
-    bar.add(barBody, barTop);
-    place(bar, -5.1, 1.8);
-    for (const s of plan.seats.filter((s) => s.id.startsWith("stool"))) place(stool(mat("#c44a6a", 0.6)), s.x, s.z);
-    // A fruit bowl and a cookie jar on the bar.
-    const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mat("#f2c94c", 0.4));
-    place(bowl, -5.1, 1.2, 0, 1.2);
-    for (let i = 0; i < 5; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), mat(["#e05a47", "#f2c94c", "#7fbf4a"][i % 3], 0.6)), -5.1 + Math.sin(i * 1.3) * 0.07, 1.2 + Math.cos(i * 1.3) * 0.07, 0, 1.1);
-    pendant(-6.2, 1.2, pal.lamp, 1.6, 5);
+    // Kitchen along the north wall: the stove by the door, the sink under the window, the fridge in the corner.
+    const runA = counters(2.7, { hob: 0.45 });
+    place(runA, 3.85, -5.63, Math.PI);
+    hangUppers(runA);
+    const runB = counters(3.4, { sink: 1.0, uppers: false });
+    place(runB, 6.9, -5.63, Math.PI);
+    fridge(9.42, -5.62, Math.PI);
+    coffeeMachine(8.2, -5.7, Math.PI);
+    // Pots hanging over the stove, a cookie jar, a bowl of fruit.
+    for (let i = 0; i < 4; i++) place(new THREE.Mesh(new THREE.CylinderGeometry(0.1 + i * 0.015, 0.1 + i * 0.015, 0.1, 14), chrome), 3.0 + i * 0.4, -5.85, 0, 2.05, ceiling);
+    place(new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.22, 14), mat("#f2c94c", 0.4)), 5.0, -5.75, 0, 1.01);
+    pendant(4.5, -4.6, pal.lamp, 1.6, 5);
 
     // Dining: a white table with every chair a different colour.
-    place(table(1.6, 0.9, 0.75, mat("#f4efe4", 0.4)), -1.2, 2.2);
+    place(table(1.6, 0.95, 0.75, mat("#f4efe4", 0.4)), M_DINING.x, M_DINING.z);
     for (const [i, s] of plan.seats.filter((s) => s.id.startsWith("dine")).entries()) place(chair(pal.dining[i % pal.dining.length]), s.x, s.z, -s.facing);
-    pendant(-1.2, 2.2, "#ffe0b0", 2.0, 6);
+    pendant(M_DINING.x, M_DINING.z, "#ffe0b0", 2.0, 6);
     const vase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.22, 12), mat("#5fb3b3", 0.3));
-    place(vase, -1.2, 2.2, 0, 0.88);
-    for (let i = 0; i < 4; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat(["#e05a47", "#f2c94c", "#ffffff", "#c44a6a"][i], 0.8)), -1.2 + Math.sin(i * 1.6) * 0.05, 2.2 + Math.cos(i * 1.6) * 0.05, 0, 1.03 + (i % 2) * 0.04);
+    place(vase, M_DINING.x, M_DINING.z, 0, 0.88);
+    for (let i = 0; i < 4; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), mat(["#e05a47", "#f2c94c", "#ffffff", "#c44a6a"][i], 0.8)), M_DINING.x + Math.sin(i * 1.6) * 0.05, M_DINING.z + Math.cos(i * 1.6) * 0.05, 0, 1.03 + (i % 2) * 0.04);
 
-    // Living: the couch faces the TV, a coffee table between, armchairs either side.
-    rug(3, 3.2, 3.4, 2.4, 3);
+    // Living: the couch with its back to the table, the TV against the bedroom wall, an armchair each side.
+    rug(7.2, 0.5, 3.4, 2.2, 3);
     const couch = sofa(3, fabric(pal.sofa, { sheen: 0.5 }), fabric(pal.sofaCushion, { sheen: 0.5 }));
-    place(couch, 3, 1.95, Math.PI);
+    place(couch, 7.2, -0.1, Math.PI);
     for (const [i, colour] of pal.pillows.slice(0, 3).entries()) {
       const p = pillow(colour);
-      p.position.set(1.95 + i * 1.05, 0.66, 1.68);
+      p.position.set(6.15 + i * 1.05, 0.66, -0.36);
       p.rotation.y = Math.PI;
       root.add(p);
     }
-    place(armchair(pal.armchair), 1.15, 3.35, turnFor("arm-1"));
-    place(armchair("#7a4fa0"), 4.5, 3.6, turnFor("arm-2"));
-    place(table(1.1, 0.6, 0.42, wood), 3, 3.3);
-    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 12), mat("#e05a47", 0.5));
-    place(mug, 3.2, 3.25, 0, 0.485);
-    const magazine = box(0.22, 0.01, 0.3, mat("#f2c94c", 0.8), false);
-    place(magazine, 2.8, 3.35, 0.3, 0.445);
-    tvUnit(3, 5.72, Math.PI, 1.8);
-    floorLamp(4.6, 1.2);
-    pendant(3, 3.0, pal.lamp, 2.0, 6.5);
-    plantPot(1.0, 5.5, 1.2);
-    plantPot(-7.4, 5.4, 1.1);
-    // Coat hooks by the door, and a mirror.
-    for (let i = 0; i < 3; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), chrome), -4.3 + i * 0.25, 5.9, 0, 1.7, ceiling);
-    place(new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.5, 4, 8), fabric("#c44a6a")), -4.05, 5.82, 0, 1.4, ceiling);
-    picture(-6.0, 1.6, 5.92, Math.PI, 0.7, 0.9, 1);
-    picture(0.35, 1.7, -1.42, 0, 0.6, 0.8, 2);
-    picture(4.92, 1.85, -0.8, -Math.PI / 2, 0.5, 0.65, 5);
-    picture(-7.92, 1.75, 4.5, Math.PI / 2, 0.9, 0.7, 6);
-    wallSwitch(-2.3, 5.93, Math.PI);
+    place(armchair(pal.armchair), 8.95, 0.7, turnFor("arm-1"));
+    place(armchair("#7a4fa0"), 5.45, 0.7, turnFor("arm-2"));
+    place(table(1.1, 0.6, 0.42, wood), M_COFFEE.x, M_COFFEE.z);
+    place(new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.09, 12), mat("#e05a47", 0.5)), 7.4, 0.9, 0, 0.485);
+    place(box(0.22, 0.01, 0.3, mat("#f2c94c", 0.8), false), 7.0, 1.0, 0.3, 0.445);
+    tvUnit(7.2, 1.78, Math.PI, 1.4);
+    floorLamp(9.55, -0.5);
+    pendant(7.2, 0.3, pal.lamp, 2.0, 6.5);
+    plantPot(1.7, 1.5, 1.1);
+    plantPot(9.55, 1.55, 0.9);
+    // By the front door: coat hooks, a coat, the light switch.
+    for (let i = 0; i < 3; i++) place(new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), chrome), 1.29, -4.4 - i * 0.25, 0, 1.7, ceiling);
+    place(new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.5, 4, 8), fabric("#c44a6a")), 1.42, -4.65, 0, 1.4, ceiling);
+    wallSwitch(1.29, -2.7, Math.PI / 2);
+    picture(1.29, 1.7, -0.6, Math.PI / 2, 0.8, 1.0, 1);
+    picture(9.92, 1.75, -3.3, -Math.PI / 2, 0.5, 0.65, 5);
+    picture(3.9, 1.75, 1.92, Math.PI, 0.6, 0.45, 6);
 
     // The big bedroom.
-    bed(-5.3, -4.87, 1.6, pal.bedding[0]);
-    nightstand(-6.45, -5.6, "lamp-reading");
-    nightstand(-4.15, -5.6, "lamp-reading");
-    dresser(-7.72, -3.9, -Math.PI / 2);
-    rug(-5.3, -2.9, 2.2, 1.3, 7);
-    picture(-2.58, 1.7, -4.0, -Math.PI / 2, 1.0, 0.6, 8);
-    plantPot(-2.95, -5.55, 0.9);
-    pendant(-5.3, -3.6, pal.lamp, 1.4, 5);
+    bed(3.0, 4.93, 1.6, pal.bedding[0], Math.PI);
+    nightstand(1.85, 5.6, "lamp-reading");
+    nightstand(4.15, 5.6, "lamp-reading");
+    dresser(1.47, 3.15, -Math.PI / 2);
+    rug(3.0, 3.25, 2.2, 1.2, 7);
+    picture(4.72, 1.7, 4.0, -Math.PI / 2, 0.7, 0.5, 8);
+    pendant(3.0, 3.6, pal.lamp, 1.4, 5);
 
-    // The bathroom: tub, toilet, basin and mirror.
-    bathroom(-2.5, 0.8, -6, -1.5, "west");
+    bathroom(plan.rooms.find((r) => r.id === "bath")!, [5.7, 5.6, Math.PI], [6.28, 3.85, -Math.PI / 2], [5.1, 3.35, Math.PI / 2], "#c7b3dd", "#5fb3b3");
 
-    // The second bedroom: a bed, a desk under the window, a reading chair.
-    bed(3.2, -4.87, 1.6, pal.bedding[1]);
-    nightstand(2.05, -5.6, "lamp-reading");
-    const desk = table(1.1, 0.65, 0.75, wood);
-    place(desk, 7.45, -5.65);
-    place(chair("#5fb3b3"), 7.45, -5.0, 0);
-    place(armchair("#e38b4f"), 6.7, -2.6, turnFor("bed-b-chair"));
-    bookcase(5.2, -5.8, Math.PI, 1.2, 1.9, 11);
-    picture(0.88, 1.7, -3.8, Math.PI / 2, 0.8, 0.55, 12);
-    pendant(4.4, -3.6, pal.lamp, 1.4, 5);
+    // The second bedroom: a bed under the window, a desk, a bookcase.
+    bed(8.3, 4.93, 1.6, pal.bedding[1], Math.PI);
+    nightstand(7.15, 5.6, "lamp-reading");
+    place(table(0.65, 1.2, 0.75, wood), 9.67, 2.9);
+    place(chair("#5fb3b3"), 9.1, 2.9, -Math.PI / 2);
+    bookcase(6.85, 3.2, -Math.PI / 2, 1.2, 1.9, 11);
+    picture(9.92, 1.75, 4.9, -Math.PI / 2, 0.5, 0.65, 12);
+    pendant(8.3, 3.6, pal.lamp, 1.4, 5);
 
     // The balcony: a little table, two chairs, plants and string lights.
-    place(table(0.6, 0.6, 0.72, mat("#2b2b2e", 0.5, { metalness: 0.5 }), undefined, true), 6.6, 3.2);
+    place(table(0.6, 0.6, 0.72, mat("#2b2b2e", 0.5, { metalness: 0.5 }), undefined, true), M_BALCONY_TABLE.x, M_BALCONY_TABLE.z);
     for (const s of plan.seats.filter((s) => s.id.startsWith("balc"))) place(chair("#2b2b2e"), s.x, s.z, -s.facing);
-    plantPot(7.5, -1.0, 1.1);
-    plantPot(7.5, 5.5, 1.3);
-    plantPot(5.5, 5.5, 0.9);
-    fairyLights([[5.1, 2.3, -1.4], [7.9, 2.2, -1.4], [7.9, 2.2, 5.9], [5.1, 2.3, 5.9]]);
+    plantPot(12.3, -2.7, 1.1);
+    plantPot(12.3, 1.3, 1.3);
+    plantPot(10.3, 1.3, 0.9);
+    fairyLights([[10.1, 2.3, -2.9], [12.5, 2.2, -2.9], [12.5, 2.2, 1.5], [10.1, 2.3, 1.5]]);
+
+    // The corridor: tiled, lamps on the walls, a mat at each door, the stairs at the end.
+    for (const z of [-4.6, -0.5, 3.0]) { sconce(1.13, z, -1); sconce(-1.13, z, 1); }
+    doorMat(0.72, -3.4, "#6b3fa0");
+    doorMat(-0.72, -3.4, "#5a4a3a");
+    stairs(-1.2, 1.2, 4.2, 6, "up");
+    pendant(0, -2.0, "#ffe6b8", 1.2, 5);
+    pendant(0, 2.0, "#ffe6b8", 1.2, 5);
+
+    // Across the hall: kitchen along the north wall, the counter they eat at, two recliners and the TV, foosball.
+    const runC = counters(4.5, { sink: -0.25, hob: 1.55, uppers: false });
+    place(runC, -6.85, -5.63, Math.PI);
+    fridge(-9.6, -5.62, Math.PI);
+    const eat = box(2.0, 1.0, 0.6, mat("#e9e2cf", 0.5));
+    place(eat, -5.6, -3.6, 0, 0.5);
+    place(box(2.1, 0.05, 0.75, mat("#3d3a36", 0.3)), -5.6, -3.55, 0, 1.02);
+    for (const s of plan.seats.filter((s) => s.id.startsWith("bar"))) place(stool(mat("#3b3b3b", 0.5)), s.x, s.z);
+    // A pizza box and a carton of milk on the counter.
+    place(box(0.4, 0.05, 0.4, mat("#e8d8b0", 0.9)), -5.0, -3.6, 0.2, 1.07);
+    place(box(0.08, 0.2, 0.08, mat("#ffffff", 0.6)), -6.3, -3.6, 0, 1.15);
+    place(recliner("#6a4630"), -6.9, 0.1, Math.PI);
+    place(recliner("#5a3b28"), -5.5, 0.1, Math.PI);
+    place(table(0.9, 0.45, 0.4, woodDark), -6.2, 1.18);
+    for (let i = 0; i < 3; i++) place(box(0.38, 0.045, 0.38, mat(i % 2 ? "#f0e4c8" : "#e8d8b0", 0.9), false), -6.25 + i * 0.03, 1.18, i * 0.3, 0.42 + i * 0.045);
+    tvUnit(-6.2, 1.78, Math.PI, 1.3);
+    foosball(-3.0, -1.6);
+    dogStatue(-9.35, 1.35);
+    dartboard(-9.92, 1.75, -2.4);
+    pendant(-6.0, -1.6, "#ffe6b8", 2.0, 6.5);
+    pendant(-5.8, -4.6, pal.lamp, 1.5, 5);
+    picture(-1.29, 1.7, -0.6, -Math.PI / 2, 0.7, 0.9, 13);
+    wallSwitch(-1.29, -2.7, -Math.PI / 2);
+    bed(-7.8, 4.93, 1.6, ["#e8e4da", "#2f4f6f"], Math.PI);
+    nightstand(-8.95, 5.6, "lamp-reading");
+    picture(-5.68, 1.7, 3.8, -Math.PI / 2, 0.6, 0.85, 14);
+    pendant(-7.8, 3.6, pal.lamp, 1.3, 5);
+    bathroom(plan.rooms.find((r) => r.id === "across-bath")!, [-4.7, 5.6, Math.PI], [-4.12, 3.85, -Math.PI / 2], [-5.3, 3.35, Math.PI / 2], "#bfd3db", "#7a2f2a");
+    bed(-2.5, 4.93, 1.2, ["#f4f0e6", "#7a2f2a"], Math.PI);
+    pendant(-2.5, 3.6, pal.lamp, 1.2, 4.5);
   }
 
   /* ---------- the uptown flat ---------- */
@@ -1115,7 +1208,13 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     pendant(-4.0, -3.6, pal.lamp, 1.4, 5);
 
     // The bathroom.
-    bathroom(-0.5, 2.5, -6, -2, "east");
+    bathroom(plan.rooms.find((r) => r.id === "bath")!, [0.35, -5.6, 0], [1.95, -5.7, 0], [2.2, -2.95, -Math.PI / 2], "#bfd3db", "#7a2f2a");
+
+    // Out on the landing: a lamp, a mat, the stairs, the neighbours' door.
+    sconce(3.67, 7.0, 1);
+    doorMat(6.4, 6.5, "#5a4a3a");
+    stairs(6.1, 7.5, 7.0, 9.2, "up");
+    pendant(5.5, 7.6, "#ffe6b8", 1.2, 4.5);
 
     // The back bedroom: a bed, a reading chair, a drafting table by the window.
     bed(5.0, -4.87, 1.6, pal.bedding[1]);
@@ -1128,71 +1227,225 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     pendant(5.0, -3.6, pal.lamp, 1.4, 5);
   }
 
-  /** Bath along the north wall, toilet beside it, basin and mirror by the door. `basin` is the wall it hangs on. */
-  function bathroom(x0: number, x1: number, z0: number, z1: number, basin: "west" | "east") {
-    const tubX = x0 + 0.85;
+  /**
+   * A bathroom: a bath with a curtain rail on its open side, a toilet, a basin with a mirror over it.
+   * Each piece is [x, z, turn], built facing +z (the bath's open side, the toilet's seat, the basin's front).
+   */
+  function bathroom(room: PlanRoom, tubAt: [number, number, number], looAt: [number, number, number], basinAt: [number, number, number], curtainColour: string, towelColour: string) {
     const tub = new THREE.Group();
     const shell = cushion(1.7, 0.55, 0.78, white, 0.12);
     shell.position.y = 0.275;
     const water = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.6), mat("#bfe3ff", 0.05, { transparent: true, opacity: 0.7 }));
     water.rotation.x = -Math.PI / 2;
     water.position.y = 0.5;
-    tub.add(shell, water);
-    place(tub, tubX, z0 + 0.42);
     const tap = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 12, Math.PI), chrome);
-    place(tap, tubX - 0.75, z0 + 0.42, Math.PI / 2, 0.62);
-    // A shower curtain on its rail.
+    tap.position.set(-0.75, 0.62, 0);
+    tap.rotation.y = Math.PI / 2;
+    tub.add(shell, water, tap);
+    place(tub, tubAt[0], tubAt[1], tubAt[2]);
+    // The rail and the curtain hang over the open side, so they go up with the walls.
+    const hang = new THREE.Group();
     const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.75, 6), chrome);
     rail.rotation.z = Math.PI / 2;
-    place(rail, tubX, z0 + 0.82, 0, 2.0, ceiling);
-    const curtain = box(0.9, 1.4, 0.02, fabric(layout === "purple" ? "#c7b3dd" : "#bfd3db"), false);
-    place(curtain, tubX + 0.4, z0 + 0.82, 0, 1.32, ceiling);
-    // The toilet: flush it.
+    rail.position.set(0, 2.0, 0.4);
+    const curtain = box(0.9, 1.4, 0.02, fabric(curtainColour), false);
+    curtain.position.set(0.4, 1.32, 0.4);
+    hang.add(rail, curtain);
+    place(hang, tubAt[0], tubAt[1], tubAt[2], 0, ceiling);
     const loo = new THREE.Group();
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.14, 0.4, 18), white);
     bowl.position.y = 0.2;
     bowl.scale.z = 1.25;
     const seatRing = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.03, 8, 20), white);
     seatRing.rotation.x = Math.PI / 2;
-    seatRing.position.y = 0.42;
+    seatRing.position.set(0, 0.42, 0.02);
     seatRing.scale.y = 1.25;
     const tank = box(0.42, 0.42, 0.18, white);
-    tank.position.set(0, 0.62, -0.22);
-    const lidHinge = new THREE.Group();
-    lidHinge.position.set(0, 0.44, -0.14);
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.025, 18), white);
-    lid.scale.z = 1.2;
-    lid.position.set(0, 0, 0.2);
-    lidHinge.add(lid);
+    tank.position.set(0, 0.62, -0.2);
     const lever = box(0.08, 0.02, 0.02, chrome, false);
-    lever.position.set(-0.15, 0.78, -0.12);
-    loo.add(bowl, seatRing, tank, lidHinge, lever);
-    const looX = basin === "west" ? x1 - 0.5 : x1 - 0.55;
-    place(loo, looX, z0 + 0.3);
+    lever.position.set(-0.15, 0.78, -0.1);
+    loo.add(bowl, seatRing, tank, lever);
+    place(loo, looAt[0], looAt[1], looAt[2]);
     tag(loo, "flush");
-    kit.things.flush = (since) => {
-      lever.rotation.z = since < 0.3 ? -0.5 : 0;
-      lidHinge.rotation.x = 0;
-      if (since === 0) kit.floatUp("spark", new THREE.Vector3(looX, 0.6, z0 + 0.35), 6, "#9fd8ff");
-      return since < 1.2;
-    };
-    // Basin on its pedestal and a mirror over it.
-    const bx = basin === "west" ? x0 + 0.25 : x1 - 0.25;
+    loos.push({ lever, at: new THREE.Vector3(looAt[0], 0.6, looAt[1]) });
+    const basin = new THREE.Group();
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 0.8, 14), white);
-    place(ped, bx, -2.95, 0, 0.4);
+    ped.position.y = 0.4;
     const sink = cushion(0.5, 0.15, 0.4, white, 0.08);
-    place(sink, bx, ped.position.z, basin === "west" ? Math.PI / 2 : -Math.PI / 2, 0.85);
-    const mirror = box(0.03, 0.7, 0.55, mat("#dfe8ee", 0.05, { metalness: 0.9 }), false);
-    place(mirror, basin === "west" ? x0 + 0.09 : x1 - 0.09, ped.position.z, 0, 1.6, ceiling);
-    const towel = box(0.04, 0.5, 0.35, fabric(layout === "purple" ? "#5fb3b3" : "#7a2f2a"), false);
-    place(towel, basin === "west" ? x0 + 0.1 : x1 - 0.1, z0 + 1.6, 0, 1.15, ceiling);
-    const bathMat = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), fabric(layout === "purple" ? "#c7b3dd" : "#bfd3db"));
+    sink.position.set(0, 0.85, 0.02);
+    const faucet = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.01, 6, 12, Math.PI), chrome);
+    faucet.position.set(0, 0.95, -0.15);
+    basin.add(ped, sink, faucet);
+    place(basin, basinAt[0], basinAt[1], basinAt[2]);
+    const mirror = new THREE.Group();
+    const glassPane = box(0.55, 0.7, 0.03, mat("#dfe8ee", 0.05, { metalness: 0.9 }), false);
+    glassPane.position.set(0, 1.6, -0.2);
+    const towel = box(0.35, 0.5, 0.04, fabric(towelColour), false);
+    towel.position.set(0.55, 1.15, -0.2);
+    mirror.add(glassPane, towel);
+    place(mirror, basinAt[0], basinAt[1], basinAt[2], 0, ceiling);
+    const bathMat = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), fabric(curtainColour));
     bathMat.rotation.x = -Math.PI / 2;
-    bathMat.position.set(tubX, 0.007, z0 + 1.1);
+    const matOut = new THREE.Vector3(0, 0, 0.75).applyAxisAngle(new THREE.Vector3(0, 1, 0), tubAt[2]);
+    bathMat.position.set(tubAt[0] + matOut.x, 0.007, tubAt[1] + matOut.z);
+    bathMat.rotation.z = tubAt[2];
     bathMat.userData.floor = true;
     root.add(bathMat);
-    plantPot(x0 + 0.3, z1 - 0.45, 0.6);
-    pendant((x0 + x1) / 2, (z0 + z1) / 2, "#f4f8ff", 1.3, 4.5);
+    pendant((room.x0 + room.x1) / 2, (room.z0 + room.z1) / 2, "#f4f8ff", 1.3, 4.5);
+  }
+
+  /** A big padded recliner, footrest up, built facing -z like the armchair. */
+  function recliner(colour: string) {
+    const group = new THREE.Group();
+    const leather = dress(mat(colour, 0.45), "leather", { repeat: [1.5, 1.5], detail: false, bump: 0.7 });
+    const base = cushion(0.95, 0.42, 0.9, leather, 0.1);
+    base.position.y = 0.3;
+    const back = cushion(0.85, 0.8, 0.28, leather, 0.12);
+    back.position.set(0, 0.8, 0.36);
+    back.rotation.x = -0.25;
+    const head = cushion(0.7, 0.22, 0.22, leather, 0.1);
+    head.position.set(0, 1.18, 0.42);
+    const armL = cushion(0.2, 0.36, 0.85, leather, 0.09);
+    armL.position.set(-0.4, 0.62, 0.02);
+    const armR = armL.clone();
+    armR.position.x = 0.4;
+    const footrest = cushion(0.6, 0.12, 0.5, leather, 0.06);
+    footrest.position.set(0, 0.42, -0.62);
+    footrest.rotation.x = 0.15;
+    group.add(base, back, head, armL, armR, footrest);
+    return group;
+  }
+
+  /** The foosball table: spin the rods. */
+  function foosball(x: number, z: number) {
+    const group = new THREE.Group();
+    const body = box(1.3, 0.3, 0.75, woodDark);
+    body.position.y = 0.8;
+    const field = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 0.64), mat("#2f7a3a", 0.8));
+    field.rotation.x = -Math.PI / 2;
+    field.position.y = 0.951;
+    group.add(body, field);
+    for (const [lx, lz] of [[-0.58, -0.3], [0.58, -0.3], [-0.58, 0.3], [0.58, 0.3]]) {
+      const leg = box(0.08, 0.65, 0.08, woodDark);
+      leg.position.set(lx, 0.33, lz);
+      group.add(leg);
+    }
+    const rods: THREE.Group[] = [];
+    for (let i = 0; i < 8; i++) {
+      const rod = new THREE.Group();
+      rod.position.set(-0.52 + i * 0.149, 1.0, 0);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.0, 6), chrome);
+      bar.rotation.x = Math.PI / 2;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.1, 8), black);
+      grip.rotation.x = Math.PI / 2;
+      grip.position.z = i % 2 ? 0.52 : -0.52;
+      rod.add(bar, grip);
+      const team = i === 0 || i === 1 || i === 3 || i === 5 ? "#c0392b" : "#2f5fa8";
+      const players = [1, 2, 5, 3, 5, 3, 2, 1][i];
+      for (let p = 0; p < players; p++) {
+        const man = box(0.025, 0.09, 0.03, mat(team, 0.5), false);
+        man.position.set(0, -0.03, (p - (players - 1) / 2) * (0.56 / Math.max(players, 1)));
+        rod.add(man);
+      }
+      rods.push(rod);
+      group.add(rod);
+    }
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.015, 10, 8), white);
+    ball.position.set(0.05, 0.967, 0.04);
+    group.add(ball);
+    place(group, x, z);
+    tag(group, "foosball");
+    kit.things.foosball = (since) => {
+      rods.forEach((rod, i) => { rod.rotation.z = Math.sin(since * (12 + i)) * 1.2 * Math.max(0, 1 - since / 1.6); });
+      ball.position.x = 0.05 + Math.sin(since * 7) * 0.45 * Math.max(0, 1 - since / 1.6);
+      return since < 1.7;
+    };
+  }
+
+  /** A big white china dog sitting by the TV. */
+  function dogStatue(x: number, z: number) {
+    const china = mat("#f6f4ef", 0.15);
+    const group = new THREE.Group();
+    const haunch = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), china);
+    haunch.scale.set(0.9, 0.8, 1.1);
+    haunch.position.set(0, 0.2, 0.08);
+    const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.35, 6, 12), china);
+    chest.position.set(0, 0.48, -0.08);
+    chest.rotation.x = 0.35;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), china);
+    head.position.set(0, 0.85, -0.18);
+    const snout = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.14, 4, 10), china);
+    snout.rotation.x = Math.PI / 2;
+    snout.position.set(0, 0.82, -0.32);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.02, 8, 6), black);
+    nose.position.set(0, 0.83, -0.41);
+    group.add(haunch, chest, head, snout, nose);
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.1, 8), china);
+      ear.position.set(side * 0.07, 0.95, -0.15);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.45, 8), china);
+      leg.position.set(side * 0.08, 0.22, -0.18);
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), black);
+      eye.position.set(side * 0.045, 0.88, -0.27);
+      group.add(ear, leg, eye);
+    }
+    place(group, x, z, Math.PI * 0.75);
+  }
+
+  /** A dartboard on a wall facing east. */
+  function dartboard(x: number, y: number, z: number) {
+    const face = new THREE.Mesh(new THREE.CircleGeometry(0.22, 32), mat("#ffffff", 0.8, {
+      map: canvasTexture(256, 256, (ctx) => {
+        ctx.fillStyle = "#1a1a1a"; ctx.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 20; i++) {
+          ctx.fillStyle = i % 2 ? "#e8dcc0" : "#1a1a1a";
+          ctx.beginPath(); ctx.moveTo(128, 128); ctx.arc(128, 128, 110, (i / 20) * Math.PI * 2, ((i + 1) / 20) * Math.PI * 2); ctx.fill();
+        }
+        for (const [r, c1, c2] of [[110, "#c0392b", "#2f7a3a"], [70, "#c0392b", "#2f7a3a"]] as const) {
+          for (let i = 0; i < 20; i++) {
+            ctx.strokeStyle = i % 2 ? c1 : c2; ctx.lineWidth = 10;
+            ctx.beginPath(); ctx.arc(128, 128, r - 5, (i / 20) * Math.PI * 2, ((i + 1) / 20) * Math.PI * 2); ctx.stroke();
+          }
+        }
+        ctx.fillStyle = "#2f7a3a"; ctx.beginPath(); ctx.arc(128, 128, 12, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#c0392b"; ctx.beginPath(); ctx.arc(128, 128, 6, 0, Math.PI * 2); ctx.fill();
+      }),
+    }));
+    place(face, x + 0.03, z, Math.PI / 2, y, ceiling);
+  }
+
+  /** A wall lamp in the corridor, on a wall facing +x (dir 1) or -x (dir -1). */
+  function sconce(x: number, z: number, dir: 1 | -1) {
+    const shadeMaterial = mat("#fff2d8", 0.6, { emissive: "#ffd59a", emissiveIntensity: 0.7 });
+    const shade = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), shadeMaterial);
+    shade.rotation.x = Math.PI;
+    place(shade, x + dir * 0.06, z, 0, 1.95, ceiling);
+    addGlow("#ffd59a", 0.6, new THREE.Vector3(x + dir * 0.08, 1.9, z), 0.4);
+  }
+
+  function doorMat(x: number, z: number, colour: string) {
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.8), dress(mat(colour, 1), "carpet", { repeat: [0.5, 0.8], detail: false }));
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.set(x, 0.007, z);
+    mesh.userData.floor = true;
+    root.add(mesh);
+  }
+
+  /** A flight of stairs filling x0..x1, rising from z0 to z1 (or the other way), with a banister. */
+  function stairs(x0: number, x1: number, z0: number, z1: number, _way: "up") {
+    const steps = 9;
+    const depth = (z1 - z0) / steps;
+    const stepMaterial = woodMaterial(pal.darkwood, 0.6);
+    for (let i = 0; i < steps; i++) {
+      const rise = 0.18 * (i + 1);
+      const step = box(x1 - x0 - 0.1, rise, depth, stepMaterial);
+      step.position.set((x0 + x1) / 2, rise / 2, z0 + depth * (i + 0.5));
+      (rise > CUT ? ceiling : root).add(step);
+    }
+    const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, Math.hypot(z1 - z0, 0.18 * steps) + 0.2, 8), woodDark);
+    rail.rotation.x = Math.atan2(z1 - z0, 0.18 * steps) - Math.PI;
+    rail.position.set(x1 - 0.12, 0.9 + 0.09 * steps, (z0 + z1) / 2);
+    ceiling.add(rail);
   }
 
   /** Fairy lights strung in scallops between corners: one instanced mesh of bulbs, a few glows. */
@@ -1294,25 +1547,6 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
   sun.shadow.normalBias = 0.02;
   Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 10, bottom: -10, far: 40 });
   root.add(sun, sun.target);
-  const skyline = new THREE.Mesh(
-    new THREE.CylinderGeometry(34, 34, 40, 48, 1, true),
-    new THREE.MeshBasicMaterial({ map: skylineTexture(night), side: THREE.BackSide, fog: false, toneMapped: false }),
-  );
-  const skyMap = (skyline.material as THREE.MeshBasicMaterial).map!;
-  skyMap.wrapS = THREE.RepeatWrapping;
-  skyMap.repeat.set(3, 1);
-  skyline.position.y = 6;
-  skyline.raycast = () => undefined;
-  skyline.userData.sky = true;
-  root.add(skyline);
-  // The street far below.
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshBasicMaterial({ color: night ? "#0d0f18" : "#5c6066", fog: false }));
-  street.rotation.x = -Math.PI / 2;
-  street.position.y = -14;
-  street.raycast = () => undefined;
-  street.userData.sky = true;
-  root.add(street);
-
   // The ceiling lights: one switch for them all, the wall switches flip it.
   onSwitch("pendant", (k) => {
     for (const p of pendants) {
@@ -1328,8 +1562,33 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
   motes.material.uniforms.uOpacity.value = 0.3;
   root.add(motes.points);
 
+  kit.things.fridge = (since) => {
+    const open = since < 0.4 ? since / 0.4 : since < 1.6 ? 1 : Math.max(0, 1 - (since - 1.6) / 0.25);
+    for (const f of fridges) f(open);
+    return since < 1.9;
+  };
+  kit.things.coffee = (since) => {
+    if (since === 0) for (const at of coffees) kit.floatUp("spark", at, 5, "#f4f4f4");
+    return since < 2.6;
+  };
+  kit.things.flush = (since) => {
+    for (const loo of loos) loo.lever.rotation.z = since < 0.3 ? -0.5 : 0;
+    if (since === 0) for (const loo of loos) kit.floatUp("spark", loo.at, 6, "#9fd8ff");
+    return since < 1.2;
+  };
+
   const update = (t: number, dt: number) => {
     kit.update(t, dt);
+    // Doors swing open as anyone comes up to them, and shut behind.
+    for (const door of doors) {
+      const want = people.some((p) => Math.hypot(p.x - door.x, p.z - door.z) < 1.35) ? 1 : 0;
+      if (door.open !== want) {
+        door.open = want > door.open ? Math.min(1, door.open + dt * 3) : Math.max(0, door.open - dt * 1.6);
+        door.pivot.rotation.y = door.swing * door.open * 1.55;
+      }
+      // From overhead the doors are cut down with the walls.
+      door.leaf.scale.y = overhead ? CUT / DOOR_TOP : 1;
+    }
     for (const step of animated) step(t, dt);
     motes.update(t);
   };
@@ -1350,10 +1609,11 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
         case "flush": return "Flush";
         case "horn": return "Play the blue horn";
         case "umbrella": return "Open the yellow umbrella";
+        case "foosball": return "Play foosball";
         default: return null;
       }
     },
-    sounds: { fridge: playFridge, coffee: playCoffee, flush: playFlush, horn: playHorn, umbrella: playUmbrella },
+    sounds: { fridge: playFridge, coffee: playCoffee, flush: playFlush, horn: playHorn, umbrella: playUmbrella, foosball: playFoosball },
     switched: (_id, on) => playSwitch(on),
   });
 
@@ -1367,6 +1627,8 @@ export function buildApartment(layout: Exclude<LoungeLayout, "classic">): BuiltR
     fog: new THREE.Fog(night ? "#0b1026" : "#cfe3f2", 30, 80),
     exposure: night ? 1.1 : 1.0,
     update,
+    viewer: (_x, _z, view) => { overhead = view !== "eyes"; },
+    people: (spots) => { people = spots; },
     dispose: () => {
       for (const d of disposables) d.dispose();
       kit.dispose();

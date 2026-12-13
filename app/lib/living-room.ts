@@ -13,7 +13,7 @@
 import type { Vector } from "./spatial-audio";
 import { CLUB_DECKS_SEAT } from "@/lib/club-desk";
 import type { LoungeLayout } from "@/lib/lounge-layouts";
-import { APARTMENTS, planDoors, roomAt, routeThrough, wallSolids, type ApartmentPlan, type PlanDoor, type PlanRoom } from "./apartments";
+import { APARTMENTS, inRoom, planDoors, roomAt, routeThrough, wallSolids, type ApartmentPlan, type PlanDoor, type PlanRoom } from "./apartments";
 
 export interface LoungePose {
   x: number;
@@ -617,7 +617,8 @@ function apartmentVenue(plan: ApartmentPlan): Venue {
     nook: null,
     tv: plan.tv,
     focus: plan.focus,
-    crowd: crowdSpots({ halfX: plan.halfX, halfZ: plan.halfZ, solids, seats, centre: plan.centre, margin: 0.55, top: 0.55, step: 0.8 }),
+    // Open floor inside the flat's rooms (its bounds also take in the street outside).
+    crowd: crowdSpots({ halfX: plan.halfX, halfZ: plan.halfZ, solids, seats, centre: plan.centre, margin: 0.55, top: 0.55, step: 0.8 }).filter((spot) => inRoom(plan.rooms, spot)),
     spawn: plan.spawn,
     floorY: () => 0,
     capacity: 40,

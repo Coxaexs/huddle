@@ -115,7 +115,7 @@ export const LOUNGE_MOMENTS = ["cat", "shark", "guitar", "popcorn", "globe", "cl
   // The themed clubs' (app/components/club-skins.ts).
   "llama", "club-droid", "payphone", "pill", "noteblock", "club-creeper",
   // The apartments' (app/components/apartment-scene.ts).
-  "fridge", "flush", "coffee", "horn", "umbrella"] as const;
+  "fridge", "flush", "coffee", "horn", "umbrella", "foosball"] as const;
 export type LoungeMoment = (typeof LOUNGE_MOMENTS)[number];
 export interface LoungeFx { thing: LoungeMoment; by?: string }
 

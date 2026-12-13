@@ -891,6 +891,8 @@ export interface BuiltRoom {
   update: (t: number, dt: number) => void;
   /** Where I am and how I look at the room, for scenery that changes with it (the meadow cabin's roof). */
   viewer?: (x: number, z: number, view: string) => void;
+  /** Where everyone is, each frame, for scenery that answers them (the apartments' doors). */
+  people?: (spots: Array<{ x: number; z: number }>) => void;
   dispose: () => void;
 }
 
