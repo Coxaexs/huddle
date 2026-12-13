@@ -61,6 +61,18 @@ void fetch("/hangout/", { credentials: "include" })
     }
   })
   .catch(() => post({ t: "error", message: "stylesheet" }));
+// The viewer logs what fails (a page that will not paint, a font that will not load) with console.error
+// and console.warn. Pass those to the app log too, so a blank page says why.
+const text = (args: unknown[]) => args.map((a) => (a instanceof Error ? a.stack || a.message : String(a))).join(" ");
+const logged = { error: console.error, warn: console.warn };
+console.error = (...args: unknown[]) => {
+  post({ t: "error", message: `console.error: ${text(args)}`.slice(0, 1000) });
+  logged.error(...args);
+};
+console.warn = (...args: unknown[]) => {
+  post({ t: "error", message: `console.warn: ${text(args)}`.slice(0, 1000) });
+  logged.warn(...args);
+};
 (window as any).__open = (url: string, name: string) => open({ url, name });
 // A web view does not save <a download> links: the file goes to the app, which asks where. Both
 // the links you click (Download original) and the ones the viewer clicks itself (the filled copy).

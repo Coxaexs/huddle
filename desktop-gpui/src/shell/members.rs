@@ -77,7 +77,7 @@ impl Shell {
             .flex_none()
             .flex()
             .flex_col()
-            .bg(crate::theme::glass("members").unwrap_or(Theme::panel()))
+            .map(|d| crate::theme::panel_bg(d, "members", Theme::panel()))
             // `.member-panel` (redesign.css): a hairline on its top and left, 12px 14px padding; the
             // search box keeps its own 8px top and 12px side margins.
             .border_t_1()

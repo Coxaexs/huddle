@@ -31,7 +31,7 @@ impl Shell {
             .gap(px(13.))
             .pt(px(18.))
             .pb(px(if self.strip_side().is_empty() { FOOTER_ROOM } else { 18. }))
-            .bg(Theme::rail_bg())
+            .map(|d| crate::theme::panel_bg(d, "rail", Theme::rail_bg()))
             // Channels on the right: the rail goes with them and keeps its hairline on its left.
             .when(self.layout_text("channels", "left") == "right", |d| d.border_l_1().border_color(Theme::line()))
             .overflow_y_scroll();
@@ -57,7 +57,9 @@ impl Shell {
                 .text_color(Theme::lavender())
                 .cursor_pointer()
                 .hover(|s| s.bg(Theme::lavender_muted()))
-                                .tooltip(ui::tooltip(t("rail.dms")))
+                .when(wa_skin(), |d| d.bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgb(0x6d6d82), 0.), gpui::linear_color_stop(gpui::rgb(0x34343f), 1.))).border_color(gpui::rgb(0x0a0a10)).text_color(gpui::rgb(0xc8c8d8)))
+                .when(wa_skin() && home, |d| d.border_color(gpui::rgb(0x00e800)))
+                .tooltip(ui::tooltip(t("rail.dms")))
                 .on_click(cx.listener(|this, _, _, cx| this.open_home(cx)))
                 .child("h")
                 .when(dm_unread > 0 && !home, |d| d.child(div().absolute().right(px(-2.)).bottom(px(-2.)).child(rail_badge(dm_unread))))
@@ -176,6 +178,8 @@ impl Shell {
                 .when(active && !lettered, |d| d.bg(color).border_color(gpui::rgba(0xa78bfa73)))
                 .when(!active && lettered, |d| d.bg(Theme::ink_faint()).border_color(gpui::transparent_black()).hover(|s| s.rounded(px(12.))))
                 .when(!active && !lettered, |d| d.bg(Theme::ink_faint()).border_color(gpui::transparent_black()).hover(|s| s.bg(Theme::lavender()).rounded(px(12.))))
+                .when(wa_skin(), |d| d.bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgb(0x6d6d82), 0.), gpui::linear_color_stop(gpui::rgb(0x34343f), 1.))).border_color(gpui::rgb(0x0a0a10)).text_color(gpui::rgb(0xc8c8d8)))
+                .when(wa_skin() && active, |d| d.border_color(gpui::rgb(0x00e800)).text_color(gpui::rgb(0x00e800)))
                 .tooltip(ui::tooltip(title))
                 .child(face)
                 .when(mentions > 0, |d| d.child(div().absolute().right(px(-2.)).bottom(px(-2.)).child(rail_badge(mentions))))
@@ -300,7 +304,12 @@ fn square_button(id: &'static str, title: String) -> gpui::Stateful<gpui::Div> {
         .justify_center()
         .cursor_pointer()
         .hover(|s| s.bg(Theme::lavender_soft()))
+        .when(wa_skin(), |d| d.bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::rgb(0x6d6d82), 0.), gpui::linear_color_stop(gpui::rgb(0x34343f), 1.))).border_color(gpui::rgb(0x0a0a10)).text_color(gpui::rgb(0xc8c8d8)))
         .tooltip(ui::tooltip(title))
+}
+
+fn wa_skin() -> bool {
+    crate::theme::retro_skin() == Some("winamp")
 }
 
 fn initials(name: &str) -> String {

@@ -515,9 +515,9 @@ pub fn ui_font() -> &'static str {
     }
 }
 
-/// The text rules of the theme CSS (app/theme-css/*.css) for the labels (section names, group titles,
-/// the members heading) and the channel name: the uppercase, the face and the colour. Not drawn yet:
-/// letter-spacing (gpui has none; ui::tracked only breaks lines) and the text glow or shadow.
+/// The text rules of the theme CSS (app/theme-css/*.css, app/theme-flavors.css) for the labels (section
+/// names, group titles, the members heading) and the channel name: the uppercase, the face and the
+/// colour. Not drawn: letter-spacing (gpui has none) and glows.
 #[derive(Clone, Copy)]
 pub struct TextRules {
     pub label_upper: bool,
@@ -528,13 +528,10 @@ pub struct TextRules {
     pub title_color: Option<Rgba>,
 }
 
-/// The web's own rules, by theme: matrix (uppercase labels in its mono UI face), star-wars and cyberpunk
-/// (uppercase labels in mono, the channel name in a display face and their colour), zombie (labels in
-/// Special Elite), vampire (the channel name in Pirata One). Creepster and the Minecraft shadow are not drawn.
 pub fn text_rules() -> TextRules {
     let plain = TextRules { label_upper: false, label_font: None, label_color: None, title_upper: false, title_font: None, title_color: None };
     match active_theme().as_str() {
-        "matrix" => TextRules { label_upper: true, label_font: Some("JetBrains Mono"), ..plain },
+        "matrix" => TextRules { label_upper: true, label_font: Some("JetBrains Mono"), label_color: Some(rgb(0x3fd477)), title_color: Some(rgb(0xb9ffd0)), ..plain },
         "star-wars" => TextRules {
             label_upper: true,
             label_font: Some("Share Tech Mono"),
@@ -551,9 +548,23 @@ pub fn text_rules() -> TextRules {
             title_font: Some("Rajdhani"),
             title_color: Some(rgb(0xfcee0a)),
         },
-        "zombie" => TextRules { label_font: Some("Special Elite"), ..plain },
-        "vampire" => TextRules { title_font: Some("Pirata One"), ..plain },
+        "zombie" => TextRules { label_upper: true, label_font: Some("Special Elite"), label_color: Some(rgb(0xb8c79c)), title_font: Some("Creepster"), title_color: Some(rgb(0x9ad53b)), ..plain },
+        "vampire" => TextRules { label_color: Some(rgb(0xe0566b)), title_font: Some("Pirata One"), title_color: Some(rgb(0xf3e7e7)), ..plain },
+        "dark-academia" => TextRules { label_color: Some(rgb(0xb8975a)), title_color: Some(rgb(0xf1e3c2)), ..plain },
+        "minecraft" => TextRules { label_color: Some(rgb(0xe0e0e0)), title_font: Some("Pixelify Sans"), title_color: Some(rgb(0xffff55)), ..plain },
         _ => plain,
+    }
+}
+
+/// `.channel-heading > span` (the topic): label rules in matrix, cyberpunk and star-wars, white in minecraft.
+pub fn topic_rules() -> (bool, Option<&'static str>, Option<Rgba>) {
+    match active_theme().as_str() {
+        "matrix" | "star-wars" | "cyberpunk" => {
+            let r = text_rules();
+            (r.label_upper, r.label_font, r.label_color)
+        }
+        "minecraft" => (false, None, Some(rgb(0xffffff))),
+        _ => (false, None, None),
     }
 }
 
@@ -580,29 +591,45 @@ pub fn title(text: String) -> gpui::Div {
 }
 
 /// `.space-header h1` / `.channel-heading strong` size in themes that set one (theme-css/*.css);
-/// `server` picks the h1. Zombie's Creepster is not bundled, so its sizes are left out.
+/// `server` picks the h1. 
 pub fn title_size(server: bool) -> Option<f32> {
     match (active_theme().as_str(), server) {
         ("star-wars", true) => Some(17.),
         ("cyberpunk", true) => Some(22.),
         ("vampire", true) => Some(27.),
         ("vampire", false) => Some(30.),
+        ("zombie", true) => Some(25.),
+        ("zombie", false) => Some(28.),
         ("minecraft", true) => Some(21.),
         _ => None,
     }
 }
 
 /// Dress a header element (the server name or the channel name) in the theme's title rules:
-/// uppercase, face, colour, size. Sets the text itself so truncation still works on `d`.
+/// uppercase, face, colour, size, weight, and minecraft's hard drop shadow (the text drawn twice).
+/// Sets the text itself so truncation still works on `d`.
 pub fn style_title(d: gpui::Div, text: String, server: bool) -> gpui::Div {
     use gpui::prelude::*;
     let rules = text_rules();
-    let mc = active_theme() == "minecraft";
+    let theme = active_theme();
     let text = if rules.title_upper { crate::i18n::Upper::upper(&text) } else { text };
-    d.when_some(rules.title_font.or(mc.then_some("Pixelify Sans")), |d, f| d.font_family(f).font_weight(gpui::FontWeight::BOLD))
+    let weight = match theme.as_str() {
+        "star-wars" | "cyberpunk" => Some(gpui::FontWeight::BOLD),
+        "minecraft" | "dark-academia" => Some(gpui::FontWeight::SEMIBOLD),
+        "zombie" | "vampire" | "matrix" => Some(gpui::FontWeight::NORMAL),
+        _ => None,
+    };
+    let d = d
+        .when_some(rules.title_font, |d, f| d.font_family(f))
+        .when_some(weight, |d, w| d.font_weight(w))
+        .when(theme == "dark-academia", |d| d.italic())
         .when_some(rules.title_color, |d, c| d.text_color(c))
-        .when_some(title_size(server), |d, s| d.text_size(gpui::px(s)).line_height(gpui::px((s * 1.2).ceil())))
-        .child(text)
+        .when_some(title_size(server), |d, s| d.text_size(gpui::px(s)).line_height(gpui::px((s * 1.2).ceil())));
+    if theme == "minecraft" {
+        // text-shadow: 2px 2px 0 #3f3f15
+        return d.relative().child(gpui::div().absolute().top(gpui::px(2.)).left(gpui::px(2.)).text_color(rgb(0x3f3f15)).child(text.clone())).child(gpui::div().child(text));
+    }
+    d.child(text)
 }
 
 /// The zombie theme's hazard tape under the channel header: 5px of yellow and black stripes at -45deg
@@ -622,4 +649,88 @@ pub fn hazard_tape() -> gpui::Div {
         std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Svg, svg.into_bytes()))
     });
     gpui::div().absolute().left_0().right_0().bottom_0().h(gpui::px(5.)).overflow_hidden().child(gpui::img(img.clone()).w(gpui::px(2400.)).h(gpui::px(5.)))
+}
+
+/// A panel's background in the theme's own look: the see-through glass, a gradient, or (minecraft)
+/// the web's 16px block textures tiled. `area`: "rail", "side", "members" or "chat".
+pub fn panel_bg<D: gpui::Styled + gpui::ParentElement>(d: D, area: &str, fallback: Rgba) -> D {
+    use gpui::prelude::*;
+    let mut d = d;
+    if let Some(c) = glass(area) {
+        return d.bg(c);
+    }
+    let grad = |a: u32, b: u32| gpui::linear_gradient(180., gpui::linear_color_stop(rgb(a), 0.), gpui::linear_color_stop(rgb(b), 1.));
+    match (active_theme().as_str(), area) {
+        ("vampire", "rail" | "side" | "members") => d.bg(grad(0x0c0708, 0x160a0d)),
+        ("zombie", "rail" | "side" | "members") => d.bg(grad(0x080a07, 0x121a0c)),
+        ("dark-academia", "rail" | "side" | "members") => d.bg(grad(0x141c15, 0x111712)),
+        ("sunset", "rail") => d.bg(grad(0x120d22, 0x2c1830)),
+        ("sunset", "side" | "members") => d.bg(grad(0x1d1634, 0x2d1d3a)),
+        ("sunset", "chat") => d.bg(grad(0x221a3b, 0x33203c)),
+        ("minecraft", _) => {
+            let (tile, alpha, scale, w, h) = match area {
+                "rail" => ("cobble", 0.42, 2, 64., 1600.),
+                "side" | "members" => ("planks", 0.25, 2, 260., 1600.),
+                _ => ("deepslate", 0.5, 1, 2400., 1500.),
+            };
+            d = d.bg(fallback);
+            d.child(mc_tiles(&[tile], alpha, scale, w, h))
+        }
+        _ => d.bg(fallback),
+    }
+}
+
+/// minecraft: the header, the side of a grass block (grass over dirt, shaded towards the bottom).
+pub fn mc_header(w: f32) -> gpui::Div {
+    mc_tiles(&["dirt", "grass"], 0., 2, w, 48.)
+}
+
+/// Layers of `resources/images/mc-<name>.png` tiled at 48px (texels 3px, drawn nearest) over a `w` x `h`
+/// logical area, darkened by `alpha` black. `scale` is the pixel density the picture is made at.
+fn mc_tiles(layers: &[&str], alpha: f32, scale: u32, w: f32, h: f32) -> gpui::Div {
+    use gpui::prelude::*;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, Arc<gpui::Image>>>> = OnceLock::new();
+    let key = format!("{layers:?}-{scale}-{w}-{h}");
+    let img = CACHE.get_or_init(Default::default).lock().unwrap().get(&key).cloned().unwrap_or_else(|| {
+        let (pw, ph) = ((w as u32) * scale, (h as u32) * scale);
+        let mut out = image::RgbaImage::new(pw, ph);
+        let texel = 3 * scale;
+        for (n, name) in layers.iter().enumerate() {
+            let path = format!("images/mc-{name}.png");
+            let Some((_, bytes)) = crate::assets::ASSETS.iter().find(|(p, _)| *p == path) else { continue };
+            let Ok(tile) = image::load_from_memory(bytes) else { continue };
+            let tile = tile.to_rgba8();
+            for y in 0..ph {
+                // The grass is one row of tiles along the top; the others fill the area.
+                if n > 0 && y >= 16 * texel {
+                    break;
+                }
+                for x in 0..pw {
+                    let src = tile.get_pixel((x / texel) % 16, (y / texel) % 16);
+                    let a = src[3] as f32 / 255.;
+                    let dst = out.get_pixel_mut(x, y);
+                    for c in 0..3 {
+                        dst[c] = (src[c] as f32 * a + dst[c] as f32 * (1. - a)) as u8;
+                    }
+                    dst[3] = 255;
+                }
+            }
+        }
+        let mut png = Vec::new();
+        let _ = image::DynamicImage::ImageRgba8(out).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+        let img = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, png));
+        CACHE.get_or_init(Default::default).lock().unwrap().insert(key, img.clone());
+        img
+    });
+    gpui::div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .overflow_hidden()
+        .child(gpui::img(img).w(gpui::px(w)).h(gpui::px(h)).object_fit(gpui::ObjectFit::Fill))
+        .when(alpha > 0., |d| d.child(gpui::div().absolute().top_0().left_0().size_full().bg(gpui::hsla(0., 0., 0., alpha))))
+        .when(layers.len() > 1, |d| d.child(gpui::div().absolute().top_0().left_0().size_full().bg(gpui::linear_gradient(180., gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.), 0.3), gpui::linear_color_stop(gpui::hsla(0., 0., 0., 0.35), 1.)))))
 }

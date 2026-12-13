@@ -197,8 +197,8 @@ impl Shell {
                     .when(active, |d| d.bg(lav))
                     .text_color(Theme::ink())
                     .child(ui::icon("music", 16., Theme::muted()))
-                    .child(div().min_w_0().font_weight(FontWeight::SEMIBOLD).text_size(px(16.)).line_height(px(24.)).child(name))
-                    .when(active, |d| d.child(div().ml_auto().max_w(gpui::relative(0.55)).overflow_hidden().whitespace_nowrap().text_size(px(12.)).line_height(px(18.)).text_color(Theme::muted()).child(t("composer.songSuggest.hint"))))
+                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().font_weight(FontWeight::SEMIBOLD).text_size(px(16.)).line_height(px(24.)).child(name))
+                    .when(active, |d| d.child(div().flex_none().max_w(gpui::relative(0.55)).overflow_hidden().whitespace_nowrap().text_size(px(12.)).line_height(px(18.)).text_color(Theme::muted()).child(t("composer.songSuggest.hint"))))
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.song.index != index {
                             this.song.index = index;

@@ -110,6 +110,9 @@ pub(in crate::shell) fn apply_message_font(text: String) -> String {
 }
 
 fn background_of(channel: &str) -> String {
+    if let Ok(dev) = std::env::var("HOFFLE_DEV_MSN_BG") {
+        return dev;
+    }
     let mut guard = BACKGROUNDS.lock().unwrap();
     let map = guard.get_or_insert_with(|| data_file("msn-bg.json").and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
     map.get(channel).cloned().unwrap_or_else(|| "none".into())
@@ -206,7 +209,7 @@ fn svg_image(key: &str, svg: &str, w: f32, h: f32, scale: f32) -> Option<std::sy
 
 /// The stock display pictures (lib/msn-pictures.ts): id, name, SVG.
 fn stock_pictures() -> Vec<(String, String, String)> {
-    let Some((_, bytes)) = crate::assets::ASSETS.iter().find(|(p, _)| *p == "msn-pictures.json") else { return Vec::new() };
+    let Some((_, bytes)) = crate::assets::ASSETS.iter().find(|(p, _)| *p == "data/msn-pictures.json") else { return Vec::new() };
     let v: serde_json::Value = serde_json::from_slice(bytes).unwrap_or_default();
     v.as_array()
         .map(|a| a.iter().filter_map(|p| Some((p.get("id")?.as_str()?.to_string(), p.get("name")?.as_str()?.to_string(), p.get("svg")?.as_str()?.to_string()))).collect())
@@ -302,7 +305,11 @@ pub(super) fn dev_hooks(cx: &mut Context<Shell>) {
         DIALOG.store(n, Ordering::Relaxed);
     }
     if std::env::var_os("HOFFLE_DEV_MSN_WINK").is_some() {
-        Shell::retro_wink("💋", cx);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(7)).await;
+            this.update(cx, |_, cx| Shell::retro_wink("💋", cx)).ok();
+        })
+        .detach();
     }
 }
 
@@ -1226,10 +1233,10 @@ impl Shell {
         if f >= 1. {
             return None;
         }
-        let mut layer = div().absolute().top_0().left_0().size_full().overflow_hidden().relative();
+        let mut layer = div().absolute().top_0().left_0().size_full().overflow_hidden();
         for i in 0..14 {
             let phase = i as f32 / 14.;
-            let x = 0.06 + 0.88 * ((i * 7 % 14) as f32 / 14.);
+            let x = 0.06 + 0.88 * ((i * 5 % 14) as f32 / 14.);
             let t = (f * 1.3 - phase * 0.3).clamp(0., 1.);
             let y = 1.05 - t * 1.15;
             let wobble = (t * 9. + phase * 6.).sin() * 24.;

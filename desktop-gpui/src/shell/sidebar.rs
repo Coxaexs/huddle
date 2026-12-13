@@ -11,6 +11,8 @@ use crate::i18n::t;
 use crate::theme::{DISPLAY_FONT, Theme};
 use crate::ui::{self, card_shadow, icon};
 
+static WA_TRACK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 impl Shell {
     pub(super) fn render_sidebar(&self, window: &gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(server) = self.server() else {
@@ -53,7 +55,7 @@ impl Shell {
                             .line_height(px(18.))
                             .font_weight(FontWeight::BOLD)
                             .text_color(Theme::ink()),
-                        server.name.clone(),
+                        if crate::theme::retro_skin() == Some("winamp") { format!("Playlist: {}", server.name) } else { server.name.clone() },
                         true,
                     ))
                     .child(div().flex_none().child(icon("chevron-down", 16., Theme::muted())))
@@ -98,14 +100,17 @@ impl Shell {
             .pb(px(20.))
             // TeamSpeak 2: the tree hangs from a dotted line under the server (retro.rs).
             .when(crate::theme::retro_skin() == Some("teamspeak"), |d| d.ml(px(13.)).pl(px(4.)).pr(px(4.)).border_l_1().border_dashed().border_color(rgb(0xa0a0a0)))
+            // Winamp's playlist: a black well with green lines, numbered 1., 2., ... (winamp.css `.channel-nav`).
+            .when(crate::theme::retro_skin() == Some("winamp"), |d| d.mx(px(6.)).px(px(0.)).bg(gpui::black()).border_1().border_t_0().border_color(rgb(0x0a0a10)))
             .flex()
             .flex_col()
             .gap(px(2.));
+        WA_TRACK.store(0, std::sync::atomic::Ordering::Relaxed);
 
         let manage = self.my_permissions() & (1 << 1) != 0;
         // `.server-banner-header`: inside the list (it scrolls away with the channels), 120px tall, the
         // picture covering it; Customize → Show → Banner switches it off.
-        if let Some(url) = server.banner_url.as_deref().filter(|u| !u.is_empty() && !self.layout_hides("banner")) {
+        if let Some(url) = server.banner_url.as_deref().filter(|u| !u.is_empty() && !self.layout_hides("banner") && crate::theme::retro_skin() != Some("winamp")) {
             nav = nav.child(div().flex_none().w_full().h(px(120.)).mt(px(6.)).mb(px(-4.)).rounded(px(14.)).overflow_hidden().child(gpui::img(self.client.absolute(url)).size_full().object_fit(gpui::ObjectFit::Cover)));
         }
         nav = nav
@@ -370,7 +375,10 @@ impl Shell {
         let server_id = channel.server_id.clone();
         let simple = self.simple();
         let ts = crate::theme::retro_skin() == Some("teamspeak");
+        let wa = crate::theme::retro_skin() == Some("winamp");
+        let track = if wa { WA_TRACK.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 2 } else { 0 };
         let cyber = crate::theme::active_theme() == "cyberpunk";
+        let mc = crate::theme::active_theme() == "minecraft";
         div()
             .id(SharedString::from(format!("channel-{}", channel.id)))
             .relative()
@@ -390,9 +398,28 @@ impl Shell {
             .line_height(px(if simple { 21.75 } else { 19.5 }))
             .when(selected, |d| d.bg(Theme::lavender_soft()).text_color(Theme::lavender()).font_weight(FontWeight::BOLD))
             // `.channel.selected` (redesign.css): a 2px accent edge on its left, in every mode.
-            .when(selected && !ts && !cyber, |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
+            .when(selected && !ts && !cyber && !mc, |d| d.child(div().absolute().inset_0().rounded(px(12.)).border_l_2().border_color(Theme::lavender())))
             // cyberpunk.css `.channel.selected`: a solid yellow block, square, dark text (the cut corner is not drawn).
             .when(selected && cyber, |d| d.rounded(px(0.)).bg(gpui::rgb(0xfcee0a)).text_color(gpui::rgb(0x07070b)))
+            // The clip-path's cut corner: a triangle in the sidebar's colour over the block's bottom-right.
+            .when(selected && cyber, |d| {
+                let bg = Theme::panel();
+                d.child(gpui::canvas(|_, _, _| (), move |b, _, window, _| {
+                    let (r, bt) = (b.right(), b.bottom());
+                    let mut path = gpui::PathBuilder::fill();
+                    path.move_to(gpui::point(r, bt - b.size.height * 0.4));
+                    path.line_to(gpui::point(r, bt));
+                    path.line_to(gpui::point(r - px(10.), bt));
+                    path.close();
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, bg);
+                    }
+                }).absolute().inset_0())
+            })
+            // minecraft.css `.channel.selected`: the hotbar slot, a white ring inside a black one on 45% black.
+            .when(selected && mc, |d| {
+                d.rounded(px(0.)).bg(gpui::hsla(0., 0., 0., 0.45)).text_color(gpui::white()).child(div().absolute().inset_0().border_2().border_color(gpui::white()).child(div().size_full().border_2().border_color(gpui::black())))
+            })
             .when(!selected, |d| {
                 // Simple marks unread rooms (`has-unread`) with the pill alone.
                 d.text_color(if unread && !simple { Theme::ink() } else { Theme::quiet() })
@@ -403,6 +430,10 @@ impl Shell {
             .when(ts, |d| {
                 d.h(px(20.)).px(px(4.)).mx(px(0.)).rounded(px(0.)).gap(px(5.)).font_family("Tahoma").text_size(px(11.)).line_height(px(18.)).font_weight(FontWeight::NORMAL).text_color(if selected { gpui::white() } else { gpui::black() }).when(selected, |d| d.bg(rgb(0x316ac5))).hover(|s| s.bg(rgb(0xe8eefa)))
             })
+            // Winamp's playlist lines: 19px, green, the open one in selection blue.
+            .when(wa, |d| {
+                d.h(px(19.)).px(px(8.)).mx(px(0.)).rounded(px(0.)).gap(px(5.)).text_size(px(12.)).line_height(px(18.)).font_weight(FontWeight::NORMAL).text_color(if selected { gpui::white() } else { gpui::Hsla::from(rgb(0x00e800)) }).when(selected, |d| d.bg(rgb(0x0000c6))).hover(|s| s.bg(rgb(0x0a0a2e)))
+            })
             .when(unread, |d| {
                 d.child(
                     // Centred on the row, which may have shrunk.
@@ -410,7 +441,8 @@ impl Shell {
                 )
             })
             // Simple hides the channel's kind icon and lock.
-            .when(!simple, |d| d.child(icon(channel.icon(), if ts { 14. } else { 16. }, if ts { if selected { gpui::white() } else { gpui::Hsla::from(rgb(0x1d5fb0)) } } else if selected && cyber { gpui::Hsla::from(rgb(0x07070b)) } else if selected { gpui::Hsla::from(Theme::lavender()) } else { gpui::Hsla::from(Theme::quiet()) })))
+            .when(wa, |d| d.child(format!("{track}.")))
+            .when(!simple && !wa, |d| d.child(icon(channel.icon(), if ts { 14. } else { 16. }, if ts { if selected { gpui::white() } else { gpui::Hsla::from(rgb(0x1d5fb0)) } } else if selected && cyber { gpui::Hsla::from(rgb(0x07070b)) } else if selected && mc { gpui::Hsla::from(gpui::white()) } else if selected { gpui::Hsla::from(Theme::lavender()) } else { gpui::Hsla::from(Theme::quiet()) })))
             .child(div().flex_1().min_w_0().truncate().child(channel.name.clone()))
             .when(channel.private && !simple, |d| d.child(icon("lock", 12., Theme::quiet())))
             .when(mentions > 0 && !selected, |d| d.child(ui::rail_badge(mentions)))
@@ -1101,7 +1133,7 @@ pub(super) fn sidebar_frame() -> gpui::Div {
         .flex()
         .flex_col()
         .overflow_hidden()
-        .bg(crate::theme::glass("side").unwrap_or(Theme::panel()))
+        .map(|d| crate::theme::panel_bg(d, "side", Theme::panel()))
         .rounded_tl(px(10.))
         .border_t_1()
         .border_l_1()

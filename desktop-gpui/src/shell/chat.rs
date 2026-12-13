@@ -74,7 +74,7 @@ impl Shell {
                     this.accept_paths(paths.paths().to_vec(), cx);
                 }))
             })
-            .bg(crate::theme::glass("chat").unwrap_or(Theme::chat_bg()))
+            .map(|d| crate::theme::panel_bg(d, "chat", Theme::chat_bg()))
             .border_t_1()
             .border_l_1()
             .border_r_1()
@@ -141,11 +141,11 @@ impl Shell {
         let staged = self.stage.as_ref().and_then(|s| self.channel_by_id(&s.channel_id));
         let channel = staged.or(self.channel());
         let name = channel.map(|c| c.name.clone()).unwrap_or_default();
-        // An empty topic shows the default line, as chat-header.tsx does.
+        // An empty topic shows nothing (chat-header.tsx: `activeChannel?.topic?.trim() || ""`).
         let topic = match self.stage_subtitle() {
             Some(line) => line,
             None => channel
-                .map(|c| if c.topic.trim().is_empty() { tv("header.channelDefaultTopic", &[("name", &c.name)]) } else { c.topic.clone() })
+                .map(|c| c.topic.trim().to_string())
                 .unwrap_or_default(),
         };
         let kind_icon = if staged.is_some() { "volume-2" } else { channel.map(|c| c.icon()).unwrap_or("hash") };
@@ -262,6 +262,7 @@ impl Shell {
             .when(ts, |d| d.pl(px(2.)).pr(px(4.)).bg(gpui::rgb(0xece9d8)).border_color(gpui::rgb(0x919b9c)))
             // zombie.css `.chat-header`: no hairline, hazard tape in its place.
             .when(zombie, |d| d.border_color(gpui::transparent_black()).child(crate::theme::hazard_tape()))
+            .when(crate::theme::active_theme() == "minecraft", |d| d.border_b(px(3.)).border_color(gpui::black()).child(crate::theme::mc_header(2400.)))
             .flex()
             .items_center()
             .gap(px(11.))
@@ -288,10 +289,10 @@ impl Shell {
                         false,
                     ))
                     .when(!topic.is_empty(), |d| {
-                        // `.channel-heading > span`: the theme's label rules (uppercase, face, colour).
-                        let rules = crate::theme::text_rules();
-                        let topic = if rules.label_upper && !ts { crate::i18n::Upper::upper(&topic) } else { topic };
-                        d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).when(!ts, |d| d.when_some(rules.label_font, |d, f| d.font_family(f)).when_some(rules.label_color, |d, c| d.text_color(c))).when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).text_color(gpui::rgb(0x555555))).child(topic))
+                        // `.channel-heading > span`: the theme's topic rules (uppercase, face, colour).
+                        let (up, font, color) = crate::theme::topic_rules();
+                        let topic = if up && !ts { crate::i18n::Upper::upper(&topic) } else { topic };
+                        d.child(div().flex_none().text_size(px(13.)).line_height(px(17.33)).font_weight(FontWeight(450.)).text_color(Theme::quiet()).when(!ts, |d| d.when_some(font, |d, f| d.font_family(f)).when_some(color, |d, c| d.text_color(c))).when(ts, |d| d.font_family("Tahoma").text_size(px(11.)).line_height(px(20.)).text_color(gpui::rgb(0x555555))).child(topic))
                     }),
             )
             .child(right)
@@ -1707,10 +1708,10 @@ impl Shell {
                     this.on_composer_changed(cx);
                     cx.notify();
                 })).into_any_element()));
-                // Only while /ic mode is on, so it can be turned off; /ic turns it on.
-                if let Some(pill) = self.ic_pill(cx) {
-                    bar_tools.push((at("commands"), pill));
-                }
+            }
+            // Not a movable button: only while /ic mode is on, so it can be turned off; /ic turns it on.
+            if let Some(pill) = self.ic_pill(cx) {
+                bar_tools.push((at("commands"), pill));
             }
         }
         bar_tools.sort_by_key(|(i, _)| *i);
