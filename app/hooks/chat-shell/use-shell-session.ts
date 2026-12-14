@@ -782,14 +782,28 @@ export function useShellSession(s: ReturnType<typeof useShellState>) {
         : undefined;
     setProfileCardTarget({ member, pos });
   }
-  function openProfileByHandle(handle: string) {
+  async function openProfileByHandle(handle: string) {
     const lower = handle.toLowerCase();
-    const member =
+    const known =
       members.find((m) => m.username.toLowerCase() === lower) ||
       Array.from(membersById.values()).find(
         (m) => m.username.toLowerCase() === lower,
       );
-    if (member) openProfile(member);
+    if (known) {
+      openProfile(known);
+      return;
+    }
+    // Not someone the viewer shares a server with (e.g. a mention inside a DM):
+    // fetch their public profile by exact username so the card still opens,
+    // with bio, banner and join date like any other profile.
+    try {
+      const data = await apiFetch<{ member: Member }>(
+        `/api/users/by-name/${encodeURIComponent(lower)}`,
+      );
+      openProfile(data.member);
+    } catch {
+      setNotice(`Couldn't find @${handle}.`);
+    }
   }
 
   /** The top (highest-position) role colour for a member on the active server. */
